@@ -8,7 +8,9 @@
 - 测试：`cargo test`；依赖硬件的测试：`cargo test --release -- --ignored`
 - 探测传感器：`./target/release/mac-monitor --probe > out.json`
 - 对比空闲/满载：`./target/release/mac-monitor --probe-compare idle.json load.json`
-- `--dump-once`、`--selftest N`、界面模式：第 1 期实现
+- 一轮快照：`./target/release/mac-monitor --dump-once`；无界面自检：`--selftest 60`
+- 界面模式：`./target/release/mac-monitor`；测“面板打开”预算用 `--ui-open-panel`
+- 资源测量：`scripts/measure.sh 60 <pid> [<MenuBarAgent pid>]`；leaks 前先用 get-task-allow 重签副本（decisions D-017）
 
 ## 已定决定（不得更改，要改先问用户）
 1. 全部 Rust，不写 Swift/ObjC 源文件。
