@@ -36,3 +36,45 @@ pub fn int(name: &str) -> Option<i64> {
         _ => None,
     }
 }
+
+/// 按 MIB 读取（NET_RT_IFLIST2 这类没有名字的节点）。
+pub fn raw_mib(mib: &[libc::c_int]) -> Option<Vec<u8>> {
+    let mut mib = mib.to_vec();
+    let mut len: usize = 0;
+    // SAFETY: 先取长度。
+    let rc = unsafe {
+        libc::sysctl(mib.as_mut_ptr(), mib.len() as u32, std::ptr::null_mut(), &mut len, std::ptr::null_mut(), 0)
+    };
+    if rc != 0 {
+        return None;
+    }
+    // 两次调用之间接口可能增加，多留一些余量。
+    len += len / 8 + 256;
+    let mut buf = vec![0u8; len];
+    // SAFETY: buf 长度为 len。
+    let rc = unsafe {
+        libc::sysctl(
+            mib.as_mut_ptr(),
+            mib.len() as u32,
+            buf.as_mut_ptr().cast::<c_void>(),
+            &mut len,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if rc != 0 {
+        return None;
+    }
+    buf.truncate(len);
+    Some(buf)
+}
+
+/// 接口列表（含 64 位计数），交给 sampler::network 解析。
+pub fn iflist2() -> Option<Vec<u8>> {
+    raw_mib(&[libc::CTL_NET, libc::PF_ROUTE, 0, 0, libc::NET_RT_IFLIST2, 0])
+}
+
+/// vm.swapusage 原始字节（struct xsw_usage）。
+pub fn bytes(name: &str) -> Option<Vec<u8>> {
+    raw(name)
+}

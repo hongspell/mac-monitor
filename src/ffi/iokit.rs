@@ -120,6 +120,18 @@ impl IoObject {
         NonNull::new(p.cast()).map(|p| unsafe { CFRetained::from_raw(p) })
     }
 
+    /// CFData 属性的字节。
+    pub fn property_bytes(&self, key: &str) -> Option<Vec<u8>> {
+        let v = self.property(key)?;
+        v.downcast_ref::<objc2_core_foundation::CFData>().map(|d| d.to_vec())
+    }
+
+    /// CFNumber 属性（整数）。
+    pub fn property_i64(&self, key: &str) -> Option<i64> {
+        let v = self.property(key)?;
+        v.downcast_ref::<objc2_core_foundation::CFNumber>().and_then(|n| n.as_i64())
+    }
+
     pub fn children(&self, plane: &str) -> Vec<IoObject> {
         let Ok(plane) = CString::new(plane) else {
             return Vec::new();

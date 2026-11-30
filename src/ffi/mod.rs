@@ -7,3 +7,6 @@ pub mod iokit;
 pub mod power;
 pub mod smc;
 pub mod sysctl;
+pub mod dispatch;
+pub mod mach;
+pub mod volume;
