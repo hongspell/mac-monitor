@@ -1,0 +1,2645 @@
+{
+  "battery": {
+    "power_sources": [
+      {
+        "Battery Provides Time Remaining": true,
+        "Current": 0,
+        "Current Capacity": 74,
+        "DesignCycleCount": 300,
+        "Hardware Serial Number": "<redacted>",
+        "Is Charging": false,
+        "Is Present": true,
+        "LPM Active": false,
+        "Max Capacity": 100,
+        "Name": "InternalBattery-0",
+        "Power Source ID": 23593059,
+        "Power Source State": "Battery Power",
+        "Time to Empty": 602,
+        "Time to Full Charge": 0,
+        "Transport Type": "Internal",
+        "Type": "InternalBattery"
+      }
+    ],
+    "registry_found": true,
+    "registry_full": {
+      "AdapterDetails": {
+        "FamilyCode": 0
+      },
+      "AdapterInfo": 0,
+      "Amperage": -1558,
+      "AppleRawAdapterDetails": [],
+      "AppleRawBatteryVoltage": 11898,
+      "AppleRawExternalConnected": false,
+      "AtCriticalLevel": false,
+      "AvgTimeToEmpty": 154,
+      "AvgTimeToFull": 65535,
+      "BatteryData": {
+        "AbsoluteCapacity": 0,
+        "AppleRawCurrentCapacity": 3687,
+        "AppleRawMaxCapacity": 5285,
+        "AvgTimeToEmpty": 154,
+        "BatteryPower": -18537,
+        "CurrentCapacity": 74,
+        "DesignCapacity": 5760,
+        "FullChargeCapacity": 5285,
+        "FullyCharged": 0,
+        "MaxCapacity": 100,
+        "NominalChargeCapacity": 5429,
+        "RemainingCapacity": 3687,
+        "TrueRemainingCapacity": 0
+      },
+      "BatteryInstalled": true,
+      "BatteryInvalidWakeSeconds": 30,
+      "BatteryPackCount": 1,
+      "BatteryShutdownReason": {
+        "ShutDownTimestamp": 0,
+        "ShutDownUpoReboot": 0
+      },
+      "BestAdapterIndex": 0,
+      "BootPathUpdated": 1795853908,
+      "BootVoltage": 0,
+      "ChargerConfiguration": 0,
+      "ChargerCount": 1,
+      "ChargerData": {
+        "IsCharging": 0,
+        "NotChargingReason": 128,
+        "PMUConfiguration": 0,
+        "PMUConfigured": 0,
+        "SlowChargingReason": 0,
+        "TimeChargingThermallyLimited": 0
+      },
+      "CurrentCapacity": 74,
+      "CycleCount": 227,
+      "DeadBatteryBootData": {
+        "ActivePayloads": 3,
+        "GeneralPayload": {
+          "AdapterType": 0,
+          "AverageBattSkinTemp": 0,
+          "AverageBattVirtualTemp": 0,
+          "CloakEntryCount": 0,
+          "PrechargeCount": 0,
+          "StartBatteryCapacity": 0,
+          "StartBatteryVoltage": 0,
+          "TimeOnCharger": 0,
+          "VbusType": 0,
+          "WirelessChargingMode": 0
+        },
+        "SMCBootManagementPayload": {
+          "APBootCount": 0,
+          "AdapterPower": 0,
+          "DeviceResetCount": 0,
+          "DisplayTimeBootCount": 0,
+          "HighPoweriBootCount": 0,
+          "InstantBootAdapterReady": 0,
+          "InstantBootCount": 0,
+          "InstantBootFailure": 0,
+          "InstantBootGGReady": 0,
+          "Ok2SwitchCount": 0
+        }
+      },
+      "DesignCycleCount9C": 1000,
+      "DeviceName": "bq40z651",
+      "ExternalChargeCapable": false,
+      "ExternalConnected": false,
+      "FedDetails": [
+        {
+          "FedDesignCapacity": 0,
+          "FedDualRolePower": 0,
+          "FedExternalConnected": 0,
+          "FedPdSpecRevision": 0,
+          "FedPortPowerRole": 0,
+          "FedProductID": 0,
+          "FedPwrPolicySt": 0,
+          "FedRemainingCapacity": 0,
+          "FedSnkConfReason": 0,
+          "FedSrcConfReason": 0,
+          "FedStateOfCharge": 0,
+          "FedVendorID": 0
+        },
+        {
+          "FedDesignCapacity": 0,
+          "FedDualRolePower": 0,
+          "FedExternalConnected": 0,
+          "FedPdSpecRevision": 0,
+          "FedPortPowerRole": 0,
+          "FedProductID": 0,
+          "FedPwrPolicySt": 0,
+          "FedRemainingCapacity": 0,
+          "FedSnkConfReason": 0,
+          "FedSrcConfReason": 0,
+          "FedStateOfCharge": 0,
+          "FedVendorID": 0
+        },
+        {
+          "FedDesignCapacity": 0,
+          "FedDualRolePower": 0,
+          "FedExternalConnected": 1,
+          "FedPdSpecRevision": 0,
+          "FedPortPowerRole": 0,
+          "FedProductID": 0,
+          "FedPwrPolicySt": 0,
+          "FedRemainingCapacity": 0,
+          "FedSnkConfReason": 0,
+          "FedSrcConfReason": 0,
+          "FedStateOfCharge": 0,
+          "FedVendorID": 0
+        }
+      ],
+      "FullPathUpdated": 1796054915,
+      "FullyCharged": false,
+      "IOGeneralInterest": "IOCommand is not serializable",
+      "IOReportLegend": [
+        {
+          "IOReportChannelInfo": {
+            "IOReportChannelUnit": 0
+          },
+          "IOReportChannels": [
+            [
+              7167869599145487988,
+              6460407809,
+              "BatteryCycleCount"
+            ]
+          ],
+          "IOReportGroupName": "Battery"
+        }
+      ],
+      "IOReportLegendPublic": true,
+      "InstantAmperage": -1558,
+      "IsCharging": false,
+      "Location": 0,
+      "ManufacturerData": {
+        "hex": "000000000b0001003f1600000432343139033030410341544c001f0000000000"
+      },
+      "MaxCapacity": 100,
+      "PortControllerInfo": [
+        {
+          "PortControllerActiveContractRdo": 0,
+          "PortControllerAttachCount": 0,
+          "PortControllerBootFlags": 0,
+          "PortControllerCapMismatch": 0,
+          "PortControllerDataRoleSwapCount": 0,
+          "PortControllerDataRoleSwapFailCount": 0,
+          "PortControllerDetachCount": 0,
+          "PortControllerDnSt": 0,
+          "PortControllerElectionFailReason": 0,
+          "PortControllerEvtBuffer": "<data 120 bytes>",
+          "PortControllerFetStatus": 0,
+          "PortControllerFwVersion": 3171072,
+          "PortControllerHardResetCount": 0,
+          "PortControllerHvEnRecoveryCount": 0,
+          "PortControllerI2cErrCount": 0,
+          "PortControllerInpFetEnFailCount": 0,
+          "PortControllerIrqCntAlert": 0,
+          "PortControllerIrqCntAppLd": 0,
+          "PortControllerIrqCntConSrc": 0,
+          "PortControllerIrqCntHrdRst": 0,
+          "PortControllerIrqCntPdStsUpd": 0,
+          "PortControllerIrqCntPlg": 0,
+          "PortControllerIrqCntPwrStsUpd": 0,
+          "PortControllerIrqCntRxIdSop": 0,
+          "PortControllerIrqCntRxRdo": 0,
+          "PortControllerIrqCntRxSnkCap": 0,
+          "PortControllerIrqCntRxSrcCap": 0,
+          "PortControllerIrqCntStsUpd": 0,
+          "PortControllerIrqCntUsb2Plg": 0,
+          "PortControllerIrqCntUsb2Wak": 0,
+          "PortControllerIrqCntUvdmEnum": 0,
+          "PortControllerIrqCntUvdmStsUpd": 0,
+          "PortControllerIrqCntWakeAck": 34,
+          "PortControllerIrqCntldcm": 0,
+          "PortControllerLoserReason": 1,
+          "PortControllerMaxPower": 0,
+          "PortControllerNEprPDOs": 0,
+          "PortControllerNPDOs": 0,
+          "PortControllerPDst": 0,
+          "PortControllerPortMode": 2,
+          "PortControllerPortPDO": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "PortControllerPowerState": 255,
+          "PortControllerPwrRoleSwapCount": 0,
+          "PortControllerPwrRoleSwapFailCount": 0,
+          "PortControllerShortDetectCount": 0,
+          "PortControllerSleepCmdFailCount": 0,
+          "PortControllerSlpWakDisCause": 0,
+          "PortControllerSlpWakDisTime": 0,
+          "PortControllerSlpWakIsSleepEnabled": 0,
+          "PortControllerSrcTypes": 0,
+          "PortControllerSrdoCount": 0,
+          "PortControllerSrdoRejectCount": 0,
+          "PortControllerSrdoRetryCount": 0,
+          "PortControllerSrdyCount": 0,
+          "PortControllerSrdyRejectCount": 0,
+          "PortControllerStuckCmdCount": 0,
+          "PortControllerSurpriseAckCount": 0,
+          "PortControllerSurpriseNackCount": 0,
+          "PortControllerUvdmStatus": 0,
+          "PortControllerVdoFailCount": 0,
+          "PortControllerWakeCmdFailCount": 0,
+          "PortControllerWakeFailCount": 0,
+          "PortControllerWakeTimeoutCount": 0
+        },
+        {
+          "PortControllerActiveContractRdo": 0,
+          "PortControllerAttachCount": 0,
+          "PortControllerBootFlags": 0,
+          "PortControllerCapMismatch": 0,
+          "PortControllerDataRoleSwapCount": 0,
+          "PortControllerDataRoleSwapFailCount": 0,
+          "PortControllerDetachCount": 0,
+          "PortControllerDnSt": 0,
+          "PortControllerElectionFailReason": 0,
+          "PortControllerEvtBuffer": "<data 120 bytes>",
+          "PortControllerFetStatus": 0,
+          "PortControllerFwVersion": 3171072,
+          "PortControllerHardResetCount": 0,
+          "PortControllerHvEnRecoveryCount": 0,
+          "PortControllerI2cErrCount": 0,
+          "PortControllerInpFetEnFailCount": 0,
+          "PortControllerIrqCntAlert": 0,
+          "PortControllerIrqCntAppLd": 0,
+          "PortControllerIrqCntConSrc": 0,
+          "PortControllerIrqCntHrdRst": 0,
+          "PortControllerIrqCntPdStsUpd": 0,
+          "PortControllerIrqCntPlg": 0,
+          "PortControllerIrqCntPwrStsUpd": 0,
+          "PortControllerIrqCntRxIdSop": 0,
+          "PortControllerIrqCntRxRdo": 0,
+          "PortControllerIrqCntRxSnkCap": 0,
+          "PortControllerIrqCntRxSrcCap": 0,
+          "PortControllerIrqCntStsUpd": 0,
+          "PortControllerIrqCntUsb2Plg": 0,
+          "PortControllerIrqCntUsb2Wak": 0,
+          "PortControllerIrqCntUvdmEnum": 0,
+          "PortControllerIrqCntUvdmStsUpd": 0,
+          "PortControllerIrqCntWakeAck": 34,
+          "PortControllerIrqCntldcm": 0,
+          "PortControllerLoserReason": 1,
+          "PortControllerMaxPower": 0,
+          "PortControllerNEprPDOs": 0,
+          "PortControllerNPDOs": 0,
+          "PortControllerPDst": 0,
+          "PortControllerPortMode": 2,
+          "PortControllerPortPDO": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "PortControllerPowerState": 255,
+          "PortControllerPwrRoleSwapCount": 0,
+          "PortControllerPwrRoleSwapFailCount": 0,
+          "PortControllerShortDetectCount": 0,
+          "PortControllerSleepCmdFailCount": 0,
+          "PortControllerSlpWakDisCause": 0,
+          "PortControllerSlpWakDisTime": 0,
+          "PortControllerSlpWakIsSleepEnabled": 0,
+          "PortControllerSrcTypes": 0,
+          "PortControllerSrdoCount": 0,
+          "PortControllerSrdoRejectCount": 0,
+          "PortControllerSrdoRetryCount": 0,
+          "PortControllerSrdyCount": 0,
+          "PortControllerSrdyRejectCount": 0,
+          "PortControllerStuckCmdCount": 0,
+          "PortControllerSurpriseAckCount": 0,
+          "PortControllerSurpriseNackCount": 0,
+          "PortControllerUvdmStatus": 0,
+          "PortControllerVdoFailCount": 0,
+          "PortControllerWakeCmdFailCount": 0,
+          "PortControllerWakeFailCount": 0,
+          "PortControllerWakeTimeoutCount": 0
+        },
+        {
+          "PortControllerActiveContractRdo": 1166189928,
+          "PortControllerAttachCount": 1,
+          "PortControllerBootFlags": 0,
+          "PortControllerCapMismatch": 0,
+          "PortControllerDataRoleSwapCount": 0,
+          "PortControllerDataRoleSwapFailCount": 0,
+          "PortControllerDetachCount": 2,
+          "PortControllerDnSt": 0,
+          "PortControllerElectionFailReason": 0,
+          "PortControllerEvtBuffer": "<data 120 bytes>",
+          "PortControllerFetStatus": 0,
+          "PortControllerFwVersion": 3171072,
+          "PortControllerHardResetCount": 0,
+          "PortControllerHvEnRecoveryCount": 0,
+          "PortControllerI2cErrCount": 0,
+          "PortControllerInpFetEnFailCount": 0,
+          "PortControllerIrqCntAlert": 0,
+          "PortControllerIrqCntAppLd": 0,
+          "PortControllerIrqCntConSrc": 0,
+          "PortControllerIrqCntHrdRst": 0,
+          "PortControllerIrqCntPdStsUpd": 2,
+          "PortControllerIrqCntPlg": 3,
+          "PortControllerIrqCntPwrStsUpd": 4,
+          "PortControllerIrqCntRxIdSop": 3,
+          "PortControllerIrqCntRxRdo": 0,
+          "PortControllerIrqCntRxSnkCap": 0,
+          "PortControllerIrqCntRxSrcCap": 3,
+          "PortControllerIrqCntStsUpd": 10,
+          "PortControllerIrqCntUsb2Plg": 0,
+          "PortControllerIrqCntUsb2Wak": 0,
+          "PortControllerIrqCntUvdmEnum": 2,
+          "PortControllerIrqCntUvdmStsUpd": 9,
+          "PortControllerIrqCntWakeAck": 34,
+          "PortControllerIrqCntldcm": 0,
+          "PortControllerLoserReason": 1,
+          "PortControllerMaxPower": 0,
+          "PortControllerNEprPDOs": 0,
+          "PortControllerNPDOs": 4,
+          "PortControllerPDst": 0,
+          "PortControllerPortMode": 2,
+          "PortControllerPortPDO": [
+            134320424,
+            184617,
+            307424,
+            409769,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "PortControllerPowerState": 255,
+          "PortControllerPwrRoleSwapCount": 0,
+          "PortControllerPwrRoleSwapFailCount": 0,
+          "PortControllerShortDetectCount": 0,
+          "PortControllerSleepCmdFailCount": 0,
+          "PortControllerSlpWakDisCause": 0,
+          "PortControllerSlpWakDisTime": 0,
+          "PortControllerSlpWakIsSleepEnabled": 1,
+          "PortControllerSrcTypes": 0,
+          "PortControllerSrdoCount": 4,
+          "PortControllerSrdoRejectCount": 1,
+          "PortControllerSrdoRetryCount": 0,
+          "PortControllerSrdyCount": 3,
+          "PortControllerSrdyRejectCount": 0,
+          "PortControllerStuckCmdCount": 0,
+          "PortControllerSurpriseAckCount": 0,
+          "PortControllerSurpriseNackCount": 0,
+          "PortControllerUvdmStatus": 0,
+          "PortControllerVdoFailCount": 0,
+          "PortControllerWakeCmdFailCount": 0,
+          "PortControllerWakeFailCount": 0,
+          "PortControllerWakeTimeoutCount": 0
+        }
+      ],
+      "PostChargeWaitSeconds": 120,
+      "PostDischargeWaitSeconds": 120,
+      "PowerDistribution": {
+        "IPDChargingAllowed": 0,
+        "IPDInputCurrent": 0,
+        "IPDInputPower": 0,
+        "IPDInputVoltage": 5000,
+        "IPDRatio": 100,
+        "IPDRatioOverride": 255,
+        "IPDWattageOverride": 30000
+      },
+      "PowerTelemetryData": {
+        "AccumSystemEffectiveTotalLoad": 0,
+        "AccumSystemEffectiveTotalLoadCount": 0,
+        "AccumulatedAdapterEfficiencyLoss": 33530808668521,
+        "AccumulatedBatteryDischarge": -33747539,
+        "AccumulatedBatteryPower": 165281,
+        "AccumulatedSystemEnergyConsumed": 555970696387,
+        "AccumulatedSystemLoad": 73302956,
+        "AccumulatedSystemPowerIn": 2001494480634,
+        "AccumulatedWallEnergyEstimate": 10130348,
+        "AdapterEfficiencyLoss": 0,
+        "AdapterEfficiencyLossAccumulatorCount": 9519,
+        "BatteryDischargeAccumulatorCount": 13522,
+        "BatteryPower": -18537,
+        "BatteryPowerAccumulatorCount": 24,
+        "PowerTelemetryErrorCount": 0,
+        "SystemCurrentIn": 0,
+        "SystemEffectiveTotalLoad": 0,
+        "SystemEnergyConsumed": 0,
+        "SystemLoad": 18537,
+        "SystemLoadAccumulatorCount": 201134,
+        "SystemPowerIn": 0,
+        "SystemPowerInAccumulatorCount": 10013,
+        "SystemVoltageIn": 0,
+        "WallEnergyEstimate": 0
+      },
+      "Serial": "<redacted>",
+      "SkipperNEIgnoreAtCritical": false,
+      "TimeRemaining": 154,
+      "UpdateTime": 1796055237,
+      "UserVisiblePathUpdated": 1796055237,
+      "Voltage": 11898,
+      "built-in": true
+    },
+    "registry_has_Temperature": false,
+    "registry_keys": [
+      "AdapterDetails",
+      "AdapterInfo",
+      "Amperage",
+      "AppleRawAdapterDetails",
+      "AppleRawBatteryVoltage",
+      "AppleRawExternalConnected",
+      "AtCriticalLevel",
+      "AvgTimeToEmpty",
+      "AvgTimeToFull",
+      "BatteryData",
+      "BatteryInstalled",
+      "BatteryInvalidWakeSeconds",
+      "BatteryPackCount",
+      "BatteryShutdownReason",
+      "BestAdapterIndex",
+      "BootPathUpdated",
+      "BootVoltage",
+      "ChargerConfiguration",
+      "ChargerCount",
+      "ChargerData",
+      "CurrentCapacity",
+      "CycleCount",
+      "DeadBatteryBootData",
+      "DesignCycleCount9C",
+      "DeviceName",
+      "ExternalChargeCapable",
+      "ExternalConnected",
+      "FedDetails",
+      "FullPathUpdated",
+      "FullyCharged",
+      "IOGeneralInterest",
+      "IOReportLegend",
+      "IOReportLegendPublic",
+      "InstantAmperage",
+      "IsCharging",
+      "Location",
+      "ManufacturerData",
+      "MaxCapacity",
+      "PortControllerInfo",
+      "PostChargeWaitSeconds",
+      "PostDischargeWaitSeconds",
+      "PowerDistribution",
+      "PowerTelemetryData",
+      "Serial",
+      "SkipperNEIgnoreAtCritical",
+      "TimeRemaining",
+      "UpdateTime",
+      "UserVisiblePathUpdated",
+      "Voltage",
+      "built-in"
+    ],
+    "registry_selected": {
+      "AdapterDetails": {
+        "FamilyCode": 0
+      },
+      "Amperage": -1558,
+      "AppleRawBatteryVoltage": 11898,
+      "CurrentCapacity": 74,
+      "CycleCount": 227,
+      "ExternalConnected": false,
+      "FullyCharged": false,
+      "InstantAmperage": -1558,
+      "IsCharging": false,
+      "MaxCapacity": 100,
+      "PowerTelemetryData": {
+        "AccumSystemEffectiveTotalLoad": 0,
+        "AccumSystemEffectiveTotalLoadCount": 0,
+        "AccumulatedAdapterEfficiencyLoss": 33530808668521,
+        "AccumulatedBatteryDischarge": -33747539,
+        "AccumulatedBatteryPower": 165281,
+        "AccumulatedSystemEnergyConsumed": 555970696387,
+        "AccumulatedSystemLoad": 73302956,
+        "AccumulatedSystemPowerIn": 2001494480634,
+        "AccumulatedWallEnergyEstimate": 10130348,
+        "AdapterEfficiencyLoss": 0,
+        "AdapterEfficiencyLossAccumulatorCount": 9519,
+        "BatteryDischargeAccumulatorCount": 13522,
+        "BatteryPower": -18537,
+        "BatteryPowerAccumulatorCount": 24,
+        "PowerTelemetryErrorCount": 0,
+        "SystemCurrentIn": 0,
+        "SystemEffectiveTotalLoad": 0,
+        "SystemEnergyConsumed": 0,
+        "SystemLoad": 18537,
+        "SystemLoadAccumulatorCount": 201134,
+        "SystemPowerIn": 0,
+        "SystemPowerInAccumulatorCount": 10013,
+        "SystemVoltageIn": 0,
+        "WallEnergyEstimate": 0
+      },
+      "Voltage": 11898
+    }
+  },
+  "cpu_topology": {
+    "iodevicetree_cpus": [
+      {
+        "cluster-id": {
+          "hex": "00000000"
+        },
+        "cluster-type": {
+          "hex": "4500",
+          "text": "E"
+        },
+        "cpu-id": {
+          "hex": "00000000"
+        },
+        "logical-cluster-id": 0,
+        "logical-cpu-id": 0,
+        "name": "cpu0",
+        "reg": {
+          "hex": "00000000"
+        }
+      },
+      {
+        "cluster-id": {
+          "hex": "00000000"
+        },
+        "cluster-type": {
+          "hex": "4500",
+          "text": "E"
+        },
+        "cpu-id": {
+          "hex": "01000000"
+        },
+        "logical-cluster-id": 0,
+        "logical-cpu-id": 1,
+        "name": "cpu1",
+        "reg": {
+          "hex": "01000000"
+        }
+      },
+      {
+        "cluster-id": {
+          "hex": "00000000"
+        },
+        "cluster-type": {
+          "hex": "4500",
+          "text": "E"
+        },
+        "cpu-id": {
+          "hex": "02000000"
+        },
+        "logical-cluster-id": 0,
+        "logical-cpu-id": 2,
+        "name": "cpu2",
+        "reg": {
+          "hex": "02000000"
+        }
+      },
+      {
+        "cluster-id": {
+          "hex": "00000000"
+        },
+        "cluster-type": {
+          "hex": "4500",
+          "text": "E"
+        },
+        "cpu-id": {
+          "hex": "03000000"
+        },
+        "logical-cluster-id": 0,
+        "logical-cpu-id": 3,
+        "name": "cpu3",
+        "reg": {
+          "hex": "03000000"
+        }
+      },
+      {
+        "cluster-id": {
+          "hex": "00000000"
+        },
+        "cluster-type": {
+          "hex": "4500",
+          "text": "E"
+        },
+        "cpu-id": {
+          "hex": "04000000"
+        },
+        "logical-cluster-id": 0,
+        "logical-cpu-id": 4,
+        "name": "cpu4",
+        "reg": {
+          "hex": "04000000"
+        }
+      },
+      {
+        "cluster-id": {
+          "hex": "00000000"
+        },
+        "cluster-type": {
+          "hex": "4500",
+          "text": "E"
+        },
+        "cpu-id": {
+          "hex": "05000000"
+        },
+        "logical-cluster-id": 0,
+        "logical-cpu-id": 5,
+        "name": "cpu5",
+        "reg": {
+          "hex": "05000000"
+        }
+      },
+      {
+        "cluster-id": {
+          "hex": "01000000"
+        },
+        "cluster-type": {
+          "hex": "5000",
+          "text": "P"
+        },
+        "cpu-id": {
+          "hex": "06000000"
+        },
+        "logical-cluster-id": 1,
+        "logical-cpu-id": 6,
+        "name": "cpu6",
+        "reg": {
+          "hex": "00010000"
+        }
+      },
+      {
+        "cluster-id": {
+          "hex": "01000000"
+        },
+        "cluster-type": {
+          "hex": "5000",
+          "text": "P"
+        },
+        "cpu-id": {
+          "hex": "07000000"
+        },
+        "logical-cluster-id": 1,
+        "logical-cpu-id": 7,
+        "name": "cpu7",
+        "reg": {
+          "hex": "01010000"
+        }
+      },
+      {
+        "cluster-id": {
+          "hex": "01000000"
+        },
+        "cluster-type": {
+          "hex": "5000",
+          "text": "P"
+        },
+        "cpu-id": {
+          "hex": "08000000"
+        },
+        "logical-cluster-id": 1,
+        "logical-cpu-id": 8,
+        "name": "cpu8",
+        "reg": {
+          "hex": "02010000"
+        }
+      },
+      {
+        "cluster-id": {
+          "hex": "01000000"
+        },
+        "cluster-type": {
+          "hex": "5000",
+          "text": "P"
+        },
+        "cpu-id": {
+          "hex": "09000000"
+        },
+        "logical-cluster-id": 1,
+        "logical-cpu-id": 9,
+        "name": "cpu9",
+        "reg": {
+          "hex": "03010000"
+        }
+      }
+    ],
+    "nperflevels": 2,
+    "perflevels": [
+      {
+        "cpusperl2": 4,
+        "l2cachesize": 16777216,
+        "level": 0,
+        "logicalcpu": 4,
+        "name": "Performance",
+        "physicalcpu": 4
+      },
+      {
+        "cpusperl2": 6,
+        "l2cachesize": 4194304,
+        "level": 1,
+        "logicalcpu": 6,
+        "name": "Efficiency",
+        "physicalcpu": 6
+      }
+    ]
+  },
+  "gpu": [
+    {
+      "class": "AGXAcceleratorG16G",
+      "gpu_core_count": 10,
+      "model": "Apple M4",
+      "name": "AGXAcceleratorG16G",
+      "performance_statistics": {
+        "Alloc system memory": 2634219520,
+        "Allocated PB Size": 53346304,
+        "Device Utilization %": 100,
+        "In use system memory": 64815104,
+        "In use system memory (driver)": 0,
+        "Renderer Utilization %": 0,
+        "SplitSceneCount": 0,
+        "TiledSceneBytes": 0,
+        "Tiler Utilization %": 0,
+        "lastRecoveryTime": 0,
+        "recoveryCount": 0
+      },
+      "performance_statistics_keys": [
+        "Alloc system memory",
+        "Allocated PB Size",
+        "Device Utilization %",
+        "In use system memory",
+        "In use system memory (driver)",
+        "Renderer Utilization %",
+        "SplitSceneCount",
+        "TiledSceneBytes",
+        "Tiler Utilization %",
+        "lastRecoveryTime",
+        "recoveryCount"
+      ]
+    }
+  ],
+  "hid_temperature": {
+    "ok": true,
+    "read_avg_us": 948,
+    "read_total_us": 44593,
+    "scan_ms": 50,
+    "sensors": [
+      {
+        "id": "PMU tdie7",
+        "kind": "pmu_die",
+        "location_id": 1414543202,
+        "name": "PMU tdie7",
+        "read_us": 730,
+        "valid": true,
+        "value_c": 56.91889953613281
+      },
+      {
+        "id": "PMU tdie14",
+        "kind": "pmu_die",
+        "location_id": 1414554988,
+        "name": "PMU tdie14",
+        "read_us": 665,
+        "valid": true,
+        "value_c": 48.76310729980469
+      },
+      {
+        "id": "PMU tcal",
+        "kind": "other",
+        "location_id": 1414541402,
+        "name": "PMU tcal",
+        "read_us": 1006,
+        "valid": true,
+        "value_c": 51.82000732421875
+      },
+      {
+        "id": "PMU2 tdie10",
+        "kind": "pmu_die",
+        "location_id": 1414685036,
+        "name": "PMU2 tdie10",
+        "read_us": 1144,
+        "valid": true,
+        "value_c": 41.88664245605469
+      },
+      {
+        "id": "PMU2 tdev4",
+        "kind": "other",
+        "location_id": 1414673508,
+        "name": "PMU2 tdev4",
+        "read_us": 1471,
+        "valid": true,
+        "value_c": 50.57258605957031
+      },
+      {
+        "id": "PMU2 tcal",
+        "kind": "other",
+        "location_id": 1414672474,
+        "name": "PMU2 tcal",
+        "read_us": 972,
+        "valid": true,
+        "value_c": 51.82000732421875
+      },
+      {
+        "id": "PMU tdev6",
+        "kind": "other",
+        "location_id": 1414542948,
+        "name": "PMU tdev6",
+        "read_us": 1618,
+        "valid": true,
+        "value_c": 33.05110168457031
+      },
+      {
+        "id": "PMU2 tdie1",
+        "kind": "pmu_die",
+        "location_id": 1414672738,
+        "name": "PMU2 tdie1",
+        "read_us": 770,
+        "valid": true,
+        "value_c": 44.0455322265625
+      },
+      {
+        "id": "PMU tdie11",
+        "kind": "pmu_die",
+        "location_id": 1414554220,
+        "name": "PMU tdie11",
+        "read_us": 662,
+        "valid": true,
+        "value_c": 49.24285888671875
+      },
+      {
+        "id": "PMU2 tdev2",
+        "kind": "other",
+        "location_id": 1414672996,
+        "name": "PMU2 tdev2",
+        "read_us": 1586,
+        "valid": true,
+        "value_c": 42.228271484375
+      },
+      {
+        "id": "PMU tdie1",
+        "kind": "pmu_die",
+        "location_id": 1414541666,
+        "name": "PMU tdie1",
+        "read_us": 679,
+        "valid": true,
+        "value_c": 53.08088684082031
+      },
+      {
+        "id": "PMU2 tdev5",
+        "kind": "other",
+        "location_id": 1414673764,
+        "name": "PMU2 tdev5",
+        "read_us": 2034,
+        "valid": true,
+        "value_c": 45.63334655761719
+      },
+      {
+        "id": "PMU tdie12",
+        "kind": "pmu_die",
+        "location_id": 1414554476,
+        "name": "PMU tdie12",
+        "read_us": 717,
+        "valid": true,
+        "value_c": 49.48274230957031
+      },
+      {
+        "id": "gas gauge battery",
+        "kind": "battery",
+        "location_id": 1413951554,
+        "name": "gas gauge battery",
+        "read_us": 281,
+        "valid": true,
+        "value_c": 31.099990844726562
+      },
+      {
+        "id": "PMU tdev5",
+        "kind": "other",
+        "location_id": 1414542692,
+        "name": "PMU tdev5",
+        "read_us": 1592,
+        "valid": true,
+        "value_c": 43.5
+      },
+      {
+        "id": "PMU tdie8",
+        "kind": "pmu_die",
+        "location_id": 1414543458,
+        "name": "PMU tdie8",
+        "read_us": 664,
+        "valid": true,
+        "value_c": 50.282318115234375
+      },
+      {
+        "id": "PMU2 tdie4",
+        "kind": "pmu_die",
+        "location_id": 1414673506,
+        "name": "PMU2 tdie4",
+        "read_us": 677,
+        "valid": true,
+        "value_c": 42.04656982421875
+      },
+      {
+        "id": "gas gauge battery#2",
+        "kind": "battery",
+        "location_id": 1413951560,
+        "name": "gas gauge battery",
+        "read_us": 267,
+        "valid": true,
+        "value_c": 31.0
+      },
+      {
+        "id": "PMU tdev3",
+        "kind": "other",
+        "location_id": 1414542180,
+        "name": "PMU tdev3",
+        "read_us": 1524,
+        "valid": true,
+        "value_c": 31.98541259765625
+      },
+      {
+        "id": "PMU2 tdev3",
+        "kind": "other",
+        "location_id": 1414673252,
+        "name": "PMU2 tdev3",
+        "read_us": 1603,
+        "valid": false,
+        "value_c": -21.885711669921875
+      },
+      {
+        "id": "als-temp",
+        "kind": "other",
+        "location_id": 0,
+        "name": "als-temp",
+        "read_us": 20,
+        "valid": false,
+        "value_c": null
+      },
+      {
+        "id": "gas gauge battery#3",
+        "kind": "battery",
+        "location_id": 1413951810,
+        "name": "gas gauge battery",
+        "read_us": 267,
+        "valid": true,
+        "value_c": 31.099990844726562
+      },
+      {
+        "id": "PMU tdie5",
+        "kind": "pmu_die",
+        "location_id": 1414542690,
+        "name": "PMU tdie5",
+        "read_us": 1201,
+        "valid": true,
+        "value_c": 54.04039001464844
+      },
+      {
+        "id": "PMU tdev8",
+        "kind": "other",
+        "location_id": 1414543460,
+        "name": "PMU tdev8",
+        "read_us": 1461,
+        "valid": true,
+        "value_c": 39.23423767089844
+      },
+      {
+        "id": "PMU2 tdev1",
+        "kind": "other",
+        "location_id": 1414672740,
+        "name": "PMU2 tdev1",
+        "read_us": 1600,
+        "valid": false,
+        "value_c": -21.807662963867188
+      },
+      {
+        "id": "PMU2 tdie9",
+        "kind": "pmu_die",
+        "location_id": 1414674796,
+        "name": "PMU2 tdie9",
+        "read_us": 691,
+        "valid": true,
+        "value_c": 41.96661376953125
+      },
+      {
+        "id": "PMU tdie3",
+        "kind": "pmu_die",
+        "location_id": 1414542178,
+        "name": "PMU tdie3",
+        "read_us": 769,
+        "valid": true,
+        "value_c": 47.4837646484375
+      },
+      {
+        "id": "PMU tdie9",
+        "kind": "pmu_die",
+        "location_id": 1414543714,
+        "name": "PMU tdie9",
+        "read_us": 775,
+        "valid": true,
+        "value_c": 51.001953125
+      },
+      {
+        "id": "PMU tdie13",
+        "kind": "pmu_die",
+        "location_id": 1414554732,
+        "name": "PMU tdie13",
+        "read_us": 672,
+        "valid": true,
+        "value_c": 49.16290283203125
+      },
+      {
+        "id": "PMU2 tdie6",
+        "kind": "pmu_die",
+        "location_id": 1414674018,
+        "name": "PMU2 tdie6",
+        "read_us": 792,
+        "valid": true,
+        "value_c": 42.52632141113281
+      },
+      {
+        "id": "PMU tdev1",
+        "kind": "other",
+        "location_id": 1414541668,
+        "name": "PMU tdev1",
+        "read_us": 2134,
+        "valid": false,
+        "value_c": -21.879318237304688
+      },
+      {
+        "id": "PMU tdie6",
+        "kind": "pmu_die",
+        "location_id": 1414542946,
+        "name": "PMU tdie6",
+        "read_us": 671,
+        "valid": true,
+        "value_c": 58.2781982421875
+      },
+      {
+        "id": "PMU2 tdie3",
+        "kind": "pmu_die",
+        "location_id": 1414673250,
+        "name": "PMU2 tdie3",
+        "read_us": 622,
+        "valid": true,
+        "value_c": 43.165985107421875
+      },
+      {
+        "id": "gas gauge battery#4",
+        "kind": "battery",
+        "location_id": 1413951555,
+        "name": "gas gauge battery",
+        "read_us": 281,
+        "valid": true,
+        "value_c": 28.0
+      },
+      {
+        "id": "PMU tdev4",
+        "kind": "other",
+        "location_id": 1414542436,
+        "name": "PMU tdev4",
+        "read_us": 1592,
+        "valid": true,
+        "value_c": 43.543487548828125
+      },
+      {
+        "id": "PMU2 tdie7",
+        "kind": "pmu_die",
+        "location_id": 1414674274,
+        "name": "PMU2 tdie7",
+        "read_us": 713,
+        "valid": true,
+        "value_c": 41.64677429199219
+      },
+      {
+        "id": "PMU tdie4",
+        "kind": "pmu_die",
+        "location_id": 1414542434,
+        "name": "PMU tdie4",
+        "read_us": 658,
+        "valid": true,
+        "value_c": 51.001953125
+      },
+      {
+        "id": "PMU tdie10",
+        "kind": "pmu_die",
+        "location_id": 1414553954,
+        "name": "PMU tdie10",
+        "read_us": 713,
+        "valid": true,
+        "value_c": 48.443267822265625
+      },
+      {
+        "id": "PMU tdev7",
+        "kind": "other",
+        "location_id": 1414543204,
+        "name": "PMU tdev7",
+        "read_us": 1516,
+        "valid": true,
+        "value_c": 35.22523498535156
+      },
+      {
+        "id": "PMU2 tdie5",
+        "kind": "pmu_die",
+        "location_id": 1414673762,
+        "name": "PMU2 tdie5",
+        "read_us": 660,
+        "valid": true,
+        "value_c": 42.04656982421875
+      },
+      {
+        "id": "gas gauge battery#5",
+        "kind": "battery",
+        "location_id": 1413951574,
+        "name": "gas gauge battery",
+        "read_us": 254,
+        "valid": true,
+        "value_c": 31.099990844726562
+      },
+      {
+        "id": "PMU2 tdie2",
+        "kind": "pmu_die",
+        "location_id": 1414672994,
+        "name": "PMU2 tdie2",
+        "read_us": 725,
+        "valid": true,
+        "value_c": 43.006072998046875
+      },
+      {
+        "id": "PMU2 tdie8",
+        "kind": "pmu_die",
+        "location_id": 1414674540,
+        "name": "PMU2 tdie8",
+        "read_us": 1144,
+        "valid": true,
+        "value_c": 42.76618957519531
+      },
+      {
+        "id": "NAND CH0 temp",
+        "kind": "ssd",
+        "location_id": 1414410350,
+        "name": "NAND CH0 temp",
+        "read_us": 1458,
+        "valid": true,
+        "value_c": 40.0
+      },
+      {
+        "id": "PMU tdev2",
+        "kind": "other",
+        "location_id": 1414541924,
+        "name": "PMU tdev2",
+        "read_us": 1610,
+        "valid": true,
+        "value_c": 42.70652770996094
+      },
+      {
+        "id": "gas gauge battery#6",
+        "kind": "battery",
+        "location_id": 1413952066,
+        "name": "gas gauge battery",
+        "read_us": 257,
+        "valid": true,
+        "value_c": 28.29998779296875
+      },
+      {
+        "id": "PMU tdie2",
+        "kind": "pmu_die",
+        "location_id": 1414541922,
+        "name": "PMU tdie2",
+        "read_us": 675,
+        "valid": true,
+        "value_c": 63.55548095703125
+      }
+    ],
+    "service_count": 47,
+    "valid_count": 43
+  },
+  "low_power_mode": false,
+  "machine": {
+    "cpu_brand": "Apple M4",
+    "hw.model": "Mac16,13",
+    "kernel": "Darwin Kernel Version 27.2.0: Wed Oct 14 23:47:07 PDT 2026; root:xnu-13432.41.4~25/RELEASE_ARM64_T8132",
+    "memsize_bytes": 34359738368,
+    "ncpu": 10,
+    "os_build": "26B131",
+    "os_product_version": "27.2.1",
+    "pagesize": 16384
+  },
+  "probe_ms": 100,
+  "probe_version": 1,
+  "smc": {
+    "enumerate_ms": 45,
+    "index_read_failures": 0,
+    "key_count": 2287,
+    "named_keys": {
+      "B0AC": {
+        "raw_hex": "f1f9",
+        "read_us": 171,
+        "size": 2,
+        "type": "si16",
+        "value": -3591.0
+      },
+      "B0AV": {
+        "raw_hex": "7b2e",
+        "read_us": 186,
+        "size": 2,
+        "type": "ui16",
+        "value": 31534.0
+      },
+      "B0TE": {
+        "raw_hex": "9900",
+        "read_us": 177,
+        "size": 2,
+        "type": "ui16",
+        "value": 39168.0
+      },
+      "PDTR": {
+        "raw_hex": "4b5e5e39",
+        "read_us": 176,
+        "size": 4,
+        "type": "flt ",
+        "value": 0.00021206696692388505
+      },
+      "PHPC": {
+        "raw_hex": "79950e3c",
+        "read_us": 182,
+        "size": 4,
+        "type": "flt ",
+        "value": 0.008702629245817661
+      },
+      "PPBR": {
+        "raw_hex": "fadc9541",
+        "read_us": 176,
+        "size": 4,
+        "type": "flt ",
+        "value": 18.732898712158203
+      },
+      "PSTR": {
+        "raw_hex": "614c9441",
+        "read_us": 93,
+        "size": 4,
+        "type": "flt ",
+        "value": 18.537294387817383
+      },
+      "PZ0E": {
+        "present": false
+      }
+    },
+    "opened": true,
+    "power_flt_keys": [
+      {
+        "key": "PBAT",
+        "value": 0.0
+      },
+      {
+        "key": "PBLR",
+        "value": 0.011960035189986229
+      },
+      {
+        "key": "PDTR",
+        "value": 0.00021206696692388505
+      },
+      {
+        "key": "PHPB",
+        "value": 200.0
+      },
+      {
+        "key": "PHPC",
+        "value": 0.008702629245817661
+      },
+      {
+        "key": "PHPM",
+        "value": 0.800000011920929
+      },
+      {
+        "key": "PHPS",
+        "value": 10.319279670715332
+      },
+      {
+        "key": "PIDR",
+        "value": 0.006892307195812464
+      },
+      {
+        "key": "PKBC",
+        "value": 0.003443815279752016
+      },
+      {
+        "key": "PMVC",
+        "value": 17.201431274414062
+      },
+      {
+        "key": "PO3R",
+        "value": 0.005929225590080023
+      },
+      {
+        "key": "PO5R",
+        "value": 0.03166825696825981
+      },
+      {
+        "key": "PP0b",
+        "value": 0.03011452592909336
+      },
+      {
+        "key": "PP1b",
+        "value": 13.564088821411133
+      },
+      {
+        "key": "PP1l",
+        "value": 0.0007046046666800976
+      },
+      {
+        "key": "PP2b",
+        "value": 0.025145260617136955
+      },
+      {
+        "key": "PP3b",
+        "value": 0.007049871608614922
+      },
+      {
+        "key": "PP4b",
+        "value": 0.004200358875095844
+      },
+      {
+        "key": "PP5l",
+        "value": 0.0
+      },
+      {
+        "key": "PP7b",
+        "value": 0.009579995647072792
+      },
+      {
+        "key": "PP7l",
+        "value": 0.0
+      },
+      {
+        "key": "PP8l",
+        "value": 0.1452079564332962
+      },
+      {
+        "key": "PP9b",
+        "value": 0.3332260847091675
+      },
+      {
+        "key": "PP9l",
+        "value": 0.0
+      },
+      {
+        "key": "PPBR",
+        "value": 18.732898712158203
+      },
+      {
+        "key": "PPMR",
+        "value": 0.005689587444067001
+      },
+      {
+        "key": "PPSR",
+        "value": 0.005180020816624165
+      },
+      {
+        "key": "PPal",
+        "value": 0.0
+      },
+      {
+        "key": "PPbb",
+        "value": 0.013218254782259464
+      },
+      {
+        "key": "PPbl",
+        "value": 0.001195509685203433
+      },
+      {
+        "key": "PPdb",
+        "value": 0.0
+      },
+      {
+        "key": "PPeb",
+        "value": 0.0
+      },
+      {
+        "key": "PPkl",
+        "value": 0.0
+      },
+      {
+        "key": "PR4l",
+        "value": 0.002311650663614273
+      },
+      {
+        "key": "PR5b",
+        "value": 0.009677103720605373
+      },
+      {
+        "key": "PR6b",
+        "value": 0.0
+      },
+      {
+        "key": "PR8b",
+        "value": 0.021969160065054893
+      },
+      {
+        "key": "PR9l",
+        "value": 0.0
+      },
+      {
+        "key": "PRab",
+        "value": 0.0027417356614023447
+      },
+      {
+        "key": "PRal",
+        "value": 0.0
+      },
+      {
+        "key": "PRcb",
+        "value": 0.0
+      },
+      {
+        "key": "PReb",
+        "value": 0.0062503330409526825
+      },
+      {
+        "key": "PRfb",
+        "value": 0.00159817049279809
+      },
+      {
+        "key": "PSTR",
+        "value": 18.537294387817383
+      },
+      {
+        "key": "PW3C",
+        "value": 0.00587638420984149
+      },
+      {
+        "key": "PZC0",
+        "value": 10.316099166870117
+      },
+      {
+        "key": "PZC1",
+        "value": 10.359723091125488
+      },
+      {
+        "key": "PZCB",
+        "value": 0.0
+      },
+      {
+        "key": "PZCU",
+        "value": 0.004602271132171154
+      },
+      {
+        "key": "PZD1",
+        "value": 0.37845513224601746
+      },
+      {
+        "key": "PZT0",
+        "value": 75.0
+      },
+      {
+        "key": "Pb0f",
+        "value": 18.46963119506836
+      }
+    ],
+    "service": "AppleSMCKeysEndpoint",
+    "temperature_key_count": 186,
+    "temperature_keys": [
+      {
+        "key": "T5SP",
+        "kind": "other",
+        "valid": true,
+        "value_c": 33.13139343261719
+      },
+      {
+        "key": "TAOL",
+        "kind": "other",
+        "valid": true,
+        "value_c": 27.6015625
+      },
+      {
+        "key": "TB0T",
+        "kind": "battery",
+        "valid": true,
+        "value_c": 31.099990844726562
+      },
+      {
+        "key": "TB1T",
+        "kind": "battery",
+        "valid": true,
+        "value_c": 31.099990844726562
+      },
+      {
+        "key": "TB2T",
+        "kind": "battery",
+        "valid": true,
+        "value_c": 28.29998779296875
+      },
+      {
+        "key": "TCHP",
+        "kind": "other",
+        "valid": true,
+        "value_c": 35.41893005371094
+      },
+      {
+        "key": "TCMb",
+        "kind": "other",
+        "valid": true,
+        "value_c": 83.54421997070312
+      },
+      {
+        "key": "TCMz",
+        "kind": "other",
+        "valid": true,
+        "value_c": 83.54421997070312
+      },
+      {
+        "key": "TDBP",
+        "kind": "other",
+        "valid": true,
+        "value_c": 28.5625
+      },
+      {
+        "key": "TDeL",
+        "kind": "other",
+        "valid": true,
+        "value_c": 29.25
+      },
+      {
+        "key": "TH0T",
+        "kind": "ssd",
+        "valid": true,
+        "value_c": 42.048919677734375
+      },
+      {
+        "key": "TH0x",
+        "kind": "ssd",
+        "valid": true,
+        "value_c": 41.913055419921875
+      },
+      {
+        "key": "TIOP",
+        "kind": "other",
+        "valid": true,
+        "value_c": 32.15693664550781
+      },
+      {
+        "key": "TMVR",
+        "kind": "other",
+        "valid": true,
+        "value_c": 39.12162780761719
+      },
+      {
+        "key": "TPD0",
+        "kind": "other",
+        "valid": true,
+        "value_c": 53.16084289550781
+      },
+      {
+        "key": "TPD1",
+        "kind": "other",
+        "valid": true,
+        "value_c": 63.39556884765625
+      },
+      {
+        "key": "TPD2",
+        "kind": "other",
+        "valid": true,
+        "value_c": 47.6436767578125
+      },
+      {
+        "key": "TPD3",
+        "kind": "other",
+        "valid": true,
+        "value_c": 51.161865234375
+      },
+      {
+        "key": "TPD4",
+        "kind": "other",
+        "valid": true,
+        "value_c": 54.20030212402344
+      },
+      {
+        "key": "TPD5",
+        "kind": "other",
+        "valid": true,
+        "value_c": 58.038330078125
+      },
+      {
+        "key": "TPD6",
+        "kind": "other",
+        "valid": true,
+        "value_c": 57.318695068359375
+      },
+      {
+        "key": "TPD7",
+        "kind": "other",
+        "valid": true,
+        "value_c": 49.72261047363281
+      },
+      {
+        "key": "TPD8",
+        "kind": "other",
+        "valid": true,
+        "value_c": 51.001953125
+      },
+      {
+        "key": "TPD9",
+        "kind": "other",
+        "valid": true,
+        "value_c": 48.443267822265625
+      },
+      {
+        "key": "TPDA",
+        "kind": "other",
+        "valid": true,
+        "value_c": 49.56269836425781
+      },
+      {
+        "key": "TPDB",
+        "kind": "other",
+        "valid": true,
+        "value_c": 49.72261047363281
+      },
+      {
+        "key": "TPDC",
+        "kind": "other",
+        "valid": true,
+        "value_c": 48.60319519042969
+      },
+      {
+        "key": "TPDD",
+        "kind": "other",
+        "valid": true,
+        "value_c": 48.76310729980469
+      },
+      {
+        "key": "TPDE",
+        "kind": "other",
+        "valid": true,
+        "value_c": 48.68315124511719
+      },
+      {
+        "key": "TPDF",
+        "kind": "other",
+        "valid": true,
+        "value_c": 49.00297546386719
+      },
+      {
+        "key": "TPDX",
+        "kind": "other",
+        "valid": true,
+        "value_c": 62.99577331542969
+      },
+      {
+        "key": "TPMP",
+        "kind": "other",
+        "valid": true,
+        "value_c": 43.413055419921875
+      },
+      {
+        "key": "TPSP",
+        "kind": "other",
+        "valid": true,
+        "value_c": 45.273345947265625
+      },
+      {
+        "key": "TRD0",
+        "kind": "other",
+        "valid": true,
+        "value_c": 43.965576171875
+      },
+      {
+        "key": "TRD1",
+        "kind": "other",
+        "valid": true,
+        "value_c": 42.846160888671875
+      },
+      {
+        "key": "TRD2",
+        "kind": "other",
+        "valid": true,
+        "value_c": 42.926116943359375
+      },
+      {
+        "key": "TRD3",
+        "kind": "other",
+        "valid": true,
+        "value_c": 42.04656982421875
+      },
+      {
+        "key": "TRD4",
+        "kind": "other",
+        "valid": true,
+        "value_c": 42.20648193359375
+      },
+      {
+        "key": "TRD5",
+        "kind": "other",
+        "valid": true,
+        "value_c": 42.60627746582031
+      },
+      {
+        "key": "TRD6",
+        "kind": "other",
+        "valid": true,
+        "value_c": 41.64677429199219
+      },
+      {
+        "key": "TRD7",
+        "kind": "other",
+        "valid": true,
+        "value_c": 42.68623352050781
+      },
+      {
+        "key": "TRD8",
+        "kind": "other",
+        "valid": true,
+        "value_c": 42.68623352050781
+      },
+      {
+        "key": "TRDX",
+        "kind": "other",
+        "valid": true,
+        "value_c": 43.48582458496094
+      },
+      {
+        "key": "TSCD",
+        "kind": "other",
+        "valid": true,
+        "value_c": 50.56452941894531
+      },
+      {
+        "key": "TVA0",
+        "kind": "other",
+        "valid": true,
+        "value_c": 25.018407821655273
+      },
+      {
+        "key": "TVD0",
+        "kind": "other",
+        "valid": true,
+        "value_c": 83.54421997070312
+      },
+      {
+        "key": "TVM0",
+        "kind": "other",
+        "valid": true,
+        "value_c": 59.43582534790039
+      },
+      {
+        "key": "TVMD",
+        "kind": "other",
+        "valid": false,
+        "value_c": 0.0
+      },
+      {
+        "key": "TVS0",
+        "kind": "other",
+        "valid": true,
+        "value_c": 34.70583724975586
+      },
+      {
+        "key": "TVS1",
+        "kind": "other",
+        "valid": true,
+        "value_c": 33.94385528564453
+      },
+      {
+        "key": "TVV0",
+        "kind": "other",
+        "valid": true,
+        "value_c": 62.99577331542969
+      },
+      {
+        "key": "TVXh",
+        "kind": "other",
+        "valid": true,
+        "value_c": 62.3370361328125
+      },
+      {
+        "key": "TVXm",
+        "kind": "other",
+        "valid": true,
+        "value_c": 59.43582534790039
+      },
+      {
+        "key": "TVXs",
+        "kind": "other",
+        "valid": false,
+        "value_c": 0.0
+      },
+      {
+        "key": "TVh0",
+        "kind": "other",
+        "valid": true,
+        "value_c": 62.3370361328125
+      },
+      {
+        "key": "TVh1",
+        "kind": "other",
+        "valid": true,
+        "value_c": 59.21005630493164
+      },
+      {
+        "key": "TVh2",
+        "kind": "other",
+        "valid": true,
+        "value_c": 62.3370361328125
+      },
+      {
+        "key": "TVm0",
+        "kind": "other",
+        "valid": true,
+        "value_c": 60.873939514160156
+      },
+      {
+        "key": "TVm1",
+        "kind": "other",
+        "valid": true,
+        "value_c": 59.25496292114258
+      },
+      {
+        "key": "TVm2",
+        "kind": "other",
+        "valid": true,
+        "value_c": 59.43582534790039
+      },
+      {
+        "key": "TVmS",
+        "kind": "other",
+        "valid": true,
+        "value_c": 46.0
+      },
+      {
+        "key": "TVmd",
+        "kind": "other",
+        "valid": false,
+        "value_c": 0.0
+      },
+      {
+        "key": "TW0P",
+        "kind": "other",
+        "valid": true,
+        "value_c": 43.543487548828125
+      },
+      {
+        "key": "Ta00",
+        "kind": "other",
+        "valid": false,
+        "value_c": 0.0
+      },
+      {
+        "key": "Ta01",
+        "kind": "other",
+        "valid": false,
+        "value_c": 5.0
+      },
+      {
+        "key": "Ta04",
+        "kind": "other",
+        "valid": false,
+        "value_c": 0.0
+      },
+      {
+        "key": "Ta05",
+        "kind": "other",
+        "valid": false,
+        "value_c": 5.0
+      },
+      {
+        "key": "Ta08",
+        "kind": "other",
+        "valid": false,
+        "value_c": 0.0
+      },
+      {
+        "key": "Ta09",
+        "kind": "other",
+        "valid": false,
+        "value_c": 5.0
+      },
+      {
+        "key": "Ta0K",
+        "kind": "other",
+        "valid": false,
+        "value_c": 0.0
+      },
+      {
+        "key": "Ta0L",
+        "kind": "other",
+        "valid": false,
+        "value_c": 5.0
+      },
+      {
+        "key": "Ta0O",
+        "kind": "other",
+        "valid": false,
+        "value_c": 0.0
+      },
+      {
+        "key": "Ta0P",
+        "kind": "other",
+        "valid": false,
+        "value_c": 5.0
+      },
+      {
+        "key": "Ta0R",
+        "kind": "other",
+        "valid": false,
+        "value_c": 0.0
+      },
+      {
+        "key": "Ta0S",
+        "kind": "other",
+        "valid": false,
+        "value_c": 5.0
+      },
+      {
+        "key": "Te04",
+        "kind": "cpu_eff",
+        "valid": true,
+        "value_c": 62.04718780517578
+      },
+      {
+        "key": "Te05",
+        "kind": "cpu_eff",
+        "valid": true,
+        "value_c": 68.74718475341797
+      },
+      {
+        "key": "Te06",
+        "kind": "cpu_eff",
+        "valid": true,
+        "value_c": 72.609375
+      },
+      {
+        "key": "Te08",
+        "kind": "cpu_eff",
+        "valid": true,
+        "value_c": 61.233985900878906
+      },
+      {
+        "key": "Te09",
+        "kind": "cpu_eff",
+        "valid": true,
+        "value_c": 67.9339828491211
+      },
+      {
+        "key": "Te0A",
+        "kind": "cpu_eff",
+        "valid": true,
+        "value_c": 71.4375
+      },
+      {
+        "key": "Te0G",
+        "kind": "cpu_eff",
+        "valid": true,
+        "value_c": 59.99578094482422
+      },
+      {
+        "key": "Te0H",
+        "kind": "cpu_eff",
+        "valid": true,
+        "value_c": 66.6957778930664
+      },
+      {
+        "key": "Te0I",
+        "kind": "cpu_eff",
+        "valid": true,
+        "value_c": 70.25
+      },
+      {
+        "key": "Te0R",
+        "kind": "cpu_eff",
+        "valid": true,
+        "value_c": 63.904296875
+      },
+      {
+        "key": "Te0S",
+        "kind": "cpu_eff",
+        "valid": true,
+        "value_c": 70.60429382324219
+      },
+      {
+        "key": "Te0T",
+        "kind": "cpu_eff",
+        "valid": true,
+        "value_c": 75.15625
+      },
+      {
+        "key": "Te0U",
+        "kind": "cpu_eff",
+        "valid": true,
+        "value_c": 68.7313461303711
+      },
+      {
+        "key": "Te0V",
+        "kind": "cpu_eff",
+        "valid": true,
+        "value_c": 72.609375
+      },
+      {
+        "key": "Te0W",
+        "kind": "cpu_eff",
+        "valid": true,
+        "value_c": 68.40788269042969
+      },
+      {
+        "key": "Te0X",
+        "kind": "cpu_eff",
+        "valid": true,
+        "value_c": 75.15625
+      },
+      {
+        "key": "Tg0C",
+        "kind": "gpu",
+        "valid": true,
+        "value_c": 76.2152328491211
+      },
+      {
+        "key": "Tg0D",
+        "kind": "gpu",
+        "valid": true,
+        "value_c": 80.81523132324219
+      },
+      {
+        "key": "Tg0G",
+        "kind": "gpu",
+        "valid": true,
+        "value_c": 78.43328094482422
+      },
+      {
+        "key": "Tg0H",
+        "kind": "gpu",
+        "valid": true,
+        "value_c": 83.03327941894531
+      },
+      {
+        "key": "Tg0K",
+        "kind": "gpu",
+        "valid": true,
+        "value_c": 78.78812408447266
+      },
+      {
+        "key": "Tg0L",
+        "kind": "gpu",
+        "valid": true,
+        "value_c": 83.38812255859375
+      },
+      {
+        "key": "Tg0O",
+        "kind": "gpu",
+        "valid": true,
+        "value_c": 76.33036041259766
+      },
+      {
+        "key": "Tg0P",
+        "kind": "gpu",
+        "valid": true,
+        "value_c": 80.93035888671875
+      },
+      {
+        "key": "Tg0U",
+        "kind": "gpu",
+        "valid": true,
+        "value_c": 71.2621078491211
+      },
+      {
+        "key": "Tg0V",
+        "kind": "gpu",
+        "valid": true,
+        "value_c": 75.86210632324219
+      },
+      {
+        "key": "Tg0X",
+        "kind": "gpu",
+        "valid": true,
+        "value_c": 76.71812438964844
+      },
+      {
+        "key": "Tg0Y",
+        "kind": "gpu",
+        "valid": true,
+        "value_c": 81.31812286376953
+      },
+      {
+        "key": "Tg0d",
+        "kind": "gpu",
+        "valid": true,
+        "value_c": 77.93148803710938
+      },
+      {
+        "key": "Tg0e",
+        "kind": "gpu",
+        "valid": true,
+        "value_c": 82.53148651123047
+      },
+      {
+        "key": "Tg0j",
+        "kind": "gpu",
+        "valid": true,
+        "value_c": 78.94422149658203
+      },
+      {
+        "key": "Tg0k",
+        "kind": "gpu",
+        "valid": true,
+        "value_c": 83.54421997070312
+      },
+      {
+        "key": "Tg0m",
+        "kind": "gpu",
+        "valid": true,
+        "value_c": 77.07054901123047
+      },
+      {
+        "key": "Tg0n",
+        "kind": "gpu",
+        "valid": true,
+        "value_c": 81.67054748535156
+      },
+      {
+        "key": "Tm0B",
+        "kind": "other",
+        "valid": true,
+        "value_c": 42.88587951660156
+      },
+      {
+        "key": "Tp00",
+        "kind": "cpu_perf",
+        "valid": true,
+        "value_c": 61.42693328857422
+      },
+      {
+        "key": "Tp01",
+        "kind": "cpu_perf",
+        "valid": true,
+        "value_c": 68.52693176269531
+      },
+      {
+        "key": "Tp02",
+        "kind": "cpu_perf",
+        "valid": true,
+        "value_c": 74.734375
+      },
+      {
+        "key": "Tp04",
+        "kind": "cpu_perf",
+        "valid": true,
+        "value_c": 60.756736755371094
+      },
+      {
+        "key": "Tp05",
+        "kind": "cpu_perf",
+        "valid": true,
+        "value_c": 67.85673522949219
+      },
+      {
+        "key": "Tp06",
+        "kind": "cpu_perf",
+        "valid": true,
+        "value_c": 71.265625
+      },
+      {
+        "key": "Tp08",
+        "kind": "cpu_perf",
+        "valid": true,
+        "value_c": 67.64086151123047
+      },
+      {
+        "key": "Tp09",
+        "kind": "cpu_perf",
+        "valid": true,
+        "value_c": 74.74085998535156
+      },
+      {
+        "key": "Tp0A",
+        "kind": "cpu_perf",
+        "valid": true,
+        "value_c": 77.0625
+      },
+      {
+        "key": "Tp0C",
+        "kind": "cpu_perf",
+        "valid": true,
+        "value_c": 66.22100830078125
+      },
+      {
+        "key": "Tp0D",
+        "kind": "cpu_perf",
+        "valid": true,
+        "value_c": 73.32100677490234
+      },
+      {
+        "key": "Tp0E",
+        "kind": "cpu_perf",
+        "valid": true,
+        "value_c": 75.15625
+      },
+      {
+        "key": "Tp0U",
+        "kind": "cpu_perf",
+        "valid": true,
+        "value_c": 62.15899658203125
+      },
+      {
+        "key": "Tp0V",
+        "kind": "cpu_perf",
+        "valid": true,
+        "value_c": 69.25899505615234
+      },
+      {
+        "key": "Tp0W",
+        "kind": "cpu_perf",
+        "valid": true,
+        "value_c": 80.046875
+      },
+      {
+        "key": "Tp0X",
+        "kind": "cpu_perf",
+        "valid": true,
+        "value_c": 61.26312255859375
+      },
+      {
+        "key": "Tp0Y",
+        "kind": "cpu_perf",
+        "valid": true,
+        "value_c": 68.36312103271484
+      },
+      {
+        "key": "Tp0Z",
+        "kind": "cpu_perf",
+        "valid": true,
+        "value_c": 74.078125
+      },
+      {
+        "key": "Tp0a",
+        "kind": "cpu_perf",
+        "valid": true,
+        "value_c": 66.74213409423828
+      },
+      {
+        "key": "Tp0b",
+        "kind": "cpu_perf",
+        "valid": true,
+        "value_c": 73.84213256835938
+      },
+      {
+        "key": "Tp0c",
+        "kind": "cpu_perf",
+        "valid": true,
+        "value_c": 80.078125
+      },
+      {
+        "key": "Tp0d",
+        "kind": "cpu_perf",
+        "valid": true,
+        "value_c": 65.0256576538086
+      },
+      {
+        "key": "Tp0e",
+        "kind": "cpu_perf",
+        "valid": true,
+        "value_c": 72.12565612792969
+      },
+      {
+        "key": "Tp0f",
+        "kind": "cpu_perf",
+        "valid": true,
+        "value_c": 73.984375
+      },
+      {
+        "key": "Tp1A",
+        "kind": "cpu_perf",
+        "valid": true,
+        "value_c": 68.84248352050781
+      },
+      {
+        "key": "Tp1B",
+        "kind": "cpu_perf",
+        "valid": true,
+        "value_c": 77.14248657226562
+      },
+      {
+        "key": "Tp1C",
+        "kind": "cpu_perf",
+        "valid": true,
+        "value_c": 82.90625
+      },
+      {
+        "key": "Tp1E",
+        "kind": "cpu_perf",
+        "valid": true,
+        "value_c": 68.48426818847656
+      },
+      {
+        "key": "Tp1F",
+        "kind": "cpu_perf",
+        "valid": true,
+        "value_c": 76.78427124023438
+      },
+      {
+        "key": "Tp1G",
+        "kind": "cpu_perf",
+        "valid": true,
+        "value_c": 79.890625
+      },
+      {
+        "key": "Tp1Q",
+        "kind": "cpu_perf",
+        "valid": true,
+        "value_c": 67.94461059570312
+      },
+      {
+        "key": "Tp1R",
+        "kind": "cpu_perf",
+        "valid": true,
+        "value_c": 76.24461364746094
+      },
+      {
+        "key": "Tp1S",
+        "kind": "cpu_perf",
+        "valid": true,
+        "value_c": 81.9375
+      },
+      {
+        "key": "Tp3O",
+        "kind": "cpu_perf",
+        "valid": true,
+        "value_c": 66.70455932617188
+      },
+      {
+        "key": "Tp3P",
+        "kind": "cpu_perf",
+        "valid": true,
+        "value_c": 80.046875
+      },
+      {
+        "key": "Tp3S",
+        "kind": "cpu_perf",
+        "valid": true,
+        "value_c": 73.34638977050781
+      },
+      {
+        "key": "Tp3T",
+        "kind": "cpu_perf",
+        "valid": true,
+        "value_c": 82.90625
+      },
+      {
+        "key": "Tp3W",
+        "kind": "cpu_perf",
+        "valid": true,
+        "value_c": 72.14598083496094
+      },
+      {
+        "key": "Tp3X",
+        "kind": "cpu_perf",
+        "valid": true,
+        "value_c": 80.078125
+      },
+      {
+        "key": "Ts00",
+        "kind": "other",
+        "valid": true,
+        "value_c": 59.3460807800293
+      },
+      {
+        "key": "Ts01",
+        "kind": "other",
+        "valid": true,
+        "value_c": 59.3460807800293
+      },
+      {
+        "key": "Ts02",
+        "kind": "other",
+        "valid": true,
+        "value_c": 59.8125
+      },
+      {
+        "key": "Ts04",
+        "kind": "other",
+        "valid": true,
+        "value_c": 69.85836791992188
+      },
+      {
+        "key": "Ts05",
+        "kind": "other",
+        "valid": true,
+        "value_c": 69.85836791992188
+      },
+      {
+        "key": "Ts06",
+        "kind": "other",
+        "valid": true,
+        "value_c": 70.203125
+      },
+      {
+        "key": "Ts08",
+        "kind": "other",
+        "valid": true,
+        "value_c": 71.04454040527344
+      },
+      {
+        "key": "Ts09",
+        "kind": "other",
+        "valid": true,
+        "value_c": 71.04454040527344
+      },
+      {
+        "key": "Ts0A",
+        "kind": "other",
+        "valid": true,
+        "value_c": 71.515625
+      },
+      {
+        "key": "Ts0C",
+        "kind": "other",
+        "valid": true,
+        "value_c": 70.59258270263672
+      },
+      {
+        "key": "Ts0D",
+        "kind": "other",
+        "valid": true,
+        "value_c": 70.59258270263672
+      },
+      {
+        "key": "Ts0E",
+        "kind": "other",
+        "valid": true,
+        "value_c": 70.984375
+      },
+      {
+        "key": "Ts0G",
+        "kind": "other",
+        "valid": true,
+        "value_c": 69.38300323486328
+      },
+      {
+        "key": "Ts0H",
+        "kind": "other",
+        "valid": true,
+        "value_c": 69.38300323486328
+      },
+      {
+        "key": "Ts0I",
+        "kind": "other",
+        "valid": true,
+        "value_c": 70.078125
+      },
+      {
+        "key": "Ts0K",
+        "kind": "other",
+        "valid": true,
+        "value_c": 62.32217025756836
+      },
+      {
+        "key": "Ts0L",
+        "kind": "other",
+        "valid": true,
+        "value_c": 62.32217025756836
+      },
+      {
+        "key": "Ts0M",
+        "kind": "other",
+        "valid": true,
+        "value_c": 63.625
+      },
+      {
+        "key": "Ts0O",
+        "kind": "other",
+        "valid": true,
+        "value_c": 60.4560661315918
+      },
+      {
+        "key": "Ts0P",
+        "kind": "other",
+        "valid": true,
+        "value_c": 27.8125
+      },
+      {
+        "key": "Ts0Q",
+        "kind": "other",
+        "valid": true,
+        "value_c": 60.4560661315918
+      },
+      {
+        "key": "Ts0R",
+        "kind": "other",
+        "valid": true,
+        "value_c": 60.90625
+      },
+      {
+        "key": "Ts0S",
+        "kind": "other",
+        "valid": true,
+        "value_c": 60.64255905151367
+      },
+      {
+        "key": "Ts0T",
+        "kind": "other",
+        "valid": true,
+        "value_c": 60.64255905151367
+      },
+      {
+        "key": "Ts0U",
+        "kind": "other",
+        "valid": true,
+        "value_c": 62.015625
+      },
+      {
+        "key": "Ts0h",
+        "kind": "other",
+        "valid": true,
+        "value_c": 71.046875
+      },
+      {
+        "key": "Ts0i",
+        "kind": "other",
+        "valid": true,
+        "value_c": 71.515625
+      },
+      {
+        "key": "Ts1P",
+        "kind": "other",
+        "valid": true,
+        "value_c": 26.875
+      },
+      {
+        "key": "Tz11",
+        "kind": "other",
+        "valid": false,
+        "value_c": 0.0
+      },
+      {
+        "key": "Tz12",
+        "kind": "other",
+        "valid": false,
+        "value_c": 0.0
+      },
+      {
+        "key": "Tz13",
+        "kind": "other",
+        "valid": false,
+        "value_c": 0.0
+      },
+      {
+        "key": "Tz14",
+        "kind": "other",
+        "valid": false,
+        "value_c": 0.0
+      },
+      {
+        "key": "Tz15",
+        "kind": "other",
+        "valid": false,
+        "value_c": 0.0
+      },
+      {
+        "key": "Tz16",
+        "kind": "other",
+        "valid": false,
+        "value_c": 0.0
+      },
+      {
+        "key": "Tz17",
+        "kind": "other",
+        "valid": false,
+        "value_c": 0.0
+      },
+      {
+        "key": "Tz18",
+        "kind": "other",
+        "valid": false,
+        "value_c": 0.0
+      },
+      {
+        "key": "Tz1j",
+        "kind": "other",
+        "valid": false,
+        "value_c": 0.0
+      }
+    ],
+    "temperature_valid_count": 162,
+    "type_histogram": {
+      "ch8*": 48,
+      "flag": 41,
+      "flt ": 1020,
+      "hex_": 265,
+      "ioft": 15,
+      "si16": 60,
+      "si32": 62,
+      "si64": 5,
+      "si8 ": 7,
+      "ui16": 232,
+      "ui32": 246,
+      "ui64": 26,
+      "ui8 ": 219,
+      "{jst": 3
+    }
+  },
+  "thermal_state": "nominal",
+  "unix_time": 1796055237
+}

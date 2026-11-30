@@ -1,0 +1,2229 @@
+{
+  "hid": [
+    {
+      "delta": 15.671920776367188,
+      "id": "PMU tdie1",
+      "idle": 35.56990051269531,
+      "kind": "pmu_die",
+      "load": 51.2418212890625,
+      "source": "hid",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 14.632461547851562,
+      "id": "PMU tdie8",
+      "idle": 35.969696044921875,
+      "kind": "pmu_die",
+      "load": 50.60215759277344,
+      "source": "hid",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 13.912826538085938,
+      "id": "PMU tdie6",
+      "idle": 35.809783935546875,
+      "kind": "pmu_die",
+      "load": 49.72261047363281,
+      "source": "hid",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 11.034317016601562,
+      "id": "PMU tdie3",
+      "idle": 35.01019287109375,
+      "kind": "pmu_die",
+      "load": 46.04450988769531,
+      "source": "hid",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 10.874404907226562,
+      "id": "PMU tdie10",
+      "idle": 34.69035339355469,
+      "kind": "pmu_die",
+      "load": 45.56475830078125,
+      "source": "hid",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 9.595062255859375,
+      "id": "PMU tdie2",
+      "idle": 35.09014892578125,
+      "kind": "pmu_die",
+      "load": 44.685211181640625,
+      "source": "hid",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 9.515090942382812,
+      "id": "PMU tdie9",
+      "idle": 35.01019287109375,
+      "kind": "pmu_die",
+      "load": 44.52528381347656,
+      "source": "hid",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 9.435150146484375,
+      "id": "PMU tdie4",
+      "idle": 34.77030944824219,
+      "kind": "pmu_die",
+      "load": 44.20545959472656,
+      "source": "hid",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 9.275222778320312,
+      "id": "PMU tdie5",
+      "idle": 35.56990051269531,
+      "kind": "pmu_die",
+      "load": 44.845123291015625,
+      "source": "hid",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 9.19525146484375,
+      "id": "PMU tdie11",
+      "idle": 34.93023681640625,
+      "kind": "pmu_die",
+      "load": 44.12548828125,
+      "source": "hid",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 8.87542724609375,
+      "id": "PMU tdie13",
+      "idle": 35.56990051269531,
+      "kind": "pmu_die",
+      "load": 44.44532775878906,
+      "source": "hid",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 8.71551513671875,
+      "id": "PMU tdie7",
+      "idle": 36.52940368652344,
+      "kind": "pmu_die",
+      "load": 45.24491882324219,
+      "source": "hid",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 8.555587768554688,
+      "id": "PMU tdie14",
+      "idle": 35.01019287109375,
+      "kind": "pmu_die",
+      "load": 43.56578063964844,
+      "source": "hid",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 8.475631713867188,
+      "id": "PMU tdie12",
+      "idle": 35.09014892578125,
+      "kind": "pmu_die",
+      "load": 43.56578063964844,
+      "source": "hid",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 7.7931365966796875,
+      "id": "PMU2 tdev4",
+      "idle": 36.103607177734375,
+      "kind": "other",
+      "load": 43.89674377441406,
+      "source": "hid",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 6.954254150390625,
+      "id": "PMU tdev5",
+      "idle": 34.56205749511719,
+      "kind": "other",
+      "load": 41.51631164550781,
+      "source": "hid",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 6.2454833984375,
+      "id": "PMU2 tdev5",
+      "idle": 35.0045166015625,
+      "kind": "other",
+      "load": 41.25,
+      "source": "hid",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 5.8369903564453125,
+      "id": "PMU2 tdie3",
+      "idle": 33.171142578125,
+      "kind": "pmu_die",
+      "load": 39.00813293457031,
+      "source": "hid",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 5.51715087890625,
+      "id": "PMU2 tdie6",
+      "idle": 33.171142578125,
+      "kind": "pmu_die",
+      "load": 38.68829345703125,
+      "source": "hid",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 5.275115966796875,
+      "id": "PMU tdev2",
+      "idle": 34.116790771484375,
+      "kind": "other",
+      "load": 39.39190673828125,
+      "source": "hid",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 5.2712860107421875,
+      "id": "PMU tdev4",
+      "idle": 34.56205749511719,
+      "kind": "other",
+      "load": 39.833343505859375,
+      "source": "hid",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 5.19732666015625,
+      "id": "PMU2 tdie5",
+      "idle": 33.3310546875,
+      "kind": "pmu_die",
+      "load": 38.52838134765625,
+      "source": "hid",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 5.1973114013671875,
+      "id": "PMU2 tdie2",
+      "idle": 34.050689697265625,
+      "kind": "pmu_die",
+      "load": 39.24800109863281,
+      "source": "hid",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 5.1173553466796875,
+      "id": "PMU2 tdie8",
+      "idle": 34.050689697265625,
+      "kind": "pmu_die",
+      "load": 39.16804504394531,
+      "source": "hid",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 5.0373992919921875,
+      "id": "PMU2 tdie1",
+      "idle": 34.85028076171875,
+      "kind": "pmu_die",
+      "load": 39.88768005371094,
+      "source": "hid",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 4.9574432373046875,
+      "id": "PMU2 tdie10",
+      "idle": 33.4110107421875,
+      "kind": "pmu_die",
+      "load": 38.36845397949219,
+      "source": "hid",
+      "verdict": "weak"
+    },
+    {
+      "delta": 4.9574432373046875,
+      "id": "PMU2 tdie4",
+      "idle": 33.49098205566406,
+      "kind": "pmu_die",
+      "load": 38.44842529296875,
+      "source": "hid",
+      "verdict": "weak"
+    },
+    {
+      "delta": 4.9574432373046875,
+      "id": "PMU2 tdie9",
+      "idle": 33.73085021972656,
+      "kind": "pmu_die",
+      "load": 38.68829345703125,
+      "source": "hid",
+      "verdict": "weak"
+    },
+    {
+      "delta": 4.797515869140625,
+      "id": "PMU2 tdie7",
+      "idle": 33.0911865234375,
+      "kind": "pmu_die",
+      "load": 37.888702392578125,
+      "source": "hid",
+      "verdict": "weak"
+    },
+    {
+      "delta": 4.7300567626953125,
+      "id": "PMU2 tdev2",
+      "idle": 34.116790771484375,
+      "kind": "other",
+      "load": 38.84684753417969,
+      "source": "hid",
+      "verdict": "weak"
+    },
+    {
+      "delta": 4.0,
+      "id": "NAND CH0 temp",
+      "idle": 33.0,
+      "kind": "ssd",
+      "load": 37.0,
+      "source": "hid",
+      "verdict": "weak"
+    },
+    {
+      "delta": 3.84661865234375,
+      "id": "PMU tdev8",
+      "idle": 32.51824951171875,
+      "kind": "other",
+      "load": 36.3648681640625,
+      "source": "hid",
+      "verdict": "weak"
+    },
+    {
+      "delta": 2.2080230712890625,
+      "id": "PMU tdev7",
+      "idle": 31.80657958984375,
+      "kind": "other",
+      "load": 34.01460266113281,
+      "source": "hid",
+      "verdict": "weak"
+    },
+    {
+      "delta": 1.686126708984375,
+      "id": "PMU tdev6",
+      "idle": 30.649642944335938,
+      "kind": "other",
+      "load": 32.33576965332031,
+      "source": "hid",
+      "verdict": "static"
+    },
+    {
+      "delta": 1.0,
+      "id": "gas gauge battery",
+      "idle": 29.29998779296875,
+      "kind": "battery",
+      "load": 30.29998779296875,
+      "source": "hid",
+      "verdict": "static"
+    },
+    {
+      "delta": 1.0,
+      "id": "gas gauge battery#2",
+      "idle": 29.0,
+      "kind": "battery",
+      "load": 30.0,
+      "source": "hid",
+      "verdict": "static"
+    },
+    {
+      "delta": 1.0,
+      "id": "gas gauge battery#3",
+      "idle": 29.29998779296875,
+      "kind": "battery",
+      "load": 30.29998779296875,
+      "source": "hid",
+      "verdict": "static"
+    },
+    {
+      "delta": 1.0,
+      "id": "gas gauge battery#5",
+      "idle": 29.29998779296875,
+      "kind": "battery",
+      "load": 30.29998779296875,
+      "source": "hid",
+      "verdict": "static"
+    },
+    {
+      "delta": 0.970794677734375,
+      "id": "PMU tdev3",
+      "idle": 30.481765747070312,
+      "kind": "other",
+      "load": 31.452560424804688,
+      "source": "hid",
+      "verdict": "static"
+    },
+    {
+      "delta": 0.09999084472655895,
+      "id": "gas gauge battery#6",
+      "idle": 28.0,
+      "kind": "battery",
+      "load": 28.09999084472656,
+      "source": "hid",
+      "verdict": "static"
+    },
+    {
+      "delta": 0.0,
+      "id": "PMU tcal",
+      "idle": 51.82000732421875,
+      "kind": "other",
+      "load": 51.82000732421875,
+      "source": "hid",
+      "verdict": "static"
+    },
+    {
+      "delta": 0.0,
+      "id": "PMU2 tcal",
+      "idle": 51.82000732421875,
+      "kind": "other",
+      "load": 51.82000732421875,
+      "source": "hid",
+      "verdict": "static"
+    },
+    {
+      "delta": 0.0,
+      "id": "gas gauge battery#4",
+      "idle": 28.0,
+      "kind": "battery",
+      "load": 28.0,
+      "source": "hid",
+      "verdict": "static"
+    },
+    {
+      "delta": -0.0013427734375,
+      "id": "PMU2 tdev3",
+      "idle": -22.001052856445312,
+      "kind": "other",
+      "load": -22.002395629882812,
+      "source": "hid",
+      "verdict": "invalid"
+    },
+    {
+      "delta": null,
+      "id": "als-temp",
+      "idle": null,
+      "kind": "other",
+      "load": null,
+      "source": "hid",
+      "verdict": "invalid"
+    },
+    {
+      "delta": 0.12973022460937145,
+      "id": "PMU2 tdev1",
+      "idle": -22.119338989257812,
+      "kind": "other",
+      "load": -21.98960876464844,
+      "source": "hid",
+      "verdict": "invalid"
+    },
+    {
+      "delta": 0.2791595458984375,
+      "id": "PMU tdev1",
+      "idle": -22.132110595703125,
+      "kind": "other",
+      "load": -21.852951049804688,
+      "source": "hid",
+      "verdict": "invalid"
+    }
+  ],
+  "hid_summary": {
+    "invalid": 4,
+    "responsive": 25,
+    "static": 10,
+    "weak": 8
+  },
+  "smc": [
+    {
+      "delta": 26.23434066772461,
+      "id": "Tp0a",
+      "idle": 39.95816421508789,
+      "kind": "cpu_perf",
+      "load": 66.1925048828125,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 26.23434066772461,
+      "id": "Tp0b",
+      "idle": 47.058162689208984,
+      "kind": "cpu_perf",
+      "load": 73.2925033569336,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 25.105358123779297,
+      "id": "Tp0U",
+      "idle": 40.44791793823242,
+      "kind": "cpu_perf",
+      "load": 65.55327606201172,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 25.10535812377929,
+      "id": "Tp0V",
+      "idle": 47.54791641235352,
+      "kind": "cpu_perf",
+      "load": 72.65327453613281,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 25.06695556640625,
+      "id": "Tp08",
+      "idle": 39.36503601074219,
+      "kind": "cpu_perf",
+      "load": 64.43199157714844,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 25.06695556640625,
+      "id": "Tp09",
+      "idle": 46.46503448486328,
+      "kind": "cpu_perf",
+      "load": 71.53199005126953,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 24.8436279296875,
+      "id": "Tp0d",
+      "idle": 41.37433624267578,
+      "kind": "cpu_perf",
+      "load": 66.21796417236328,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 24.8436279296875,
+      "id": "Tp0e",
+      "idle": 48.474334716796875,
+      "kind": "cpu_perf",
+      "load": 73.31796264648438,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 24.74945831298828,
+      "id": "Tp3W",
+      "idle": 45.967811584472656,
+      "kind": "cpu_perf",
+      "load": 70.71726989746094,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 24.273956298828125,
+      "id": "Tp0C",
+      "idle": 40.361793518066406,
+      "kind": "cpu_perf",
+      "load": 64.63574981689453,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 24.273956298828125,
+      "id": "Tp0D",
+      "idle": 47.4617919921875,
+      "kind": "cpu_perf",
+      "load": 71.73574829101562,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 23.426223754882812,
+      "id": "Tp00",
+      "idle": 40.680908203125,
+      "kind": "cpu_perf",
+      "load": 64.10713195800781,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 23.426223754882812,
+      "id": "Tp01",
+      "idle": 47.780906677246094,
+      "kind": "cpu_perf",
+      "load": 71.2071304321289,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 22.189891815185547,
+      "id": "Tp1F",
+      "idle": 47.447628021240234,
+      "kind": "cpu_perf",
+      "load": 69.63751983642578,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 22.18988800048828,
+      "id": "Tp1E",
+      "idle": 39.14762878417969,
+      "kind": "cpu_perf",
+      "load": 61.33751678466797,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 22.16476821899414,
+      "id": "Tp3S",
+      "idle": 43.67262649536133,
+      "kind": "cpu_perf",
+      "load": 65.83739471435547,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 21.683551788330078,
+      "id": "Tp1B",
+      "idle": 46.598445892333984,
+      "kind": "cpu_perf",
+      "load": 68.28199768066406,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 21.683547973632812,
+      "id": "Tp1A",
+      "idle": 38.29844665527344,
+      "kind": "cpu_perf",
+      "load": 59.98199462890625,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 20.95218276977539,
+      "id": "Tp1R",
+      "idle": 46.93471908569336,
+      "kind": "cpu_perf",
+      "load": 67.88690185546875,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 20.952178955078125,
+      "id": "Tp1Q",
+      "idle": 38.63471984863281,
+      "kind": "cpu_perf",
+      "load": 59.58689880371094,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 20.81867218017578,
+      "id": "Te04",
+      "idle": 37.8828125,
+      "kind": "cpu_eff",
+      "load": 58.70148468017578,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 20.818668365478516,
+      "id": "Te05",
+      "idle": 44.58281326293945,
+      "kind": "cpu_eff",
+      "load": 65.40148162841797,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 20.621170043945312,
+      "id": "Ts0K",
+      "idle": 39.13312530517578,
+      "kind": "other",
+      "load": 59.754295349121094,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 20.621170043945312,
+      "id": "Ts0L",
+      "idle": 39.13312530517578,
+      "kind": "other",
+      "load": 59.754295349121094,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 20.594749450683594,
+      "id": "Ts0h",
+      "idle": 39.1595458984375,
+      "kind": "other",
+      "load": 59.754295349121094,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 20.328983306884766,
+      "id": "Te0U",
+      "idle": 42.87484359741211,
+      "kind": "cpu_eff",
+      "load": 63.203826904296875,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 20.28125,
+      "id": "Te06",
+      "idle": 49.5,
+      "kind": "cpu_eff",
+      "load": 69.78125,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 20.28125,
+      "id": "Te0V",
+      "idle": 49.5,
+      "kind": "cpu_eff",
+      "load": 69.78125,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 19.939434051513672,
+      "id": "Tp04",
+      "idle": 44.17985916137695,
+      "kind": "cpu_perf",
+      "load": 64.11929321289062,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 19.939434051513672,
+      "id": "Tp05",
+      "idle": 51.27985763549805,
+      "kind": "cpu_perf",
+      "load": 71.21929168701172,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 19.91366958618164,
+      "id": "Te08",
+      "idle": 38.36765670776367,
+      "kind": "cpu_eff",
+      "load": 58.28132629394531,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 19.913665771484375,
+      "id": "Te09",
+      "idle": 45.067657470703125,
+      "kind": "cpu_eff",
+      "load": 64.9813232421875,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 19.590721130371094,
+      "id": "TCMb",
+      "idle": 53.72724151611328,
+      "kind": "other",
+      "load": 73.31796264648438,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 19.590721130371094,
+      "id": "TVD0",
+      "idle": 53.72724151611328,
+      "kind": "other",
+      "load": 73.31796264648438,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 19.455780029296875,
+      "id": "Ts0S",
+      "idle": 39.15414047241211,
+      "kind": "other",
+      "load": 58.609920501708984,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 19.455780029296875,
+      "id": "Ts0T",
+      "idle": 39.15414047241211,
+      "kind": "other",
+      "load": 58.609920501708984,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 19.359375,
+      "id": "Te0A",
+      "idle": 49.46875,
+      "kind": "cpu_eff",
+      "load": 68.828125,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 19.079689025878906,
+      "id": "Ts0G",
+      "idle": 38.11140441894531,
+      "kind": "other",
+      "load": 57.19109344482422,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 19.079689025878906,
+      "id": "Ts0H",
+      "idle": 38.11140441894531,
+      "kind": "other",
+      "load": 57.19109344482422,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 18.894710540771484,
+      "id": "Tp3O",
+      "idle": 51.15797805786133,
+      "kind": "cpu_perf",
+      "load": 70.05268859863281,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 18.88640594482422,
+      "id": "Ts0O",
+      "idle": 38.15867233276367,
+      "kind": "other",
+      "load": 57.04507827758789,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 18.88640594482422,
+      "id": "Ts0Q",
+      "idle": 38.15867233276367,
+      "kind": "other",
+      "load": 57.04507827758789,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 18.853469848632812,
+      "id": "Tp0X",
+      "idle": 46.62724304199219,
+      "kind": "cpu_perf",
+      "load": 65.480712890625,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 18.853469848632812,
+      "id": "Tp0Y",
+      "idle": 53.72724151611328,
+      "kind": "cpu_perf",
+      "load": 72.5807113647461,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 17.953125,
+      "id": "Ts0R",
+      "idle": 39.640625,
+      "kind": "other",
+      "load": 57.59375,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 17.90625,
+      "id": "Tp1G",
+      "idle": 54.40625,
+      "kind": "cpu_perf",
+      "load": 72.3125,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 17.710857391357422,
+      "id": "Te0G",
+      "idle": 38.079532623291016,
+      "kind": "cpu_eff",
+      "load": 55.79039001464844,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 17.710857391357422,
+      "id": "Te0H",
+      "idle": 44.77953338623047,
+      "kind": "cpu_eff",
+      "load": 62.49039077758789,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 17.6875,
+      "id": "Te0I",
+      "idle": 48.765625,
+      "kind": "cpu_eff",
+      "load": 66.453125,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 17.671875,
+      "id": "Ts0M",
+      "idle": 42.15625,
+      "kind": "other",
+      "load": 59.828125,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 17.59375,
+      "id": "Tp1C",
+      "idle": 56.359375,
+      "kind": "cpu_perf",
+      "load": 73.953125,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 17.515625,
+      "id": "Tp3T",
+      "idle": 56.4375,
+      "kind": "cpu_perf",
+      "load": 73.953125,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 17.40625,
+      "id": "Ts0i",
+      "idle": 42.421875,
+      "kind": "other",
+      "load": 59.828125,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 17.203125,
+      "id": "Tp1S",
+      "idle": 55.953125,
+      "kind": "cpu_perf",
+      "load": 73.15625,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 17.193984985351562,
+      "id": "Te0R",
+      "idle": 37.19593811035156,
+      "kind": "cpu_eff",
+      "load": 54.389923095703125,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 17.193984985351562,
+      "id": "Te0S",
+      "idle": 43.895938873291016,
+      "kind": "cpu_eff",
+      "load": 61.08992385864258,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 17.187969207763672,
+      "id": "Te0W",
+      "idle": 41.70195388793945,
+      "kind": "cpu_eff",
+      "load": 58.889923095703125,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 16.5,
+      "id": "Ts0U",
+      "idle": 42.421875,
+      "kind": "other",
+      "load": 58.921875,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 16.25,
+      "id": "Te0T",
+      "idle": 49.65625,
+      "kind": "cpu_eff",
+      "load": 65.90625,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 16.25,
+      "id": "Te0X",
+      "idle": 49.65625,
+      "kind": "cpu_eff",
+      "load": 65.90625,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 16.203125,
+      "id": "Ts0I",
+      "idle": 41.609375,
+      "kind": "other",
+      "load": 57.8125,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 15.795158386230469,
+      "id": "Ts0C",
+      "idle": 38.252342224121094,
+      "kind": "other",
+      "load": 54.04750061035156,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 15.795158386230469,
+      "id": "Ts0D",
+      "idle": 38.252342224121094,
+      "kind": "other",
+      "load": 54.04750061035156,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 15.65625,
+      "id": "Tp0c",
+      "idle": 60.875,
+      "kind": "cpu_perf",
+      "load": 76.53125,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 15.245162963867188,
+      "id": "Ts08",
+      "idle": 37.85757064819336,
+      "kind": "other",
+      "load": 53.10273361206055,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 15.245162963867188,
+      "id": "Ts09",
+      "idle": 37.85757064819336,
+      "kind": "other",
+      "load": 53.10273361206055,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 14.5625,
+      "id": "Ts0A",
+      "idle": 38.984375,
+      "kind": "other",
+      "load": 53.546875,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 14.28125,
+      "id": "Tp0W",
+      "idle": 61.75,
+      "kind": "cpu_perf",
+      "load": 76.03125,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 13.832870483398438,
+      "id": "TPD0",
+      "idle": 37.568878173828125,
+      "kind": "other",
+      "load": 51.40174865722656,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 13.65625,
+      "id": "Ts0E",
+      "idle": 40.71875,
+      "kind": "other",
+      "load": 54.375,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 13.609375,
+      "id": "Ts02",
+      "idle": 37.65625,
+      "kind": "other",
+      "load": 51.265625,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 13.605510711669922,
+      "id": "Ts00",
+      "idle": 37.382381439208984,
+      "kind": "other",
+      "load": 50.987892150878906,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 13.605510711669922,
+      "id": "Ts01",
+      "idle": 37.382381439208984,
+      "kind": "other",
+      "load": 50.987892150878906,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 12.884517669677734,
+      "id": "TVXh",
+      "idle": 40.355010986328125,
+      "kind": "other",
+      "load": 53.23952865600586,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 12.884517669677734,
+      "id": "TVh0",
+      "idle": 40.355010986328125,
+      "kind": "other",
+      "load": 53.23952865600586,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 12.884517669677734,
+      "id": "TVh2",
+      "idle": 40.355010986328125,
+      "kind": "other",
+      "load": 53.23952865600586,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 12.65169906616211,
+      "id": "Ts04",
+      "idle": 37.22251892089844,
+      "kind": "other",
+      "load": 49.87421798706055,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 12.65169906616211,
+      "id": "Ts05",
+      "idle": 37.22251892089844,
+      "kind": "other",
+      "load": 49.87421798706055,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 12.3125,
+      "id": "Tp0A",
+      "idle": 62.140625,
+      "kind": "cpu_perf",
+      "load": 74.453125,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 12.23370361328125,
+      "id": "TPDX",
+      "idle": 39.16804504394531,
+      "kind": "other",
+      "load": 51.40174865722656,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 12.23370361328125,
+      "id": "TVV0",
+      "idle": 39.16804504394531,
+      "kind": "other",
+      "load": 51.40174865722656,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 12.21875,
+      "id": "Ts06",
+      "idle": 37.8125,
+      "kind": "other",
+      "load": 50.03125,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 11.965751647949219,
+      "id": "TVm1",
+      "idle": 40.392478942871094,
+      "kind": "other",
+      "load": 52.35823059082031,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 11.485313415527344,
+      "id": "TVm0",
+      "idle": 38.63692855834961,
+      "kind": "other",
+      "load": 50.12224197387695,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 11.434112548828125,
+      "id": "TPD5",
+      "idle": 38.28849792480469,
+      "kind": "other",
+      "load": 49.72261047363281,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 11.359375,
+      "id": "Tp02",
+      "idle": 61.953125,
+      "kind": "cpu_perf",
+      "load": 73.3125,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 11.274200439453125,
+      "id": "TPD7",
+      "idle": 39.16804504394531,
+      "kind": "other",
+      "load": 50.44224548339844,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 11.08194351196289,
+      "id": "TVM0",
+      "idle": 38.23637390136719,
+      "kind": "other",
+      "load": 49.31831741333008,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 11.08194351196289,
+      "id": "TVXm",
+      "idle": 38.23637390136719,
+      "kind": "other",
+      "load": 49.31831741333008,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 11.08194351196289,
+      "id": "TVm2",
+      "idle": 38.23637390136719,
+      "kind": "other",
+      "load": 49.31831741333008,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 10.766040802001953,
+      "id": "TVh1",
+      "idle": 39.5539665222168,
+      "kind": "other",
+      "load": 50.32000732421875,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 9.914886474609375,
+      "id": "TPD2",
+      "idle": 35.809783935546875,
+      "kind": "other",
+      "load": 45.72467041015625,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 9.834930419921875,
+      "id": "TPD9",
+      "idle": 35.56990051269531,
+      "kind": "other",
+      "load": 45.40483093261719,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 9.515106201171875,
+      "id": "TPDE",
+      "idle": 35.969696044921875,
+      "kind": "other",
+      "load": 45.48480224609375,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 9.275222778320312,
+      "id": "TPD1",
+      "idle": 35.40998840332031,
+      "kind": "other",
+      "load": 44.685211181640625,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 9.195266723632812,
+      "id": "TPD4",
+      "idle": 35.48994445800781,
+      "kind": "other",
+      "load": 44.685211181640625,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 9.03533935546875,
+      "id": "TPD8",
+      "idle": 35.01019287109375,
+      "kind": "other",
+      "load": 44.0455322265625,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 9.03533935546875,
+      "id": "TPDA",
+      "idle": 35.33003234863281,
+      "kind": "other",
+      "load": 44.36537170410156,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 9.03533935546875,
+      "id": "TPDF",
+      "idle": 36.36949157714844,
+      "kind": "other",
+      "load": 45.40483093261719,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 8.95538330078125,
+      "id": "TPD6",
+      "idle": 36.44944763183594,
+      "kind": "other",
+      "load": 45.40483093261719,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 8.635543823242188,
+      "id": "TPD3",
+      "idle": 35.48994445800781,
+      "kind": "other",
+      "load": 44.12548828125,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 8.555587768554688,
+      "id": "TPDB",
+      "idle": 35.33003234863281,
+      "kind": "other",
+      "load": 43.8856201171875,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 8.395675659179688,
+      "id": "TPDC",
+      "idle": 35.48994445800781,
+      "kind": "other",
+      "load": 43.8856201171875,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 8.075836181640625,
+      "id": "TPDD",
+      "idle": 35.48994445800781,
+      "kind": "other",
+      "load": 43.56578063964844,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 7.257293701171875,
+      "id": "TSCD",
+      "idle": 36.50901794433594,
+      "kind": "other",
+      "load": 43.76631164550781,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 6.972900390625,
+      "id": "TPMP",
+      "idle": 34.48905944824219,
+      "kind": "other",
+      "load": 41.46195983886719,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 6.1875,
+      "id": "Tp0E",
+      "idle": 67.78125,
+      "kind": "cpu_perf",
+      "load": 73.96875,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 6.051788330078125,
+      "id": "TPSP",
+      "idle": 35.198211669921875,
+      "kind": "other",
+      "load": 41.25,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 6.0,
+      "id": "TVmS",
+      "idle": 40.0,
+      "kind": "other",
+      "load": 46.0,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 5.6875,
+      "id": "Tp06",
+      "idle": 67.9375,
+      "kind": "cpu_perf",
+      "load": 73.625,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 5.6770782470703125,
+      "id": "TRD7",
+      "idle": 33.65089416503906,
+      "kind": "other",
+      "load": 39.327972412109375,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 5.5971221923828125,
+      "id": "TRD6",
+      "idle": 32.85130310058594,
+      "kind": "other",
+      "load": 38.44842529296875,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 5.59710693359375,
+      "id": "TRD0",
+      "idle": 34.37052917480469,
+      "kind": "other",
+      "load": 39.96763610839844,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 5.59710693359375,
+      "id": "TRDX",
+      "idle": 34.37052917480469,
+      "kind": "other",
+      "load": 39.96763610839844,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 5.51715087890625,
+      "id": "TRD4",
+      "idle": 33.2510986328125,
+      "kind": "other",
+      "load": 38.76824951171875,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 5.35723876953125,
+      "id": "TRD5",
+      "idle": 33.65089416503906,
+      "kind": "other",
+      "load": 39.00813293457031,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 5.160064697265625,
+      "id": "Tm0B",
+      "idle": 33.95256042480469,
+      "kind": "other",
+      "load": 39.11262512207031,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 5.11737060546875,
+      "id": "TRD1",
+      "idle": 34.210601806640625,
+      "kind": "other",
+      "load": 39.327972412109375,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 5.11737060546875,
+      "id": "TRD8",
+      "idle": 33.89076232910156,
+      "kind": "other",
+      "load": 39.00813293457031,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 5.06500244140625,
+      "id": "TW0P",
+      "idle": 34.48905944824219,
+      "kind": "other",
+      "load": 39.55406188964844,
+      "source": "smc",
+      "verdict": "responsive"
+    },
+    {
+      "delta": 4.9574432373046875,
+      "id": "TRD3",
+      "idle": 33.4110107421875,
+      "kind": "other",
+      "load": 38.36845397949219,
+      "source": "smc",
+      "verdict": "weak"
+    },
+    {
+      "delta": 4.5694732666015625,
+      "id": "TH0T",
+      "idle": 34.277374267578125,
+      "kind": "ssd",
+      "load": 38.84684753417969,
+      "source": "smc",
+      "verdict": "weak"
+    },
+    {
+      "delta": 4.5694732666015625,
+      "id": "TH0x",
+      "idle": 34.277374267578125,
+      "kind": "ssd",
+      "load": 38.84684753417969,
+      "source": "smc",
+      "verdict": "weak"
+    },
+    {
+      "delta": 4.477691650390625,
+      "id": "TRD2",
+      "idle": 34.050689697265625,
+      "kind": "other",
+      "load": 38.52838134765625,
+      "source": "smc",
+      "verdict": "weak"
+    },
+    {
+      "delta": 3.57135009765625,
+      "id": "TMVR",
+      "idle": 32.34307861328125,
+      "kind": "other",
+      "load": 35.9144287109375,
+      "source": "smc",
+      "verdict": "weak"
+    },
+    {
+      "delta": 2.4954891204833984,
+      "id": "TVS1",
+      "idle": 30.51045036315918,
+      "kind": "other",
+      "load": 33.00593948364258,
+      "source": "smc",
+      "verdict": "weak"
+    },
+    {
+      "delta": 2.494108200073242,
+      "id": "TVS0",
+      "idle": 31.127870559692383,
+      "kind": "other",
+      "load": 33.621978759765625,
+      "source": "smc",
+      "verdict": "weak"
+    },
+    {
+      "delta": 2.3248138427734375,
+      "id": "TCHP",
+      "idle": 31.44891357421875,
+      "kind": "other",
+      "load": 33.77372741699219,
+      "source": "smc",
+      "verdict": "weak"
+    },
+    {
+      "delta": 1.6094970703125,
+      "id": "T5SP",
+      "idle": 30.37591552734375,
+      "kind": "other",
+      "load": 31.98541259765625,
+      "source": "smc",
+      "verdict": "static"
+    },
+    {
+      "delta": 1.072998046875,
+      "id": "TIOP",
+      "idle": 30.01824951171875,
+      "kind": "other",
+      "load": 31.09124755859375,
+      "source": "smc",
+      "verdict": "static"
+    },
+    {
+      "delta": 1.0,
+      "id": "TB0T",
+      "idle": 29.29998779296875,
+      "kind": "battery",
+      "load": 30.29998779296875,
+      "source": "smc",
+      "verdict": "static"
+    },
+    {
+      "delta": 1.0,
+      "id": "TB1T",
+      "idle": 29.29998779296875,
+      "kind": "battery",
+      "load": 30.29998779296875,
+      "source": "smc",
+      "verdict": "static"
+    },
+    {
+      "delta": 0.125,
+      "id": "Ts1P",
+      "idle": 26.6875,
+      "kind": "other",
+      "load": 26.8125,
+      "source": "smc",
+      "verdict": "static"
+    },
+    {
+      "delta": 0.09999084472655895,
+      "id": "TB2T",
+      "idle": 28.0,
+      "kind": "battery",
+      "load": 28.09999084472656,
+      "source": "smc",
+      "verdict": "static"
+    },
+    {
+      "delta": 0.05427932739258168,
+      "id": "TVA0",
+      "idle": 25.160066604614254,
+      "kind": "other",
+      "load": 25.214345932006836,
+      "source": "smc",
+      "verdict": "static"
+    },
+    {
+      "delta": -0.0625,
+      "id": "Ts0P",
+      "idle": 27.75,
+      "kind": "other",
+      "load": 27.6875,
+      "source": "smc",
+      "verdict": "static"
+    },
+    {
+      "delta": -0.09375,
+      "id": "TAOL",
+      "idle": 27.921875,
+      "kind": "other",
+      "load": 27.828125,
+      "source": "smc",
+      "verdict": "static"
+    },
+    {
+      "delta": -1.0,
+      "id": "TDeL",
+      "idle": 30.75,
+      "kind": "other",
+      "load": 29.75,
+      "source": "smc",
+      "verdict": "static"
+    },
+    {
+      "delta": -1.234375,
+      "id": "Tp3X",
+      "idle": 77.765625,
+      "kind": "cpu_perf",
+      "load": 76.53125,
+      "source": "smc",
+      "verdict": "static"
+    },
+    {
+      "delta": -1.421875,
+      "id": "Tp0f",
+      "idle": 77.765625,
+      "kind": "cpu_perf",
+      "load": 76.34375,
+      "source": "smc",
+      "verdict": "static"
+    },
+    {
+      "delta": -1.5625,
+      "id": "TCMz",
+      "idle": 78.09375,
+      "kind": "other",
+      "load": 76.53125,
+      "source": "smc",
+      "verdict": "static"
+    },
+    {
+      "delta": -1.875,
+      "id": "TDBP",
+      "idle": 31.0,
+      "kind": "other",
+      "load": 29.125,
+      "source": "smc",
+      "verdict": "static"
+    },
+    {
+      "delta": -1.890625,
+      "id": "Tp0Z",
+      "idle": 78.09375,
+      "kind": "cpu_perf",
+      "load": 76.203125,
+      "source": "smc",
+      "verdict": "static"
+    },
+    {
+      "delta": -1.890625,
+      "id": "Tp3P",
+      "idle": 78.09375,
+      "kind": "cpu_perf",
+      "load": 76.203125,
+      "source": "smc",
+      "verdict": "static"
+    },
+    {
+      "delta": 0.0,
+      "id": "TVMD",
+      "idle": 0.0,
+      "kind": "other",
+      "load": 0.0,
+      "source": "smc",
+      "verdict": "invalid"
+    },
+    {
+      "delta": 0.0,
+      "id": "TVXs",
+      "idle": 0.0,
+      "kind": "other",
+      "load": 0.0,
+      "source": "smc",
+      "verdict": "invalid"
+    },
+    {
+      "delta": 0.0,
+      "id": "TVmd",
+      "idle": 0.0,
+      "kind": "other",
+      "load": 0.0,
+      "source": "smc",
+      "verdict": "invalid"
+    },
+    {
+      "delta": 0.0,
+      "id": "Ta00",
+      "idle": 0.0,
+      "kind": "other",
+      "load": 0.0,
+      "source": "smc",
+      "verdict": "invalid"
+    },
+    {
+      "delta": 0.0,
+      "id": "Ta01",
+      "idle": 5.0,
+      "kind": "other",
+      "load": 5.0,
+      "source": "smc",
+      "verdict": "invalid"
+    },
+    {
+      "delta": 0.0,
+      "id": "Ta04",
+      "idle": 0.0,
+      "kind": "other",
+      "load": 0.0,
+      "source": "smc",
+      "verdict": "invalid"
+    },
+    {
+      "delta": 0.0,
+      "id": "Ta05",
+      "idle": 5.0,
+      "kind": "other",
+      "load": 5.0,
+      "source": "smc",
+      "verdict": "invalid"
+    },
+    {
+      "delta": 0.0,
+      "id": "Ta08",
+      "idle": 0.0,
+      "kind": "other",
+      "load": 0.0,
+      "source": "smc",
+      "verdict": "invalid"
+    },
+    {
+      "delta": 0.0,
+      "id": "Ta09",
+      "idle": 5.0,
+      "kind": "other",
+      "load": 5.0,
+      "source": "smc",
+      "verdict": "invalid"
+    },
+    {
+      "delta": 0.0,
+      "id": "Ta0K",
+      "idle": 0.0,
+      "kind": "other",
+      "load": 0.0,
+      "source": "smc",
+      "verdict": "invalid"
+    },
+    {
+      "delta": 0.0,
+      "id": "Ta0L",
+      "idle": 5.0,
+      "kind": "other",
+      "load": 5.0,
+      "source": "smc",
+      "verdict": "invalid"
+    },
+    {
+      "delta": 0.0,
+      "id": "Ta0O",
+      "idle": 0.0,
+      "kind": "other",
+      "load": 0.0,
+      "source": "smc",
+      "verdict": "invalid"
+    },
+    {
+      "delta": 0.0,
+      "id": "Ta0P",
+      "idle": 5.0,
+      "kind": "other",
+      "load": 5.0,
+      "source": "smc",
+      "verdict": "invalid"
+    },
+    {
+      "delta": 0.0,
+      "id": "Ta0R",
+      "idle": 0.0,
+      "kind": "other",
+      "load": 0.0,
+      "source": "smc",
+      "verdict": "invalid"
+    },
+    {
+      "delta": 0.0,
+      "id": "Ta0S",
+      "idle": 5.0,
+      "kind": "other",
+      "load": 5.0,
+      "source": "smc",
+      "verdict": "invalid"
+    },
+    {
+      "delta": 0.0,
+      "id": "Tg0C",
+      "idle": -4.5,
+      "kind": "gpu",
+      "load": -4.5,
+      "source": "smc",
+      "verdict": "invalid"
+    },
+    {
+      "delta": 0.0,
+      "id": "Tg0D",
+      "idle": 0.10000000149011612,
+      "kind": "gpu",
+      "load": 0.10000000149011612,
+      "source": "smc",
+      "verdict": "invalid"
+    },
+    {
+      "delta": 0.0,
+      "id": "Tg0G",
+      "idle": -4.5,
+      "kind": "gpu",
+      "load": -4.5,
+      "source": "smc",
+      "verdict": "invalid"
+    },
+    {
+      "delta": 0.0,
+      "id": "Tg0H",
+      "idle": 0.10000000149011612,
+      "kind": "gpu",
+      "load": 0.10000000149011612,
+      "source": "smc",
+      "verdict": "invalid"
+    },
+    {
+      "delta": 0.0,
+      "id": "Tg0K",
+      "idle": -4.5,
+      "kind": "gpu",
+      "load": -4.5,
+      "source": "smc",
+      "verdict": "invalid"
+    },
+    {
+      "delta": 0.0,
+      "id": "Tg0L",
+      "idle": 0.10000000149011612,
+      "kind": "gpu",
+      "load": 0.10000000149011612,
+      "source": "smc",
+      "verdict": "invalid"
+    },
+    {
+      "delta": 0.0,
+      "id": "Tg0O",
+      "idle": -4.5,
+      "kind": "gpu",
+      "load": -4.5,
+      "source": "smc",
+      "verdict": "invalid"
+    },
+    {
+      "delta": 0.0,
+      "id": "Tg0P",
+      "idle": 0.10000000149011612,
+      "kind": "gpu",
+      "load": 0.10000000149011612,
+      "source": "smc",
+      "verdict": "invalid"
+    },
+    {
+      "delta": 0.0,
+      "id": "Tg0U",
+      "idle": -4.5,
+      "kind": "gpu",
+      "load": -4.5,
+      "source": "smc",
+      "verdict": "invalid"
+    },
+    {
+      "delta": 0.0,
+      "id": "Tg0V",
+      "idle": 0.10000000149011612,
+      "kind": "gpu",
+      "load": 0.10000000149011612,
+      "source": "smc",
+      "verdict": "invalid"
+    },
+    {
+      "delta": 0.0,
+      "id": "Tg0X",
+      "idle": -4.5,
+      "kind": "gpu",
+      "load": -4.5,
+      "source": "smc",
+      "verdict": "invalid"
+    },
+    {
+      "delta": 0.0,
+      "id": "Tg0Y",
+      "idle": 0.10000000149011612,
+      "kind": "gpu",
+      "load": 0.10000000149011612,
+      "source": "smc",
+      "verdict": "invalid"
+    },
+    {
+      "delta": 0.0,
+      "id": "Tg0d",
+      "idle": -4.5,
+      "kind": "gpu",
+      "load": -4.5,
+      "source": "smc",
+      "verdict": "invalid"
+    },
+    {
+      "delta": 0.0,
+      "id": "Tg0e",
+      "idle": 0.10000000149011612,
+      "kind": "gpu",
+      "load": 0.10000000149011612,
+      "source": "smc",
+      "verdict": "invalid"
+    },
+    {
+      "delta": 0.0,
+      "id": "Tg0j",
+      "idle": -4.5,
+      "kind": "gpu",
+      "load": -4.5,
+      "source": "smc",
+      "verdict": "invalid"
+    },
+    {
+      "delta": 0.0,
+      "id": "Tg0k",
+      "idle": 0.10000000149011612,
+      "kind": "gpu",
+      "load": 0.10000000149011612,
+      "source": "smc",
+      "verdict": "invalid"
+    },
+    {
+      "delta": 0.0,
+      "id": "Tg0m",
+      "idle": -4.5,
+      "kind": "gpu",
+      "load": -4.5,
+      "source": "smc",
+      "verdict": "invalid"
+    },
+    {
+      "delta": 0.0,
+      "id": "Tg0n",
+      "idle": 0.10000000149011612,
+      "kind": "gpu",
+      "load": 0.10000000149011612,
+      "source": "smc",
+      "verdict": "invalid"
+    },
+    {
+      "delta": 0.0,
+      "id": "Tz11",
+      "idle": 0.0,
+      "kind": "other",
+      "load": 0.0,
+      "source": "smc",
+      "verdict": "invalid"
+    },
+    {
+      "delta": 0.0,
+      "id": "Tz12",
+      "idle": 0.0,
+      "kind": "other",
+      "load": 0.0,
+      "source": "smc",
+      "verdict": "invalid"
+    },
+    {
+      "delta": 0.0,
+      "id": "Tz13",
+      "idle": 0.0,
+      "kind": "other",
+      "load": 0.0,
+      "source": "smc",
+      "verdict": "invalid"
+    },
+    {
+      "delta": 0.0,
+      "id": "Tz14",
+      "idle": 0.0,
+      "kind": "other",
+      "load": 0.0,
+      "source": "smc",
+      "verdict": "invalid"
+    },
+    {
+      "delta": 0.0,
+      "id": "Tz15",
+      "idle": 0.0,
+      "kind": "other",
+      "load": 0.0,
+      "source": "smc",
+      "verdict": "invalid"
+    },
+    {
+      "delta": 0.0,
+      "id": "Tz16",
+      "idle": 0.0,
+      "kind": "other",
+      "load": 0.0,
+      "source": "smc",
+      "verdict": "invalid"
+    },
+    {
+      "delta": 0.0,
+      "id": "Tz17",
+      "idle": 0.0,
+      "kind": "other",
+      "load": 0.0,
+      "source": "smc",
+      "verdict": "invalid"
+    },
+    {
+      "delta": 0.0,
+      "id": "Tz18",
+      "idle": 0.0,
+      "kind": "other",
+      "load": 0.0,
+      "source": "smc",
+      "verdict": "invalid"
+    },
+    {
+      "delta": 0.0,
+      "id": "Tz1j",
+      "idle": 0.0,
+      "kind": "other",
+      "load": 0.0,
+      "source": "smc",
+      "verdict": "invalid"
+    }
+  ],
+  "smc_named_keys": {
+    "idle": {
+      "B0AC": {
+        "raw_hex": "b9ff",
+        "read_us": 178,
+        "size": 2,
+        "type": "si16",
+        "value": -17921.0
+      },
+      "B0AV": {
+        "raw_hex": "622f",
+        "read_us": 177,
+        "size": 2,
+        "type": "ui16",
+        "value": 25135.0
+      },
+      "B0TE": {
+        "raw_hex": "7901",
+        "read_us": 177,
+        "size": 2,
+        "type": "ui16",
+        "value": 30977.0
+      },
+      "PDTR": {
+        "raw_hex": "67dcf339",
+        "read_us": 174,
+        "size": 4,
+        "type": "flt ",
+        "value": 0.0004651278431992978
+      },
+      "PHPC": {
+        "raw_hex": "2eeb313c",
+        "read_us": 179,
+        "size": 4,
+        "type": "flt ",
+        "value": 0.0108592938631773
+      },
+      "PPBR": {
+        "raw_hex": "9144b540",
+        "read_us": 171,
+        "size": 4,
+        "type": "flt ",
+        "value": 5.6646199226379395
+      },
+      "PSTR": {
+        "raw_hex": "539b5c3f",
+        "read_us": 241,
+        "size": 4,
+        "type": "flt ",
+        "value": 0.8617450594902039
+      },
+      "PZ0E": {
+        "present": false
+      }
+    },
+    "load": {
+      "B0AC": {
+        "raw_hex": "19fc",
+        "read_us": 175,
+        "size": 2,
+        "type": "si16",
+        "value": 6652.0
+      },
+      "B0AV": {
+        "raw_hex": "d52e",
+        "read_us": 176,
+        "size": 2,
+        "type": "ui16",
+        "value": 54574.0
+      },
+      "B0TE": {
+        "raw_hex": "dc00",
+        "read_us": 175,
+        "size": 2,
+        "type": "ui16",
+        "value": 56320.0
+      },
+      "PDTR": {
+        "raw_hex": "6d3daf39",
+        "read_us": 180,
+        "size": 4,
+        "type": "flt ",
+        "value": 0.00033424366847611964
+      },
+      "PHPC": {
+        "raw_hex": "f533343c",
+        "read_us": 174,
+        "size": 4,
+        "type": "flt ",
+        "value": 0.01099871564656496
+      },
+      "PPBR": {
+        "raw_hex": "effe4941",
+        "read_us": 177,
+        "size": 4,
+        "type": "flt ",
+        "value": 12.62473964691162
+      },
+      "PSTR": {
+        "raw_hex": "bfe44641",
+        "read_us": 239,
+        "size": 4,
+        "type": "flt ",
+        "value": 12.430846214294434
+      },
+      "PZ0E": {
+        "present": false
+      }
+    }
+  },
+  "smc_summary": {
+    "invalid": 42,
+    "responsive": 120,
+    "static": 16,
+    "weak": 8
+  },
+  "thermal_state": {
+    "idle": "nominal",
+    "load": "nominal"
+  }
+}
