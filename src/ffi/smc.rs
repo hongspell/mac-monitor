@@ -163,15 +163,16 @@ pub fn fourcc_to_string(v: u32) -> String {
     v.to_be_bytes().iter().map(|&c| if c.is_ascii_graphic() || c == b' ' { c as char } else { '?' }).collect()
 }
 
-/// 按类型解码数值。Apple Silicon 上 flt 是小端 f32；整数类型按大端（与 #KEY 一致，待逐键核实）。
+/// 按类型解码数值。Apple Silicon 上 flt 和整数都是小端（第 0 期实测：B0AV 按小端得 12064 mV，
+/// 与注册表电压一致）。唯一例外是 #KEY，按大端读，见 `key_count`。
 pub fn decode(kind: u32, bytes: &[u8]) -> Option<f64> {
     match fourcc_to_string(kind).as_str() {
         "flt " => Some(f32::from_le_bytes(bytes.get(..4)?.try_into().ok()?) as f64),
         "ui8 " => bytes.first().map(|&v| v as f64),
-        "ui16" => Some(u16::from_be_bytes(bytes.get(..2)?.try_into().ok()?) as f64),
-        "ui32" => Some(u32::from_be_bytes(bytes.get(..4)?.try_into().ok()?) as f64),
+        "ui16" => Some(u16::from_le_bytes(bytes.get(..2)?.try_into().ok()?) as f64),
+        "ui32" => Some(u32::from_le_bytes(bytes.get(..4)?.try_into().ok()?) as f64),
         "si8 " => bytes.first().map(|&v| v as i8 as f64),
-        "si16" => Some(i16::from_be_bytes(bytes.get(..2)?.try_into().ok()?) as f64),
+        "si16" => Some(i16::from_le_bytes(bytes.get(..2)?.try_into().ok()?) as f64),
         _ => None,
     }
 }
@@ -200,8 +201,10 @@ mod tests {
     #[test]
     fn decode_ints() {
         assert_eq!(decode(fourcc("ui8 ").unwrap_or(0), &[7]), Some(7.0));
-        assert_eq!(decode(fourcc("ui16").unwrap_or(0), &[1, 2]), Some(258.0));
-        assert_eq!(decode(fourcc("ui32").unwrap_or(0), &[0, 0, 1, 0]), Some(256.0));
+        assert_eq!(decode(fourcc("ui16").unwrap_or(0), &[0x2f, 0x20]), Some(8239.0));
+        assert_eq!(decode(fourcc("ui16").unwrap_or(0), &[1, 2]), Some(513.0));
+        assert_eq!(decode(fourcc("ui32").unwrap_or(0), &[0, 1, 0, 0]), Some(256.0));
+        assert_eq!(decode(fourcc("si16").unwrap_or(0), &[0x8b, 0xfe]), Some(-373.0));
         assert_eq!(decode(fourcc("si8 ").unwrap_or(0), &[0xff]), Some(-1.0));
         assert_eq!(decode(fourcc("ch8*").unwrap_or(0), &[1]), None);
     }

@@ -39,7 +39,7 @@ fn redact_serials(v: &mut Value) {
     match v {
         Value::Object(m) => {
             for (k, val) in m.iter_mut() {
-                if k.to_ascii_lowercase().contains("serial") && !val.is_object() && !val.is_array() {
+                if k.to_ascii_lowercase().contains("serial") {
                     *val = json!("<redacted>");
                 } else {
                     redact_serials(val);
@@ -298,7 +298,7 @@ mod tests {
         assert_eq!(v["Serial"], json!("<redacted>"));
         assert_eq!(v["a"][0]["Hardware Serial Number"], json!("<redacted>"));
         assert_eq!(v["a"][0]["n"], json!(1));
-        assert_eq!(v["SerialInfo"]["x"], json!(1));
+        assert_eq!(v["SerialInfo"], json!("<redacted>"));
     }
 
     #[test]
