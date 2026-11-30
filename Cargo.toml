@@ -1,0 +1,18 @@
+[package]
+name = "mac-monitor"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+libc = "0.2.191"
+objc2-core-foundation = "0.3.2"
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSProcessInfo", "NSString"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+
+[profile.release]
+# 硬规则 4：保留 unwind，让 catch_unwind 能拦住采集器的 panic。
+panic = "unwind"
+opt-level = 3
+lto = "thin"
+codegen-units = 1
