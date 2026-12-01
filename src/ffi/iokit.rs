@@ -120,6 +120,11 @@ impl IoObject {
         NonNull::new(p.cast()).map(|p| unsafe { CFRetained::from_raw(p) })
     }
 
+    /// CFDictionary 属性。
+    pub fn property_dict(&self, key: &str) -> Option<CFRetained<CFDictionary>> {
+        self.property(key)?.downcast::<CFDictionary>().ok()
+    }
+
     /// CFData 属性的字节。
     pub fn property_bytes(&self, key: &str) -> Option<Vec<u8>> {
         let v = self.property(key)?;

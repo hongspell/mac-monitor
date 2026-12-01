@@ -56,14 +56,43 @@ pub fn load(v: Option<[f64; 3]>) -> String {
     }
 }
 
-/// 菜单栏文字。第 1 期只有 CPU 使用率；温度在第 2 期加入。
-/// 百分比左侧用数字等宽空格（U+2007）补齐到 4 个字符，宽度固定、文字不左右跳。
-pub fn menu_title(cpu: Option<f64>) -> String {
-    format!("CPU {:\u{2007}>4}", percent(cpu))
+/// 菜单栏的温度：整数度，“48°”；缺值“—”。
+pub fn temp_short(v: Option<f64>) -> String {
+    match v {
+        Some(x) if x.is_finite() => format!("{}°", x.round() as i64),
+        _ => DASH.into(),
+    }
+}
+
+/// 面板里的温度：“48 °C”。
+pub fn temp(v: Option<f64>) -> String {
+    match v {
+        Some(x) if x.is_finite() => format!("{} °C", x.round() as i64),
+        _ => DASH.into(),
+    }
+}
+
+/// 功率，一位小数：“3.4 W”。
+pub fn watts(v: Option<f64>) -> String {
+    match v {
+        Some(x) if x.is_finite() => format!("{x:.1} W"),
+        _ => DASH.into(),
+    }
+}
+
+/// 分钟数 → “2:05”（小时:分）。
+pub fn hm(minutes: i64) -> String {
+    format!("{}:{:02}", minutes / 60, minutes % 60)
+}
+
+/// 菜单栏文字：“CPU 12%  48°”。
+/// 百分比和温度左侧用数字等宽空格（U+2007）补齐到 4 个字符，宽度固定、文字不左右跳。
+pub fn menu_title(cpu: Option<f64>, temp: Option<f64>) -> String {
+    format!("CPU {:\u{2007}>4}  {:\u{2007}>4}", percent(cpu), temp_short(temp))
 }
 
 /// 计算固定宽度时用的最宽文本。
-pub const MENU_TITLE_WIDEST: &str = "CPU 100%";
+pub const MENU_TITLE_WIDEST: &str = "CPU 100%  100°";
 
 /// 0–1 的比例，量化到 1/200，用于判断条形图是否需要重绘。
 pub fn fraction(part: u64, total: u64) -> u16 {
@@ -117,10 +146,29 @@ mod tests {
 
     #[test]
     fn menu_title_and_widest() {
-        assert_eq!(menu_title(Some(7.2)), "CPU \u{2007}\u{2007}7%");
-        assert_eq!(menu_title(Some(42.0)), "CPU \u{2007}42%");
-        assert_eq!(menu_title(None), "CPU \u{2007}\u{2007}\u{2007}—");
-        assert_eq!(menu_title(Some(100.0)), MENU_TITLE_WIDEST);
+        let f = '\u{2007}';
+        assert_eq!(menu_title(Some(7.2), Some(48.4)), format!("CPU {f}{f}7%  {f}48°"));
+        assert_eq!(menu_title(Some(42.0), None), format!("CPU {f}42%  {f}{f}{f}—"));
+        assert_eq!(menu_title(None, None), format!("CPU {f}{f}{f}—  {f}{f}{f}—"));
+        assert_eq!(menu_title(Some(100.0), Some(99.6)), MENU_TITLE_WIDEST);
+        // 所有可能的文本字符数相同（宽度固定的前提）。
+        let n = MENU_TITLE_WIDEST.chars().count();
+        for (c, t) in [(Some(0.0), Some(10.0)), (None, Some(120.0)), (Some(55.0), None)] {
+            assert_eq!(menu_title(c, t).chars().count(), n);
+        }
+    }
+
+    #[test]
+    fn temps_watts_minutes() {
+        assert_eq!(temp_short(Some(47.5)), "48°");
+        assert_eq!(temp_short(None), DASH);
+        assert_eq!(temp(Some(71.7)), "72 °C");
+        assert_eq!(temp(Some(f64::NAN)), DASH);
+        assert_eq!(watts(Some(0.857)), "0.9 W");
+        assert_eq!(watts(Some(-4.475)), "-4.5 W");
+        assert_eq!(watts(None), DASH);
+        assert_eq!(hm(125), "2:05");
+        assert_eq!(hm(0), "0:00");
     }
 
     #[test]

@@ -10,9 +10,24 @@ pub enum Job {
     Memory,
     Disk,
     Network,
+    Thermal,
+    Gpu,
+    Battery,
+    Power,
+    DiskIo,
 }
 
-pub const JOBS: [Job; 4] = [Job::Cpu, Job::Memory, Job::Disk, Job::Network];
+pub const JOBS: [Job; 9] = [
+    Job::Cpu,
+    Job::Memory,
+    Job::Disk,
+    Job::Network,
+    Job::Thermal,
+    Job::Gpu,
+    Job::Battery,
+    Job::Power,
+    Job::DiskIo,
+];
 
 /// 连续失败多少次后退避。
 pub const FAIL_LIMIT: u32 = 5;
@@ -22,20 +37,32 @@ pub const BACKOFF: Duration = Duration::from_secs(60);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Mode {
     pub panel_open: bool,
+    /// 桌面窗口开着且没被完全遮挡。
+    pub desktop: bool,
     pub low_power: bool,
 }
 
 /// 每项的采样间隔；None 表示当前没有界面显示它，不采。
-/// 第 1 期：菜单栏只显示 CPU；内存、卷、网络只在面板里。
+/// - 菜单栏（总在）：CPU 使用率和 CPU 温度 3 秒（D-025：2 秒时“面板关闭”CPU 超预算）。
+/// - 桌面窗口（可见时）：另加内存、网速 3 秒，卷容量 60 秒，电池 30 秒。
+/// - 面板（打开时）：全部；CPU、网速、内存、GPU、磁盘读写 2 秒，温度 4 秒，功耗 5 秒（D-025：1 秒时超“面板打开”预算）。
 pub fn interval(job: Job, mode: Mode) -> Option<Duration> {
-    let base = match (job, mode.panel_open) {
-        (Job::Cpu, false) => Duration::from_secs(2),
-        (Job::Cpu, true) => Duration::from_secs(1),
-        (Job::Memory, true) => Duration::from_secs(2),
-        (Job::Network, true) => Duration::from_secs(1),
-        (Job::Disk, true) => Duration::from_secs(60),
-        (_, false) => return None,
-    };
+    let p = mode.panel_open;
+    let shown = p || mode.desktop;
+    let secs = |s: u64| Some(Duration::from_secs(s));
+    let base = match job {
+        Job::Cpu => secs(if p { 2 } else { 3 }),
+        Job::Thermal => secs(if p { 4 } else { 3 }),
+        Job::Memory if p => secs(2),
+        Job::Memory if mode.desktop => secs(3),
+        Job::Network if p => secs(2),
+        Job::Network if mode.desktop => secs(3),
+        Job::Disk if shown => secs(60),
+        Job::Battery if shown => secs(30),
+        Job::Gpu | Job::DiskIo if p => secs(2),
+        Job::Power if p => secs(5),
+        _ => None,
+    }?;
     Some(if mode.low_power { base * 2 } else { base })
 }
 
@@ -60,13 +87,8 @@ pub struct Scheduler {
     slots: [Slot; JOBS.len()],
 }
 
-fn idx(job: Job) -> usize {
-    match job {
-        Job::Cpu => 0,
-        Job::Memory => 1,
-        Job::Disk => 2,
-        Job::Network => 3,
-    }
+pub fn idx(job: Job) -> usize {
+    JOBS.iter().position(|j| *j == job).unwrap_or(0)
 }
 
 impl Scheduler {
@@ -120,25 +142,42 @@ impl Scheduler {
 mod tests {
     use super::*;
 
-    const CLOSED: Mode = Mode { panel_open: false, low_power: false };
-    const OPEN: Mode = Mode { panel_open: true, low_power: false };
+    const CLOSED: Mode = Mode { panel_open: false, desktop: false, low_power: false };
+    const DESK: Mode = Mode { panel_open: false, desktop: true, low_power: false };
+    const OPEN: Mode = Mode { panel_open: true, desktop: false, low_power: false };
+
+    fn enabled(mode: Mode) -> Vec<Job> {
+        JOBS.iter().copied().filter(|j| interval(*j, mode).is_some()).collect()
+    }
 
     #[test]
-    fn closed_panel_samples_only_cpu_every_2s() {
-        assert_eq!(interval(Job::Cpu, CLOSED), Some(Duration::from_secs(2)));
-        for j in [Job::Memory, Job::Disk, Job::Network] {
-            assert_eq!(interval(j, CLOSED), None, "{j:?}");
-        }
-        assert_eq!(period(CLOSED), Duration::from_secs(2));
-        assert_eq!(period(OPEN), Duration::from_secs(1));
+    fn menu_bar_only_samples_cpu_and_temperature() {
+        assert_eq!(interval(Job::Cpu, CLOSED), Some(Duration::from_secs(3)));
+        assert_eq!(interval(Job::Thermal, CLOSED), Some(Duration::from_secs(3)));
+        assert_eq!(enabled(CLOSED), vec![Job::Cpu, Job::Thermal]);
+        assert_eq!(period(CLOSED), Duration::from_secs(3));
+        assert_eq!(period(OPEN), Duration::from_secs(2));
+    }
+
+    #[test]
+    fn desktop_adds_its_rows_but_not_panel_only_jobs() {
+        assert_eq!(
+            enabled(DESK),
+            vec![Job::Cpu, Job::Memory, Job::Disk, Job::Network, Job::Thermal, Job::Battery]
+        );
+        assert_eq!(interval(Job::Network, DESK), Some(Duration::from_secs(3)));
+        assert_eq!(period(DESK), Duration::from_secs(3), "桌面窗口不提高唤醒频率");
+        assert_eq!(enabled(OPEN), JOBS.to_vec());
+        assert_eq!(interval(Job::Power, OPEN), Some(Duration::from_secs(5)));
     }
 
     #[test]
     fn low_power_doubles_everything() {
-        let lp = Mode { panel_open: true, low_power: true };
+        let lp = Mode { panel_open: true, desktop: false, low_power: true };
         assert_eq!(interval(Job::Disk, lp), Some(Duration::from_secs(120)));
-        assert_eq!(period(lp), Duration::from_secs(2));
-        assert_eq!(period(Mode { panel_open: false, low_power: true }), Duration::from_secs(4));
+        assert_eq!(interval(Job::Thermal, lp), Some(Duration::from_secs(8)));
+        assert_eq!(period(lp), Duration::from_secs(4));
+        assert_eq!(period(Mode { low_power: true, ..CLOSED }), Duration::from_secs(6));
         assert!(leeway(Duration::from_secs(2)) >= Duration::from_millis(200));
     }
 
@@ -150,13 +189,15 @@ mod tests {
         for j in JOBS {
             s.record(j, t0, true, OPEN);
         }
-        // 定时器早到 0.1 秒也算到期。
-        let t1 = t0 + Duration::from_millis(900);
-        assert_eq!(s.due(t1, OPEN), vec![Job::Cpu, Job::Network]);
-        s.record(Job::Cpu, t1, true, OPEN);
-        s.record(Job::Network, t1, true, OPEN);
-        let t2 = t0 + Duration::from_millis(2050);
-        assert_eq!(s.due(t2, OPEN), vec![Job::Cpu, Job::Memory, Job::Network]);
+        // 定时器早到 0.2 秒也算到期（容差 1/4 周期）。
+        let t1 = t0 + Duration::from_millis(1800);
+        assert_eq!(s.due(t1, OPEN), vec![Job::Cpu, Job::Memory, Job::Network, Job::Gpu, Job::DiskIo]);
+        assert!(s.due(t0 + Duration::from_millis(1400), OPEN).is_empty(), "太早不算");
+        for j in [Job::Cpu, Job::Memory, Job::Network, Job::Gpu, Job::DiskIo] {
+            s.record(j, t1, true, OPEN);
+        }
+        let t2 = t0 + Duration::from_millis(4000);
+        assert_eq!(s.due(t2, OPEN), vec![Job::Cpu, Job::Memory, Job::Network, Job::Thermal, Job::Gpu, Job::DiskIo]);
         assert!(!s.due(t0 + Duration::from_secs(59), OPEN).contains(&Job::Disk));
         assert!(s.due(t0 + Duration::from_secs(60), OPEN).contains(&Job::Disk));
     }
@@ -164,7 +205,7 @@ mod tests {
     #[test]
     fn closing_panel_stops_panel_jobs() {
         let s = Scheduler::default();
-        assert_eq!(s.due(Instant::now(), CLOSED), vec![Job::Cpu]);
+        assert_eq!(s.due(Instant::now(), CLOSED), vec![Job::Cpu, Job::Thermal]);
     }
 
     #[test]
@@ -175,12 +216,12 @@ mod tests {
         for i in 1..=4 {
             s.record(Job::Cpu, t, false, CLOSED);
             assert!(!s.backing_off(Job::Cpu), "第 {i} 次");
-            t += Duration::from_secs(2);
+            t += Duration::from_secs(3);
             assert!(s.due(t, CLOSED).contains(&Job::Cpu));
         }
         s.record(Job::Cpu, t, false, CLOSED);
         assert!(s.backing_off(Job::Cpu));
-        assert!(!s.due(t + Duration::from_secs(2), CLOSED).contains(&Job::Cpu));
+        assert!(!s.due(t + Duration::from_secs(3), CLOSED).contains(&Job::Cpu));
         assert!(!s.due(t + Duration::from_secs(50), CLOSED).contains(&Job::Cpu));
         assert!(s.due(t + Duration::from_secs(60), CLOSED).contains(&Job::Cpu));
         // 可见性变化不打断退避。
@@ -190,7 +231,7 @@ mod tests {
         let t2 = t + Duration::from_secs(60);
         s.record(Job::Cpu, t2, true, CLOSED);
         assert_eq!(s.failures(Job::Cpu), 0);
-        assert!(s.due(t2 + Duration::from_secs(2), CLOSED).contains(&Job::Cpu));
+        assert!(s.due(t2 + Duration::from_secs(3), CLOSED).contains(&Job::Cpu));
     }
 
     #[test]
@@ -198,8 +239,9 @@ mod tests {
         let t0 = Instant::now();
         let mut s = Scheduler::default();
         s.record(Job::Cpu, t0, true, CLOSED);
+        s.record(Job::Thermal, t0, true, CLOSED);
         assert!(s.due(t0, CLOSED).is_empty());
         s.make_due_now();
-        assert_eq!(s.due(t0, CLOSED), vec![Job::Cpu]);
+        assert_eq!(s.due(t0, CLOSED), vec![Job::Cpu, Job::Thermal]);
     }
 }

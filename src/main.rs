@@ -1,6 +1,7 @@
 mod engine;
 mod ffi;
 mod format;
+mod geometry;
 mod log;
 mod probe;
 mod runtime;
@@ -23,8 +24,10 @@ const USAGE: &str = "用法：
   mac-monitor --probe-compare <idle.json> <load.json>  对比空闲和满载的温度读数（JSON）
   mac-monitor --dump-once                          采集一轮，输出快照 JSON 后退出
   mac-monitor --selftest N                         无界面运行全部采集器 N 秒，输出耗时统计（JSON）
-  mac-monitor                                      界面模式（菜单栏 + 详情面板）
-  mac-monitor --ui-open-panel                      界面模式，启动后自动打开详情面板（资源测量用）";
+  mac-monitor                                      界面模式（菜单栏 + 详情面板 + 桌面窗口）
+  mac-monitor --ui-open-panel                      界面模式，启动后自动打开详情面板（资源测量用）
+  mac-monitor --ui-desktop-visible                 界面模式，把桌面窗口当作一直可见（资源测量用，最坏情况）
+  mac-monitor --ui-all                             以上两项同时";
 
 fn print_json(v: &serde_json::Value) -> ExitCode {
     match serde_json::to_string_pretty(v) {
@@ -65,8 +68,10 @@ fn main() -> ExitCode {
                 ExitCode::from(2)
             }
         },
-        None | Some("--ui-open-panel") => {
-            let open_panel = !args.is_empty();
+        None | Some("--ui-open-panel") | Some("--ui-desktop-visible") | Some("--ui-all") => {
+            let a = args.first().map(String::as_str);
+            let open_panel = matches!(a, Some("--ui-open-panel") | Some("--ui-all"));
+            let force_desktop = matches!(a, Some("--ui-desktop-visible") | Some("--ui-all"));
             ui::run(
                 || {
                     let mut e = Engine::new();
@@ -74,6 +79,7 @@ fn main() -> ExitCode {
                     Runtime::start(e)
                 },
                 open_panel,
+                force_desktop,
             );
             ExitCode::SUCCESS
         }
@@ -101,6 +107,7 @@ fn dump_once() -> ExitCode {
 fn selftest(secs: u64) -> ExitCode {
     let mut e = Engine::new();
     e.set_panel_open(true);
+    e.set_desktop_visible(true);
     let t0 = Instant::now();
     let rt = Runtime::start(e);
     std::thread::sleep(Duration::from_secs(secs));

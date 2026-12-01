@@ -1,5 +1,6 @@
 //! NSApplication（Accessory 策略）、菜单栏项、详情面板、菜单、系统事件。
 //!
+//! 桌面窗口见 desktop.rs；菜单里的“编辑桌面窗口位置”切换编辑状态，关闭时保存位置（NSUserDefaults）。
 //! 详情面板用无边框、不激活应用的 NSPanel，按菜单栏项位置（取不到时按点击位置）定位。
 //! 没用 NSPopover：实测在 macOS 27.2.1 上每次弹出时进程内存峰值从 16 MB 涨到 100 MB 左右，
 //! 回落后仍常驻约 30 MB，超出资源预算（见 decisions.md D-011）。
@@ -13,23 +14,31 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSAttributedStringNSStringDrawing,
-    NSButton, NSEventMask, NSEventModifierFlags, NSEventType, NSFont, NSFontAttributeName,
-    NSBackingStoreType, NSEvent, NSFontWeightRegular, NSMenu, NSMenuItem, NSPanel, NSPopUpMenuWindowLevel, NSScreen,
-    NSStatusBar, NSStatusItem, NSWindowCollectionBehavior, NSWindowStyleMask, NSWorkspace, NSWorkspaceDidWakeNotification,
-    NSWorkspaceScreensDidSleepNotification, NSWorkspaceScreensDidWakeNotification,
-    NSWorkspaceSessionDidBecomeActiveNotification, NSWorkspaceSessionDidResignActiveNotification,
-    NSWorkspaceWillSleepNotification,
+    NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSApplicationDidChangeScreenParametersNotification,
+    NSAttributedStringNSStringDrawing, NSBackingStoreType, NSButton, NSControlStateValueOff, NSControlStateValueOn,
+    NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSFont, NSFontAttributeName, NSFontWeightRegular, NSMenu,
+    NSMenuItem, NSPanel, NSPopUpMenuWindowLevel, NSScreen, NSStatusBar, NSStatusItem, NSWindow,
+    NSWindowCollectionBehavior, NSWindowDidChangeOcclusionStateNotification, NSWindowOcclusionState,
+    NSWindowStyleMask, NSWorkspace, NSWorkspaceDidWakeNotification, NSWorkspaceScreensDidSleepNotification,
+    NSWorkspaceScreensDidWakeNotification, NSWorkspaceSessionDidBecomeActiveNotification,
+    NSWorkspaceSessionDidResignActiveNotification, NSWorkspaceWillSleepNotification,
 };
 use objc2_foundation::{
     MainThreadMarker, NSAttributedString, NSAttributedStringKey, NSDictionary, NSDistributedNotificationCenter,
-    NSNotification, NSNotificationName, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, ns_string,
+    NSNotification, NSNotificationCenter, NSNotificationName, NSObject, NSObjectProtocol, NSPoint, NSProcessInfo,
+    NSProcessInfoThermalStateDidChangeNotification, NSRect, NSSize, NSString, NSUserDefaults, ns_string,
 };
 
+use super::desktop::{self, DesktopView};
 use super::panel::{self, PanelView};
 use crate::engine::{UiUpdate, pause};
 use crate::format;
+use crate::geometry::{self, Rect};
 use crate::runtime::Runtime;
+use crate::sampler::temperature::ThermalLevel;
+
+const KEY_DESKTOP_X: &str = "DesktopWindowX";
+const KEY_DESKTOP_Y: &str = "DesktopWindowY";
 
 const SCREEN_LOCKED: &str = "com.apple.screenIsLocked";
 const SCREEN_UNLOCKED: &str = "com.apple.screenIsUnlocked";
@@ -46,6 +55,13 @@ pub struct Ivars {
     menu: OnceCell<Retained<NSMenu>>,
     options: OnceCell<Retained<NSButton>>,
     title: RefCell<String>,
+    desktop_window: OnceCell<Retained<NSWindow>>,
+    desktop_view: OnceCell<Retained<DesktopView>>,
+    desktop_visible: Cell<bool>,
+    edit_item: OnceCell<Retained<NSMenuItem>>,
+    editing: Cell<bool>,
+    /// 热状态通知的观察者令牌，保活到进程结束。
+    thermal_observer: OnceCell<Retained<ProtocolObject<dyn NSObjectProtocol>>>,
 }
 
 define_class!(
@@ -91,12 +107,30 @@ define_class!(
         fn system_event(&self, n: &NSNotification) {
             self.on_system_event(&n.name().to_string());
         }
+
+        #[unsafe(method(toggleEditPosition:))]
+        fn toggle_edit_position(&self, _sender: Option<&AnyObject>) {
+            self.set_editing(!self.ivars().editing.get());
+        }
+
+        #[unsafe(method(desktopOcclusionChanged:))]
+        fn desktop_occlusion_changed(&self, _n: &NSNotification) {
+            self.update_desktop_visibility();
+        }
+
+        #[unsafe(method(screensChanged:))]
+        fn screens_changed(&self, _n: &NSNotification) {
+            self.place_desktop(None);
+        }
     }
 );
 
 // 主线程上的单例，供 `apply` 找到界面对象。
 thread_local! {
     static APP: OnceCell<Retained<AppDelegate>> = const { OnceCell::new() };
+    /// 资源测量用：把桌面窗口当作一直可见（采集和重绘都照常进行），得到最坏情况。
+    static FORCE_DESKTOP_VISIBLE: Cell<bool> = const { Cell::new(false) };
+    static MEASURE: Cell<bool> = const { Cell::new(false) };
 }
 
 fn menu_font() -> Retained<NSFont> {
@@ -127,6 +161,12 @@ impl AppDelegate {
             menu: OnceCell::new(),
             options: OnceCell::new(),
             title: RefCell::new(String::new()),
+            desktop_window: OnceCell::new(),
+            desktop_view: OnceCell::new(),
+            desktop_visible: Cell::new(false),
+            edit_item: OnceCell::new(),
+            editing: Cell::new(false),
+            thermal_observer: OnceCell::new(),
         });
         // SAFETY: NSObject 的 init 签名正确。
         unsafe { msg_send![super(this), init] }
@@ -135,8 +175,22 @@ impl AppDelegate {
     fn setup(&self) {
         let mtm = self.mtm();
 
-        // 菜单：第 1 期只有“退出”。
+        // 菜单：编辑桌面窗口位置、退出（其余设置第 3 期加）。
         let menu = NSMenu::new(mtm);
+        // SAFETY: 动作方法已在上面定义；目标由 APP 单例保活。
+        let edit = unsafe {
+            NSMenuItem::initWithTitle_action_keyEquivalent(
+                NSMenuItem::alloc(mtm),
+                ns_string!("编辑桌面窗口位置"),
+                Some(sel!(toggleEditPosition:)),
+                ns_string!(""),
+            )
+        };
+        // SAFETY: 目标由 APP 单例保活到进程结束。
+        unsafe { edit.setTarget(Some(self)) };
+        menu.addItem(&edit);
+        menu.addItem(&NSMenuItem::separatorItem(mtm));
+        let _ = self.ivars().edit_item.set(edit);
         // SAFETY: terminate: 由 NSApplication 实现，目标为 nil 时沿响应链找到它。
         let quit = unsafe {
             NSMenuItem::initWithTitle_action_keyEquivalent(
@@ -153,7 +207,7 @@ impl AppDelegate {
         let width = (menu_title(format::MENU_TITLE_WIDEST).size().width + 12.0).ceil();
         let item = NSStatusBar::systemStatusBar().statusItemWithLength(width);
         if let Some(button) = item.button(mtm) {
-            let initial = format::menu_title(None);
+            let initial = format::menu_title(None, None);
             button.setAttributedTitle(&menu_title(&initial));
             *self.ivars().title.borrow_mut() = initial;
             // SAFETY: 目标是 self（由 APP 单例保活），动作方法已在上面定义。
@@ -188,6 +242,8 @@ impl AppDelegate {
         window.setOpaque(false);
         window.setBackgroundColor(Some(&objc2_app_kit::NSColor::clearColor()));
         window.setHasShadow(true);
+        // 8 位色深的后备缓冲：默认在本机是 16 位浮点，面板每块缓冲约 6.7 MB，重绘时两块交替，峰值超 30 MB（D-026）。
+        window.setDepthLimit(objc2_app_kit::NSWindowDepth::TwentyfourBitRGB);
         window.setLevel(NSPopUpMenuWindowLevel);
         window.setCollectionBehavior(
             NSWindowCollectionBehavior::MoveToActiveSpace
@@ -199,7 +255,77 @@ impl AppDelegate {
         let _ = self.ivars().window.set(window);
         let _ = self.ivars().panel.set(view);
 
+        // 桌面窗口。
+        let (dw, dv) = desktop::create(mtm);
+        let _ = self.ivars().desktop_window.set(dw);
+        let _ = self.ivars().desktop_view.set(dv);
+        self.place_desktop(saved_origin());
+        if let Some(w) = self.ivars().desktop_window.get() {
+            w.orderFrontRegardless();
+        }
+
         self.observe_system_events();
+        self.update_desktop_visibility();
+        // 启动时已经锁屏：锁屏通知早就发过了，这里补一次暂停。
+        // 测量模式（--ui-open-panel / --ui-desktop-visible / --ui-all）不做这个检查，锁屏时也能测出“正常运行”的开销。
+        if !MEASURE.with(|m| m.get()) && crate::ffi::session::screen_locked() {
+            crate::log::trace("launched while screen locked");
+            self.ivars().runtime.set_paused(pause::LOCKED, true);
+        }
+    }
+
+    /// 桌面窗口位置：给了 `origin` 就用它，否则保持当前位置；最后拉回屏幕可见区内。
+    fn place_desktop(&self, origin: Option<(f64, f64)>) {
+        let mtm = self.mtm();
+        let Some(w) = self.ivars().desktop_window.get() else { return };
+        let screens: Vec<Rect> = NSScreen::screens(mtm)
+            .iter()
+            .map(|s| {
+                let v = s.visibleFrame();
+                Rect::new(v.origin.x, v.origin.y, v.size.width, v.size.height)
+            })
+            .collect();
+        let size = w.frame().size;
+        let (x, y) = match origin {
+            Some(o) => o,
+            None if w.isVisible() => (w.frame().origin.x, w.frame().origin.y),
+            None => match screens.first() {
+                Some(main) => geometry::default_origin(*main, size.width, size.height),
+                None => (0.0, 0.0),
+            },
+        };
+        let (x, y) = geometry::keep_on_screen(Rect::new(x, y, size.width, size.height), &screens);
+        w.setFrameOrigin(NSPoint::new(x, y));
+    }
+
+    fn set_editing(&self, on: bool) {
+        let (Some(w), Some(v)) = (self.ivars().desktop_window.get(), self.ivars().desktop_view.get()) else { return };
+        self.ivars().editing.set(on);
+        desktop::set_editing(w, v, on);
+        if let Some(item) = self.ivars().edit_item.get() {
+            item.setState(if on { NSControlStateValueOn } else { NSControlStateValueOff });
+        }
+        if !on {
+            self.place_desktop(None);
+            let o = w.frame().origin;
+            save_origin(o.x, o.y);
+        }
+    }
+
+    /// 遮挡状态变化：通知引擎启停桌面窗口专用的采集；重新可见时补画一次。
+    fn update_desktop_visibility(&self) {
+        let Some(w) = self.ivars().desktop_window.get() else { return };
+        let visible = FORCE_DESKTOP_VISIBLE.with(|f| f.get())
+            || (w.isVisible() && w.occlusionState().contains(NSWindowOcclusionState::Visible));
+        if visible == self.ivars().desktop_visible.get() {
+            return;
+        }
+        self.ivars().desktop_visible.set(visible);
+        crate::log::trace(&format!("desktop visible = {visible}"));
+        if visible && let Some(v) = self.ivars().desktop_view.get() {
+            v.setNeedsDisplay(true);
+        }
+        self.ivars().runtime.set_desktop_visible(visible);
     }
 
     fn place_options_button(&self, b: &NSButton, panel_h: f64) {
@@ -234,6 +360,45 @@ impl AppDelegate {
             // SAFETY: 同上。
             unsafe { dc.addObserver_selector_name_object(self, sel, Some(&name), None) };
         }
+
+        let nc = NSNotificationCenter::defaultCenter();
+        if let Some(w) = self.ivars().desktop_window.get() {
+            // SAFETY: self 由 APP 单例保活；只观察桌面窗口自己的通知。
+            unsafe {
+                nc.addObserver_selector_name_object(
+                    self,
+                    sel!(desktopOcclusionChanged:),
+                    Some(NSWindowDidChangeOcclusionStateNotification),
+                    Some(w),
+                )
+            };
+        }
+        // SAFETY: 同上；显示器插拔、分辨率变化时把桌面窗口拉回屏幕内。
+        unsafe {
+            nc.addObserver_selector_name_object(
+                self,
+                sel!(screensChanged:),
+                Some(NSApplicationDidChangeScreenParametersNotification),
+                None,
+            )
+        };
+
+        // 热状态：订阅变化通知，不轮询。通知可能在任意线程发出，块里只用线程安全的 Runtime。
+        let rt = self.ivars().runtime.clone();
+        let block = RcBlock::new(move |_n: NonNull<NSNotification>| {
+            let raw = NSProcessInfo::processInfo().thermalState().0;
+            rt.set_thermal_state(ThermalLevel::from_raw(raw));
+        });
+        // SAFETY: 读取 Foundation 导出的通知名常量；块被通知中心复制保存。
+        let token = unsafe {
+            nc.addObserverForName_object_queue_usingBlock(
+                Some(NSProcessInfoThermalStateDidChangeNotification),
+                None,
+                None,
+                &block,
+            )
+        };
+        let _ = self.ivars().thermal_observer.set(token);
     }
 
     fn on_system_event(&self, name: &str) {
@@ -253,6 +418,10 @@ impl AppDelegate {
             self.close_panel();
         }
         rt.set_paused(reason, on);
+        if !on {
+            // 唤醒后显示器配置可能变了。
+            self.place_desktop(None);
+        }
     }
 
     fn panel_shown(&self) -> bool {
@@ -368,6 +537,9 @@ impl AppDelegate {
             button.setAttributedTitle(&menu_title(&t));
             *self.ivars().title.borrow_mut() = t;
         }
+        if let (Some(d), Some(v)) = (up.desktop, self.ivars().desktop_view.get()) {
+            v.set_model(d, self.ivars().desktop_visible.get());
+        }
         if let (Some(m), Some(view)) = (up.panel, self.ivars().panel.get())
             && let Some(h) = view.set_model(m) {
                 // 选项按钮固定在右下角；高度变了，窗口重新定位（顶边不动）。
@@ -381,6 +553,22 @@ impl AppDelegate {
     }
 }
 
+fn saved_origin() -> Option<(f64, f64)> {
+    let d = NSUserDefaults::standardUserDefaults();
+    let (kx, ky) = (NSString::from_str(KEY_DESKTOP_X), NSString::from_str(KEY_DESKTOP_Y));
+    if d.objectForKey(&kx).is_none() || d.objectForKey(&ky).is_none() {
+        return None;
+    }
+    let (x, y) = (d.doubleForKey(&kx), d.doubleForKey(&ky));
+    (x.is_finite() && y.is_finite()).then_some((x, y))
+}
+
+fn save_origin(x: f64, y: f64) {
+    let d = NSUserDefaults::standardUserDefaults();
+    d.setDouble_forKey(x, &NSString::from_str(KEY_DESKTOP_X));
+    d.setDouble_forKey(y, &NSString::from_str(KEY_DESKTOP_Y));
+}
+
 /// 从任意线程调用：把更新投递到主线程。
 pub fn post_update(up: UiUpdate) {
     dispatch2::DispatchQueue::main().exec_async(move || {
@@ -392,8 +580,11 @@ pub fn post_update(up: UiUpdate) {
     });
 }
 
-/// 进入界面模式；不返回。`open_panel` 只供资源测量：启动后自动打开详情面板。
-pub fn run(runtime_factory: impl FnOnce() -> Runtime, open_panel: bool) {
+/// 进入界面模式；不返回。`open_panel`、`force_desktop` 只供资源测量：
+/// 启动后自动打开详情面板；把桌面窗口当作一直可见。
+pub fn run(runtime_factory: impl FnOnce() -> Runtime, open_panel: bool, force_desktop: bool) {
+    FORCE_DESKTOP_VISIBLE.with(|f| f.set(force_desktop));
+    MEASURE.with(|m| m.set(open_panel || force_desktop));
     let Some(mtm) = MainThreadMarker::new() else {
         eprintln!("界面必须在主线程启动");
         return;
@@ -406,7 +597,9 @@ pub fn run(runtime_factory: impl FnOnce() -> Runtime, open_panel: bool) {
         let _ = a.set(delegate);
     });
     if open_panel {
-        let when = dispatch2::DispatchTime::try_from(std::time::Duration::from_secs(1));
+        // MACMON_PANEL_DELAY（秒）：测量时让启动阶段先过去再打开面板，默认 1 秒。
+        let delay = std::env::var("MACMON_PANEL_DELAY").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(1);
+        let when = dispatch2::DispatchTime::try_from(std::time::Duration::from_secs(delay));
         let _ = dispatch2::DispatchQueue::main().after(when.unwrap_or(dispatch2::DispatchTime::NOW), || {
             APP.with(|a| {
                 if let Some(d) = a.get() {

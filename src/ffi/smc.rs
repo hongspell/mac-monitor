@@ -3,6 +3,8 @@
 //! 参数结构与选择子参照 vladkens/macmon（MIT）和 exelban/stats（MIT）的公开实现，
 //! 这里是按其布局重写，没有直接复制代码。
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::ffi::c_void;
 
 use super::iokit::{IoConnect, IoObject, matching_services};
@@ -66,6 +68,8 @@ pub struct KeyInfo {
 pub struct Smc {
     conn: IoConnect,
     pub service_name: String,
+    /// 运行期按名读取时缓存 KeyInfo，每个键只问一次（读取开销约减半）。
+    infos: RefCell<HashMap<u32, KeyInfo>>,
 }
 
 impl Smc {
@@ -88,7 +92,7 @@ impl Smc {
         for (svc, name) in order {
             match IoConnect::open(svc, 0) {
                 Ok(conn) => {
-                    let smc = Smc { conn, service_name: name.clone() };
+                    let smc = Smc { conn, service_name: name.clone(), infos: RefCell::new(HashMap::new()) };
                     // 能读出 #KEY 才算可用。
                     if smc.key_count().is_some() {
                         return Ok(smc);
@@ -126,6 +130,10 @@ impl Smc {
 
     pub fn read(&self, key: u32) -> Option<(KeyInfo, Vec<u8>)> {
         let info = self.key_info(key)?;
+        self.read_with(key, info)
+    }
+
+    fn read_with(&self, key: u32, info: KeyInfo) -> Option<(KeyInfo, Vec<u8>)> {
         let input = KeyData {
             key,
             key_info: RawKeyInfo { data_size: info.size, ..Default::default() },
@@ -135,6 +143,21 @@ impl Smc {
         let out = self.call(&input)?;
         let n = (info.size as usize).min(32);
         Some((info, out.bytes[..n].to_vec()))
+    }
+
+    /// 运行期读取：KeyInfo 走缓存，解码成数值。读不到（含键不存在）返回 None。
+    pub fn read_value(&self, key: u32) -> Option<f64> {
+        let cached = self.infos.borrow().get(&key).copied();
+        let info = match cached {
+            Some(i) => i,
+            None => {
+                let i = self.key_info(key)?;
+                self.infos.borrow_mut().insert(key, i);
+                i
+            }
+        };
+        let (info, bytes) = self.read_with(key, info)?;
+        decode(info.kind, &bytes)
     }
 
     pub fn key_at(&self, index: u32) -> Option<u32> {

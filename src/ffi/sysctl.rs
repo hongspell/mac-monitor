@@ -74,6 +74,11 @@ pub fn iflist2() -> Option<Vec<u8>> {
     raw_mib(&[libc::CTL_NET, libc::PF_ROUTE, 0, 0, libc::NET_RT_IFLIST2, 0])
 }
 
+/// 只取一个接口（按序号）。
+pub fn iflist2_for(index: u16) -> Option<Vec<u8>> {
+    raw_mib(&[libc::CTL_NET, libc::PF_ROUTE, 0, 0, libc::NET_RT_IFLIST2, libc::c_int::from(index)])
+}
+
 /// vm.swapusage 原始字节（struct xsw_usage）。
 pub fn bytes(name: &str) -> Option<Vec<u8>> {
     raw(name)

@@ -5,6 +5,7 @@ pub mod cf;
 pub mod hid;
 pub mod iokit;
 pub mod power;
+pub mod session;
 pub mod smc;
 pub mod sysctl;
 pub mod dispatch;

@@ -46,8 +46,8 @@ pub struct HidScan {
     pub services: usize,
 }
 
-/// 列出全部温度服务并各读一次。
-pub fn scan_temperatures() -> Result<HidScan, String> {
+/// 建立事件系统客户端，只匹配温度服务，返回客户端和服务列表。
+fn temperature_services() -> Result<(CFRetained<CFType>, CFRetained<CFArray>), String> {
     // SAFETY: 传入默认分配器；返回 +1 或 NULL。
     let client = adopt(unsafe { IOHIDEventSystemClientCreate(std::ptr::null()) })
         .ok_or("IOHIDEventSystemClientCreate 返回 NULL")?;
@@ -75,6 +75,67 @@ pub fn scan_temperatures() -> Result<HidScan, String> {
     let services = services
         .downcast::<CFArray>()
         .map_err(|_| "服务列表不是 CFArray".to_string())?;
+    Ok((client, services))
+}
+
+fn product_name(sp: *const c_void, key: &CFString) -> Option<String> {
+    // SAFETY: sp 是有效的服务对象；Copy 规则。
+    adopt(unsafe { IOHIDServiceClientCopyProperty(sp, key) })
+        .and_then(|v| v.downcast_ref::<CFString>().map(|s| s.to_string()))
+}
+
+fn read_temp(sp: *const c_void) -> Option<f64> {
+    // SAFETY: Copy 规则；可能返回 NULL。
+    let event = adopt(unsafe { IOHIDServiceClientCopyEvent(sp, EVENT_TYPE_TEMPERATURE, 0, 0) })?;
+    // SAFETY: event 是有效的温度事件。
+    Some(unsafe { IOHIDEventGetFloatValue(CFRetained::as_ptr(&event).as_ptr().cast::<c_void>(), FIELD_TEMPERATURE) })
+}
+
+/// 运行期备用来源：只保留名字满足条件的少数服务（不超过 `max` 个），之后只读它们。
+pub struct HidTemps {
+    _client: CFRetained<CFType>,
+    services: Vec<(String, CFRetained<CFType>)>,
+}
+
+// SAFETY: 只在采集队列上使用（Engine 在 Mutex 里）；CF 对象可以跨线程传递。
+unsafe impl Send for HidTemps {}
+
+impl HidTemps {
+    pub fn open(select: impl Fn(&str) -> bool, max: usize) -> Result<HidTemps, String> {
+        let (client, services) = temperature_services()?;
+        // SAFETY: 元素都是 IOHIDServiceClient（CFType）。
+        let list: &CFArray<CFType> = unsafe { services.cast_unchecked() };
+        let product = cfstr("Product");
+        let mut chosen = Vec::new();
+        for svc in list.iter() {
+            let sp = CFRetained::as_ptr(&svc).as_ptr().cast::<c_void>();
+            if let Some(name) = product_name(sp, &product)
+                && select(&name)
+            {
+                chosen.push((name, svc));
+                if chosen.len() >= max {
+                    break;
+                }
+            }
+        }
+        if chosen.is_empty() {
+            return Err("IOHID 没有符合条件的温度服务".into());
+        }
+        Ok(HidTemps { _client: client, services: chosen })
+    }
+
+    /// 每个选定服务读一次；读不到的为 None。
+    pub fn read(&self) -> Vec<(String, Option<f64>)> {
+        self.services
+            .iter()
+            .map(|(n, s)| (n.clone(), read_temp(CFRetained::as_ptr(s).as_ptr().cast::<c_void>())))
+            .collect()
+    }
+}
+
+/// 列出全部温度服务并各读一次。
+pub fn scan_temperatures() -> Result<HidScan, String> {
+    let (_client, services) = temperature_services()?;
     // SAFETY: 元素都是 IOHIDServiceClient（CFType）。
     let services: &CFArray<CFType> = unsafe { services.cast_unchecked() };
 
@@ -83,25 +144,12 @@ pub fn scan_temperatures() -> Result<HidScan, String> {
     let mut out = Vec::new();
     for svc in services.iter() {
         let sp = CFRetained::as_ptr(&svc).as_ptr().cast::<c_void>();
-        // SAFETY: sp 是有效的服务对象；Copy 规则。
-        let name = adopt(unsafe { IOHIDServiceClientCopyProperty(sp, &product) })
-            .and_then(|v| v.downcast_ref::<CFString>().map(|s| s.to_string()))
-            .unwrap_or_else(|| "<无名称>".into());
+        let name = product_name(sp, &product).unwrap_or_else(|| "<无名称>".into());
         // SAFETY: 同上。
         let location_id = adopt(unsafe { IOHIDServiceClientCopyProperty(sp, &location) })
             .map(|v| to_json(&v));
         let t0 = Instant::now();
-        // SAFETY: Copy 规则；可能返回 NULL。
-        let event = adopt(unsafe { IOHIDServiceClientCopyEvent(sp, EVENT_TYPE_TEMPERATURE, 0, 0) });
-        let value = event.map(|e| {
-            // SAFETY: e 是有效的温度事件。
-            unsafe {
-                IOHIDEventGetFloatValue(
-                    CFRetained::as_ptr(&e).as_ptr().cast::<c_void>(),
-                    FIELD_TEMPERATURE,
-                )
-            }
-        });
+        let value = read_temp(sp);
         let read_us = t0.elapsed().as_micros();
         out.push(HidSensor { name, location_id, value, read_us });
     }

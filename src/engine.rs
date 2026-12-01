@@ -9,13 +9,17 @@ use objc2_foundation::NSProcessInfo;
 use serde::Serialize;
 
 use crate::log;
+use crate::sampler::battery::BatteryCollector;
 use crate::sampler::cpu::CpuCollector;
 use crate::sampler::disk::DiskCollector;
+use crate::sampler::diskio::DiskIoCollector;
+use crate::sampler::gpu::GpuCollector;
 use crate::sampler::memory::MemoryCollector;
 use crate::sampler::network::NetworkCollector;
+use crate::sampler::temperature::{ThermalCollector, ThermalLevel};
 use crate::scheduler::{self, JOBS, Job, Mode, Scheduler};
 use crate::store::Snapshot;
-use crate::view::{self, PanelModel};
+use crate::view::{self, DesktopModel, PanelModel};
 
 /// 菜单栏最快每 2 秒更新一次（留 5% 余量抵消定时器抖动）。
 const MENU_MIN_GAP: Duration = Duration::from_millis(1900);
@@ -33,6 +37,7 @@ pub mod pause {
 pub struct UiUpdate {
     pub menu: Option<String>,
     pub panel: Option<PanelModel>,
+    pub desktop: Option<DesktopModel>,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -67,6 +72,10 @@ pub struct Engine {
     mem: MemoryCollector,
     disk: DiskCollector,
     net: NetworkCollector,
+    thermal: ThermalCollector,
+    gpu: GpuCollector,
+    battery: BatteryCollector,
+    disk_io: DiskIoCollector,
     pub snap: Snapshot,
     pub stats: [JobStats; JOBS.len()],
     pub tick_stats: TickStats,
@@ -77,11 +86,17 @@ pub struct Engine {
     last_menu: Option<(String, Instant)>,
     pending_menu: bool,
     last_panel: Option<PanelModel>,
+    last_desktop: Option<DesktopModel>,
     sink: Option<Sink>,
 }
 
 fn job_index(j: Job) -> usize {
-    JOBS.iter().position(|x| *x == j).unwrap_or(0)
+    scheduler::idx(j)
+}
+
+/// 读当前热状态（NSProcessInfo 维护的值，不是系统调用）。
+pub fn current_thermal_state() -> Option<ThermalLevel> {
+    ThermalLevel::from_raw(NSProcessInfo::processInfo().thermalState().0)
 }
 
 impl Engine {
@@ -92,7 +107,11 @@ impl Engine {
             mem: MemoryCollector::new(),
             disk: DiskCollector,
             net: NetworkCollector::new(),
-            snap: Snapshot::default(),
+            thermal: ThermalCollector::new(),
+            gpu: GpuCollector::new(),
+            battery: BatteryCollector::new(),
+            disk_io: DiskIoCollector::new(),
+            snap: Snapshot { thermal_state: current_thermal_state(), ..Snapshot::default() },
             stats: JOBS.map(|j| JobStats { job: Some(j), ..Default::default() }),
             tick_stats: TickStats::default(),
             mode: Mode::default(),
@@ -101,6 +120,7 @@ impl Engine {
             last_menu: None,
             pending_menu: false,
             last_panel: None,
+            last_desktop: None,
             sink: None,
         }
     }
@@ -117,19 +137,61 @@ impl Engine {
         self.paused != 0
     }
 
-    pub fn set_panel_open(&mut self, open: bool) {
-        if self.mode.panel_open == open {
+    /// 切换显示模式。之前没在采、现在要采的项：旧值已过期，清掉并重建基线。
+    fn set_mode(&mut self, new: Mode) {
+        let old = self.mode;
+        if old == new {
             return;
         }
-        self.mode.panel_open = open;
-        if open {
-            // 面板专用的采集重新开始：旧值已过期，基线重建。
-            self.snap.memory = None;
-            self.snap.network = None;
-            self.net.reset();
+        for j in JOBS {
+            if scheduler::interval(j, old).is_none() && scheduler::interval(j, new).is_some() {
+                self.clear_job(j);
+            }
+        }
+        if new.panel_open && !old.panel_open {
             self.last_panel = None;
         }
+        if new.desktop && !old.desktop {
+            self.last_desktop = None;
+        }
+        self.mode = new;
         self.sched.make_due_now();
+    }
+
+    fn clear_job(&mut self, j: Job) {
+        match j {
+            Job::Cpu => {
+                self.cpu.reset();
+                self.snap.cpu = None;
+            }
+            Job::Memory => self.snap.memory = None,
+            Job::Disk => self.snap.volumes = None,
+            Job::Network => {
+                self.net.reset();
+                self.snap.network = None;
+            }
+            Job::Thermal => self.snap.thermal = None,
+            Job::Gpu => self.snap.gpu = None,
+            Job::Battery => self.snap.battery = None,
+            Job::Power => self.snap.power = None,
+            Job::DiskIo => {
+                self.disk_io.reset();
+                self.snap.disk_io = None;
+            }
+        }
+    }
+
+    pub fn set_panel_open(&mut self, open: bool) {
+        self.set_mode(Mode { panel_open: open, ..self.mode });
+    }
+
+    /// 桌面窗口开着且至少部分可见。
+    pub fn set_desktop_visible(&mut self, visible: bool) {
+        self.set_mode(Mode { desktop: visible, ..self.mode });
+    }
+
+    pub fn set_thermal_state(&mut self, t: Option<ThermalLevel>) {
+        self.snap.thermal_state = t;
     }
 
     /// 设置或清除一个暂停原因。从暂停恢复时重建基线（丢弃第一个差值样本）。
@@ -143,8 +205,10 @@ impl Engine {
         if was && self.paused == 0 {
             self.cpu.reset();
             self.net.reset();
+            self.disk_io.reset();
             self.snap.cpu = None;
             self.snap.network = None;
+            self.snap.disk_io = None;
             self.tick_stats.last = None;
             self.sched.make_due_now();
         }
@@ -192,6 +256,34 @@ impl Engine {
                 Ok(None) => {}
                 Err(e) => {
                     self.snap.network = None;
+                    return Err(e);
+                }
+            },
+            Job::Thermal => {
+                let r = self.thermal.sample(self.mode.panel_open);
+                self.snap.thermal = r.as_ref().ok().cloned();
+                r?;
+            }
+            Job::Gpu => {
+                let r = self.gpu.sample();
+                self.snap.gpu = r.as_ref().ok().copied();
+                r?;
+            }
+            Job::Battery => {
+                let r = self.battery.sample();
+                self.snap.battery = r.as_ref().ok().cloned();
+                r?;
+            }
+            Job::Power => {
+                let r = self.thermal.system_power();
+                self.snap.power = r.as_ref().ok().copied();
+                r?;
+            }
+            Job::DiskIo => match self.disk_io.sample() {
+                Ok(Some(d)) => self.snap.disk_io = Some(d),
+                Ok(None) => {}
+                Err(e) => {
+                    self.snap.disk_io = None;
                     return Err(e);
                 }
             },
@@ -288,7 +380,15 @@ impl Engine {
             }
         }
 
-        if up.menu.is_some() || up.panel.is_some() {
+        if self.mode.desktop {
+            let d = view::desktop(&self.snap);
+            if self.last_desktop.as_ref() != Some(&d) {
+                self.last_desktop = Some(d.clone());
+                up.desktop = Some(d);
+            }
+        }
+
+        if up.menu.is_some() || up.panel.is_some() || up.desktop.is_some() {
             sink(up);
         }
     }
@@ -296,13 +396,14 @@ impl Engine {
     /// --dump-once：全部采一遍，等 `gap` 再采一遍（CPU 和网络需要两次采样求差）。
     pub fn sample_all_twice(&mut self, gap: Duration) {
         self.mode.panel_open = true;
+        self.mode.desktop = true;
         let now = Instant::now();
         for j in JOBS {
             self.run_guarded(j, now);
         }
         std::thread::sleep(gap);
         let now = Instant::now();
-        for j in [Job::Cpu, Job::Memory, Job::Network] {
+        for j in [Job::Cpu, Job::Memory, Job::Network, Job::DiskIo] {
             self.run_guarded(j, now);
         }
     }
