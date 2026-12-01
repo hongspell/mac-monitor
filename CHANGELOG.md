@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.2.0] — 2026-12-01
 
 ### Added
 - **Menu bar metrics are configurable**: CPU, Memory, Temperature, GPU, Network (down/up), Battery, System power, Disk free — any combination in a fixed order; with none selected only the ✻ remains. Every value now says which module it belongs to.
@@ -54,5 +54,6 @@ First public release. Developed and measured on a MacBook Air M4 (macOS 27.2.1).
 ### Known issues
 - Panel-open memory peak 29–34 MB exceeds the 30 MB budget; panel-closed CPU sits at the 0.5% budget. WindowServer/GPU cost on a lit screen is unverified. See the README.
 
+[0.2.0]: https://github.com/hongspell/mac-monitor/releases/tag/v0.2.0
 [0.1.1]: https://github.com/hongspell/mac-monitor/releases/tag/v0.1.1
 [0.1.0]: https://github.com/hongspell/mac-monitor/releases/tag/v0.1.0
