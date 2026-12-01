@@ -10,7 +10,6 @@ use crate::sampler::cpu::CoreKind;
 use crate::sampler::memory::Pressure;
 use crate::sampler::temperature::{TempSource, ThermalLevel};
 use crate::store::Snapshot;
-use crate::view::{TEMP_CRIT_C, TEMP_WARN_C};
 
 /// 模块的图形数据。
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -391,7 +390,12 @@ fn temp_card(s: &Snapshot, l: Lang) -> Card {
         viz: Viz::Frac(tmax.map_or(0.0, |v| q(v / 110.0))),
         level: tmax
             .map_or(Level::Calm, |v| {
-                level_pct(v, 70.0, TEMP_WARN_C, TEMP_CRIT_C)
+                level_pct(
+                    v,
+                    70.0_f64.min(s.limits.temp_warn - 10.0),
+                    s.limits.temp_warn,
+                    s.limits.temp_crit(),
+                )
             })
             .max(match s.thermal_state {
                 Some(ThermalLevel::Critical) => Level::Crit,

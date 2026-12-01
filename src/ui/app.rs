@@ -67,6 +67,7 @@ struct MenuRefs {
     desktop: Retained<NSMenuItem>,
     edit: Retained<NSMenuItem>,
     refresh: Vec<(u8, Retained<NSMenuItem>)>,
+    temp_warn: Vec<(u8, Retained<NSMenuItem>)>,
     login: Retained<NSMenuItem>,
 }
 
@@ -244,6 +245,14 @@ define_class!(
             let Some(item) = sender.and_then(|s| s.downcast_ref::<NSMenuItem>()) else { return };
             let mut s = self.ivars().settings.get();
             s.refresh = u8::try_from(item.tag()).unwrap_or(0);
+            self.change_settings(s);
+        }
+
+        #[unsafe(method(setTempWarn:))]
+        fn set_temp_warn(&self, sender: Option<&AnyObject>) {
+            let Some(item) = sender.and_then(|s| s.downcast_ref::<NSMenuItem>()) else { return };
+            let mut s = self.ivars().settings.get();
+            s.temp_warn = u8::try_from(item.tag()).unwrap_or(0);
             self.change_settings(s);
         }
 
@@ -529,6 +538,19 @@ impl AppDelegate {
             .collect();
         let (rf, refresh) = sub_choices(t(l, Key::Refresh), sel!(setRefresh:), &opts);
         menu.addItem(&rf);
+        let tw_opts: Vec<(u8, String)> = crate::store::TEMP_WARN_CHOICES
+            .iter()
+            .map(|c| {
+                let d = if *c == crate::store::TEMP_WARN_DEFAULT {
+                    format!(" · {}", t(l, Key::OpacityDefault))
+                } else {
+                    String::new()
+                };
+                (*c, format!("{c} °C{d}"))
+            })
+            .collect();
+        let (tw, temp_warn) = sub_choices(t(l, Key::TempWarn), sel!(setTempWarn:), &tw_opts);
+        menu.addItem(&tw);
         let login = menu_item(
             mtm,
             t(l, Key::LaunchAtLogin),
@@ -562,6 +584,7 @@ impl AppDelegate {
             desktop: desk,
             edit,
             refresh,
+            temp_warn,
             login,
         });
         self.refresh_menu_state();
@@ -690,6 +713,7 @@ impl AppDelegate {
         self.refresh_tooltip();
         self.ivars().runtime.set_menu_items(st.menu);
         self.ivars().runtime.set_refresh(st.refresh);
+        self.ivars().runtime.set_temp_warn(st.temp_warn);
         crate::log::trace(&format!("settings loaded: {st:?}"));
         crate::log::trace(&format!("right of notch: {:?}", self.right_of_notch()));
 
@@ -954,6 +978,9 @@ impl AppDelegate {
         if old.refresh != new.refresh {
             rt.set_refresh(new.refresh);
         }
+        if old.temp_warn != new.temp_warn {
+            rt.set_temp_warn(new.temp_warn);
+        }
         if old.desktop != new.desktop
             && let Some(w) = self.ivars().desktop_window.get()
         {
@@ -1030,6 +1057,9 @@ impl AppDelegate {
         m.edit.setEnabled(s.desktop);
         for (secs, it) in &m.refresh {
             it.setState(on_off(*secs == s.refresh));
+        }
+        for (c, it) in &m.temp_warn {
+            it.setState(on_off(*c == s.temp_warn));
         }
         let login = crate::login::current();
         m.login.setState(on_off(login.is_some()));

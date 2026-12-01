@@ -17,6 +17,7 @@ const K_DESK_MODS: &str = "WidgetModules";
 const K_PANEL_OPACITY: &str = "PanelOpacity";
 const K_DESK_OPACITY: &str = "WidgetOpacity";
 const K_REFRESH: &str = "RefreshSeconds";
+const K_TEMP_WARN: &str = "TempWarnC";
 const K_STYLE: &str = "Style";
 const K_LANG: &str = "Language";
 const K_APPEARANCE: &str = "Appearance";
@@ -41,6 +42,8 @@ pub struct Settings {
     pub panel_opacity: u8,
     pub desk_opacity: u8,
     pub refresh: u8,
+    /// CPU 温度告警线，°C：75、85（默认）、95；危急线比它高 10（store::Limits）。
+    pub temp_warn: u8,
     /// 界面风格：0 仪器、1 场、2 来信（ui::theme::Style）。
     pub style: u8,
     /// 语言：0 跟随系统、1 简体中文、2 English（i18n::LangPref）。
@@ -60,6 +63,7 @@ impl Default for Settings {
             panel_opacity: OPACITY_DEFAULT,
             desk_opacity: OPACITY_DEFAULT,
             refresh: REFRESH_DEFAULT,
+            temp_warn: crate::store::TEMP_WARN_DEFAULT,
             style: 0,
             lang: 0,
             appearance: 0,
@@ -76,6 +80,7 @@ impl Settings {
             self.desk_mods = Mods::desk_default();
         }
         self.refresh = sanitize_refresh(i64::from(self.refresh));
+        self.temp_warn = crate::store::sanitize_temp_warn(i64::from(self.temp_warn));
         for v in [
             &mut self.style,
             &mut self.lang,
@@ -154,6 +159,7 @@ pub fn load_from(d: &NSUserDefaults) -> Settings {
         panel_opacity: get_int(d, K_PANEL_OPACITY, 100, OPACITY_DEFAULT),
         desk_opacity: get_int(d, K_DESK_OPACITY, 100, OPACITY_DEFAULT),
         refresh,
+        temp_warn: get_int(d, K_TEMP_WARN, 120, crate::store::TEMP_WARN_DEFAULT),
         style: get_int(d, K_STYLE, 2, 0),
         lang: get_int(d, K_LANG, 2, 0),
         appearance: get_int(d, K_APPEARANCE, 2, 0),
@@ -171,6 +177,7 @@ pub fn save_to(d: &NSUserDefaults, s: &Settings) {
     int(K_PANEL_OPACITY, isize::from(s.panel_opacity));
     int(K_DESK_OPACITY, isize::from(s.desk_opacity));
     int(K_REFRESH, isize::from(s.refresh));
+    int(K_TEMP_WARN, isize::from(s.temp_warn));
     int(K_STYLE, isize::from(s.style));
     int(K_LANG, isize::from(s.lang));
     int(K_APPEARANCE, isize::from(s.appearance));
@@ -225,6 +232,7 @@ mod tests {
             panel_opacity: 250,
             desk_opacity: 0,
             refresh: 1,
+            temp_warn: 60,
             style: 9,
             lang: 1,
             appearance: 2,
@@ -236,6 +244,7 @@ mod tests {
         assert_eq!(s.desk_mods, Mods::desk_default(), "桌面窗口至少一个模块");
         assert_eq!((s.panel_opacity, s.desk_opacity), (100, 0));
         assert_eq!(s.refresh, 3);
+        assert_eq!(s.temp_warn, 85, "不在可选值里的回默认");
         let ok = Settings {
             menu: Mods::NONE,
             ..Settings::default()
@@ -265,6 +274,7 @@ mod tests {
             panel_opacity: 10,
             desk_opacity: 90,
             refresh: 10,
+            temp_warn: 95,
             style: 1,
             lang: 1,
             appearance: 2,

@@ -18,14 +18,11 @@ pub enum Alert {
     Critical,
 }
 
-pub const TEMP_WARN_C: f64 = 85.0;
-pub const TEMP_CRIT_C: f64 = 95.0;
-
 /// CPU 温度、内存压力、热状态三者取最严重的。
 pub fn alert(s: &Snapshot) -> Alert {
     let t = match s.thermal.as_ref().map(|t| t.cpu_max) {
-        Some(c) if c >= TEMP_CRIT_C => Alert::Critical,
-        Some(c) if c >= TEMP_WARN_C => Alert::Warn,
+        Some(c) if c >= s.limits.temp_crit() => Alert::Critical,
+        Some(c) if c >= s.limits.temp_warn => Alert::Warn,
         _ => Alert::Normal,
     };
     let m = match s.memory.as_ref().and_then(|m| m.pressure) {
@@ -62,6 +59,8 @@ pub struct MenuVals {
     pub disk: Option<i64>,
     /// 每个模块的告警级别（按 Module 的顺序）：只给数值上色。
     pub lv: [Alert; 8],
+    /// 整体告警（温度、热状态、内存压力、电量），不管对应的模块有没有显示在菜单栏：✻ 跟着它变色（D-055）。
+    pub star: Alert,
 }
 
 impl MenuVals {
@@ -89,6 +88,7 @@ pub fn menu_should_update(shown: &MenuVals, new: &MenuVals, band: i64) -> bool {
     let scale = |b: i64| if band == 0 { 0 } else { b };
     shown.mods != new.mods
         || shown.lv != new.lv
+        || shown.star != new.star
         || shown.charging != new.charging
         || shown.mem != new.mem
         || shown.bat != new.bat
@@ -190,8 +190,8 @@ pub fn menu_vals(s: &Snapshot, mods: Mods) -> MenuVals {
     };
     let temp_alert = {
         let t = match s.thermal.as_ref().map(|t| t.cpu_max) {
-            Some(c) if c >= TEMP_CRIT_C => Alert::Critical,
-            Some(c) if c >= TEMP_WARN_C => Alert::Warn,
+            Some(c) if c >= s.limits.temp_crit() => Alert::Critical,
+            Some(c) if c >= s.limits.temp_warn => Alert::Warn,
             _ => Alert::Normal,
         };
         let th = match s.thermal_state {
@@ -260,6 +260,7 @@ pub fn menu_vals(s: &Snapshot, mods: Mods) -> MenuVals {
             .filter(|_| has(Module::Disk))
             .map(|v| (v.available as f64 / 1e9).round() as i64),
         lv,
+        star: alert(s).max(bat_alert),
     }
 }
 
@@ -308,6 +309,27 @@ mod tests {
             t.cpu_max = 95.0;
         }
         assert_eq!(alert(&s), Alert::Critical);
+    }
+
+    #[test]
+    fn star_follows_overall_alert_even_for_hidden_modules() {
+        // 菜单栏只显示 CPU；内存压力告警、电量低都要让 ✻ 变色。
+        let mut s = Snapshot::default();
+        let only_cpu = Mods::of(&[Module::Cpu]);
+        assert_eq!(menu_vals(&s, only_cpu).star, Alert::Normal);
+        s.thermal_state = Some(ThermalLevel::Serious);
+        let v = menu_vals(&s, only_cpu);
+        assert_eq!(v.star, Alert::Warn);
+        assert_eq!(
+            v.level(Module::Mem),
+            Alert::Normal,
+            "没显示的模块自己不上色"
+        );
+        assert!(menu_should_update(
+            &menu_vals(&Snapshot::default(), only_cpu),
+            &v,
+            MENU_DEADBAND
+        ));
     }
 
     #[test]

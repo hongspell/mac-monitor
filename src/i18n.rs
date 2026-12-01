@@ -167,6 +167,7 @@ keys! {
     ShowDesktop => "显示桌面窗口", "Show Desktop Widget";
     EditDesktop => "编辑桌面窗口位置", "Edit Widget Position";
     Refresh => "刷新间隔（面板关闭时）", "Refresh Interval (Panel Closed)";
+    TempWarn => "温度告警线", "Temperature Alert";
     SecondsFmt => "{} 秒", "{} s";
     LaunchAtLogin => "登录时启动", "Launch at Login";
     LaunchPending => "登录时启动（待在系统设置里允许）", "Launch at Login (Allow in System Settings)";
