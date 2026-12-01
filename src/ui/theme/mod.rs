@@ -2,7 +2,7 @@
 //! 每套风格各自实现面板和桌面窗口的渲染器（instrument.rs、field.rs、correspondence.rs）。
 //! 切换风格只换渲染器和它的图层树，采集和调度不动。设计稿：docs/design/concepts/index.html。
 //!
-//! 本文件：Claude 暖色色板、字体缓存、绘图小工具、渲染器 trait，以及几种风格共用的动画部件
+//! 本文件：暖色纸面色板、字体缓存、绘图小工具、渲染器 trait，以及几种风格共用的动画部件
 //! （星芒、里程表数字、摘要“声音”、悬停/按压高亮）。
 
 pub mod correspondence;
@@ -16,14 +16,16 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{AnyThread, msg_send};
 use objc2_app_kit::{
-    NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSAttributedStringNSExtendedStringDrawing,
-    NSAttributedStringNSStringDrawing, NSBezierPath, NSBitmapImageRep, NSColor, NSFont, NSFontAttributeName,
-    NSFontDescriptor, NSFontDescriptorSystemDesignSerif, NSFontWeightLight, NSFontWeightMedium, NSFontWeightRegular,
-    NSFontWeightSemibold, NSForegroundColorAttributeName, NSGraphicsContext, NSStringDrawingOptions,
+    NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
+    NSAttributedStringNSExtendedStringDrawing, NSAttributedStringNSStringDrawing, NSBezierPath,
+    NSBitmapImageRep, NSColor, NSFont, NSFontAttributeName, NSFontDescriptor,
+    NSFontDescriptorSystemDesignSerif, NSFontWeightLight, NSFontWeightMedium, NSFontWeightRegular,
+    NSFontWeightSemibold, NSForegroundColorAttributeName, NSGraphicsContext,
+    NSStringDrawingOptions,
 };
 use objc2_foundation::{
-    NSArray, NSAttributedString, NSAttributedStringKey, NSDictionary, NSMutableAttributedString, NSPoint, NSRect,
-    NSSize, NSString,
+    NSArray, NSAttributedString, NSAttributedStringKey, NSDictionary, NSMutableAttributedString,
+    NSPoint, NSRect, NSSize, NSString,
 };
 
 use super::ca::{self, Layer};
@@ -138,10 +140,18 @@ pub fn material(desktop: bool) -> Material {
     let pick = BENCH_MATERIAL
         .get()
         .copied()
-        .or_else(|| std::env::var("MACMON_MATERIAL").ok().and_then(|v| Material::parse(&v)))
+        .or_else(|| {
+            std::env::var("MACMON_MATERIAL")
+                .ok()
+                .and_then(|v| Material::parse(&v))
+        })
         .or_else(|| crate::config::material().and_then(|v| Material::parse(&v)))
         .unwrap_or_default();
-    if pick == Material::D && !desktop { Material::A } else { pick }
+    if pick == Material::D && !desktop {
+        Material::A
+    } else {
+        pick
+    }
 }
 
 /// 系统“降低透明度”。
@@ -195,7 +205,7 @@ pub trait DeskRenderer {
     fn dirty(&self, a: &DeskModel, b: &DeskModel) -> Option<Vec<NSRect>>;
 }
 
-// ================= 色板（Claude 暖色：墨 = 结构，陶 = 数据和智能体的声音） =================
+// ================= 色板（暖色纸面：墨 = 结构，陶 = 数据和智能体的声音） =================
 
 /// 颜色 token：0xRRGGBB + 不透明度。
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -372,17 +382,25 @@ fn make_font(face: Face, size: f64, w: W) -> Retained<NSFont> {
             let base = NSFont::systemFontOfSize_weight(size, wt);
             // SAFETY: 读取 AppKit 导出的设计名常量。
             let serif = unsafe { NSFontDescriptorSystemDesignSerif };
-            let Some(desc) = base.fontDescriptor().fontDescriptorWithDesign(serif) else { return base };
+            let Some(desc) = base.fontDescriptor().fontDescriptorWithDesign(serif) else {
+                return base;
+            };
             // 中文字形：New York 没有，回退列表里放宋体（D-038：系统默认回退是苹方，和衬线不搭）。
-            let song = NSFontDescriptor::fontDescriptorWithName_size(&NSString::from_str(
-                if matches!(w, W::Medium | W::Semibold) { "STSongti-SC-Bold" } else { "STSongti-SC-Regular" },
-            ), size);
+            let song = NSFontDescriptor::fontDescriptorWithName_size(
+                &NSString::from_str(if matches!(w, W::Medium | W::Semibold) {
+                    "STSongti-SC-Bold"
+                } else {
+                    "STSongti-SC-Regular"
+                }),
+                size,
+            );
             // SAFETY: 读取 AppKit 导出的属性名常量；值是 NSArray<NSFontDescriptor>，与键匹配。
             let desc = unsafe {
                 let k = objc2_app_kit::NSFontCascadeListAttribute;
                 let list = NSArray::from_slice(&[&*song]);
-                let attrs: Retained<NSDictionary<objc2_app_kit::NSFontDescriptorAttributeName, AnyObject>> =
-                    NSDictionary::from_slices(&[k], &[list.as_ref() as &AnyObject]);
+                let attrs: Retained<
+                    NSDictionary<objc2_app_kit::NSFontDescriptorAttributeName, AnyObject>,
+                > = NSDictionary::from_slices(&[k], &[list.as_ref() as &AnyObject]);
                 desc.fontDescriptorByAddingAttributes(&attrs)
             };
             NSFont::fontWithDescriptor_size(&desc, size).unwrap_or(base)
@@ -392,7 +410,12 @@ fn make_font(face: Face, size: f64, w: W) -> Retained<NSFont> {
 
 pub fn font(face: Face, size: f64, w: W) -> Retained<NSFont> {
     let key = (face, (size * 10.0).round() as u32, w);
-    FONTS.with(|f| f.borrow_mut().entry(key).or_insert_with(|| make_font(face, size, w)).clone())
+    FONTS.with(|f| {
+        f.borrow_mut()
+            .entry(key)
+            .or_insert_with(|| make_font(face, size, w))
+            .clone()
+    })
 }
 
 // ================= 绘图小工具（翻转坐标，y 向下） =================
@@ -407,12 +430,24 @@ pub fn round(r: NSRect, radius: f64) -> Retained<NSBezierPath> {
 
 pub fn fill(r: NSRect, radius: f64, t: Tok) {
     t.color().setFill();
-    if radius > 0.0 { round(r, radius).fill() } else { NSBezierPath::fillRect(r) }
+    if radius > 0.0 {
+        round(r, radius).fill()
+    } else {
+        NSBezierPath::fillRect(r)
+    }
 }
 
 pub fn stroke(r: NSRect, radius: f64, width: f64, t: Tok) {
     let i = width / 2.0;
-    let p = round(rect(r.origin.x + i, r.origin.y + i, r.size.width - width, r.size.height - width), radius);
+    let p = round(
+        rect(
+            r.origin.x + i,
+            r.origin.y + i,
+            r.size.width - width,
+            r.size.height - width,
+        ),
+        radius,
+    );
     p.setLineWidth(width);
     t.color().setStroke();
     p.stroke();
@@ -425,7 +460,6 @@ pub fn vline(x: f64, y: f64, h: f64, t: Tok) {
     fill(rect(x, y, 1.0, h), 0.0, t);
 }
 
-
 type Attrs = Retained<NSDictionary<NSAttributedStringKey, AnyObject>>;
 
 pub fn attrs(font: &NSFont, t: Tok) -> Attrs {
@@ -433,7 +467,10 @@ pub fn attrs(font: &NSFont, t: Tok) -> Attrs {
     let (kf, kc): (&NSAttributedStringKey, &NSAttributedStringKey) =
         unsafe { (NSFontAttributeName, NSForegroundColorAttributeName) };
     let c = t.color();
-    NSDictionary::from_slices(&[kf, kc], &[font.as_ref() as &AnyObject, c.as_ref() as &AnyObject])
+    NSDictionary::from_slices(
+        &[kf, kc],
+        &[font.as_ref() as &AnyObject, c.as_ref() as &AnyObject],
+    )
 }
 
 pub fn astr(s: &str, font: &NSFont, t: Tok) -> Retained<NSAttributedString> {
@@ -471,12 +508,21 @@ pub fn text_h(a: &NSAttributedString, w: f64) -> f64 {
 
 /// 在矩形里画多行文字。
 pub fn text_box(a: &NSAttributedString, r: NSRect) {
-    a.drawWithRect_options_context(r, NSStringDrawingOptions::UsesLineFragmentOrigin | NSStringDrawingOptions::UsesFontLeading, None);
+    a.drawWithRect_options_context(
+        r,
+        NSStringDrawingOptions::UsesLineFragmentOrigin | NSStringDrawingOptions::UsesFontLeading,
+        None,
+    );
 }
 
-
 /// 摘要的富文本：普通文字用 `body`，数字用 `num`（陶土橙、半粗）。
-pub fn insight_text(tokens: &[ITok], body: &NSFont, body_t: Tok, num: &NSFont, num_t: Tok) -> Retained<NSAttributedString> {
+pub fn insight_text(
+    tokens: &[ITok],
+    body: &NSFont,
+    body_t: Tok,
+    num: &NSFont,
+    num_t: Tok,
+) -> Retained<NSAttributedString> {
     let out = NSMutableAttributedString::new();
     for tk in tokens {
         let part = match tk {
@@ -495,7 +541,12 @@ pub fn spark_points(v: &[f32], x: f64, y: f64, w: f64, h: f64) -> Vec<NSPoint> {
     let x0 = x + w - step * (v.len() as f64 - 1.0);
     v.iter()
         .enumerate()
-        .map(|(i, f)| NSPoint::new(x0 + step * i as f64, y + h - 1.0 - (h - 2.0) * f64::from(f.clamp(0.0, 1.0))))
+        .map(|(i, f)| {
+            NSPoint::new(
+                x0 + step * i as f64,
+                y + h - 1.0 - (h - 2.0) * f64::from(f.clamp(0.0, 1.0)),
+            )
+        })
         .collect()
 }
 
@@ -519,7 +570,8 @@ pub fn spark(v: &[f32], r: NSRect, t: Tok, width: f64) {
         p.setLineWidth(width);
         t.color().setStroke();
         p.stroke();
-        let last = spark_points(v, r.origin.x, r.origin.y, r.size.width, r.size.height)[v.len() - 1];
+        let last =
+            spark_points(v, r.origin.x, r.origin.y, r.size.width, r.size.height)[v.len() - 1];
         t.color().setFill();
         NSBezierPath::bezierPathWithOvalInRect(rect(last.x - 1.8, last.y - 1.8, 3.6, 3.6)).fill();
     }
@@ -533,7 +585,12 @@ pub fn ruler(r: NSRect, frac: f32, n: usize, major: usize, p: &Palette, on: Tok)
         let lit = i as f64 / (n - 1) as f64 <= f64::from(frac) + 1e-6;
         let tall = i % major == 0;
         let y0 = r.origin.y + if tall { 0.0 } else { 3.0 };
-        vline(x - 0.5, y0, r.origin.y + 8.0 - y0, if lit { on } else { p.inka(0.28) });
+        vline(
+            x - 0.5,
+            y0,
+            r.origin.y + 8.0 - y0,
+            if lit { on } else { p.inka(0.28) },
+        );
     }
 }
 
@@ -563,8 +620,16 @@ pub fn glass(r: NSRect, radius: f64, c: &Ctx) {
     // 内阴影：裁到圆角矩形里，上沿一条 4 pt 的渐隐带
     NSGraphicsContext::saveGraphicsState_class();
     round(r, radius).addClip();
-    if let Some(g) = objc2_app_kit::NSGradient::initWithStartingColor_endingColor(objc2_app_kit::NSGradient::alloc(), &p.ishadow.color(), &p.ishadow.a(0.0).color()) {
-        g.drawFromPoint_toPoint_options(r.origin, NSPoint::new(r.origin.x, r.origin.y + 4.0), objc2_app_kit::NSGradientDrawingOptions(0));
+    if let Some(g) = objc2_app_kit::NSGradient::initWithStartingColor_endingColor(
+        objc2_app_kit::NSGradient::alloc(),
+        &p.ishadow.color(),
+        &p.ishadow.a(0.0).color(),
+    ) {
+        g.drawFromPoint_toPoint_options(
+            r.origin,
+            NSPoint::new(r.origin.x, r.origin.y + 4.0),
+            objc2_app_kit::NSGradientDrawingOptions(0),
+        );
     }
     NSGraphicsContext::restoreGraphicsState_class();
     edge(r, radius, p);
@@ -574,11 +639,27 @@ pub fn glass(r: NSRect, radius: f64, c: &Ctx) {
 pub fn edge(r: NSRect, radius: f64, p: &Palette) {
     NSGraphicsContext::saveGraphicsState_class();
     let outer = round(r, radius);
-    let inner = round(rect(r.origin.x + 1.0, r.origin.y + 1.0, r.size.width - 2.0, r.size.height - 2.0), (radius - 1.0).max(0.0));
+    let inner = round(
+        rect(
+            r.origin.x + 1.0,
+            r.origin.y + 1.0,
+            r.size.width - 2.0,
+            r.size.height - 2.0,
+        ),
+        (radius - 1.0).max(0.0),
+    );
     outer.appendBezierPath(&inner.bezierPathByReversingPath());
     outer.addClip();
-    if let Some(g) = objc2_app_kit::NSGradient::initWithStartingColor_endingColor(objc2_app_kit::NSGradient::alloc(), &p.edge_t.color(), &p.edge_b.color()) {
-        g.drawFromPoint_toPoint_options(r.origin, NSPoint::new(r.origin.x, r.origin.y + r.size.height), objc2_app_kit::NSGradientDrawingOptions(0));
+    if let Some(g) = objc2_app_kit::NSGradient::initWithStartingColor_endingColor(
+        objc2_app_kit::NSGradient::alloc(),
+        &p.edge_t.color(),
+        &p.edge_b.color(),
+    ) {
+        g.drawFromPoint_toPoint_options(
+            r.origin,
+            NSPoint::new(r.origin.x, r.origin.y + r.size.height),
+            objc2_app_kit::NSGradientDrawingOptions(0),
+        );
     }
     NSGraphicsContext::restoreGraphicsState_class();
 }
@@ -589,7 +670,9 @@ pub fn soft_glow(r: NSRect, c: &Ctx) {
     // 径向半径到矩形的角，所以在约 2/3 处就要渐隐到 0，矩形各边中点才是完全透明（没有方框边）。
     let (a, m, b) = (t.color(), t.a(t.1 * 0.55).color(), t.a(0.0).color());
     let cols = NSArray::from_slice(&[&*a, &*m, &*b, &*b]);
-    if let Some(g) = objc2_app_kit::NSGradient::initWithColors(objc2_app_kit::NSGradient::alloc(), &cols) {
+    if let Some(g) =
+        objc2_app_kit::NSGradient::initWithColors(objc2_app_kit::NSGradient::alloc(), &cols)
+    {
         g.drawInRect_relativeCenterPosition(r, NSPoint::new(-0.1, -0.05));
     }
 }
@@ -616,7 +699,6 @@ pub fn star_path(cx: f64, cy: f64, r: f64) -> Retained<NSBezierPath> {
     p
 }
 
-
 /// 星芒图层：形状层，中心锚点，可以做“思考”动画（呼吸 + 转 45°，一次）。
 pub struct Star {
     pub layer: Layer,
@@ -639,9 +721,17 @@ impl Star {
             ca::set_fill(&self.layer, None);
         });
     }
-    /// 思考：吸气放大、呼气还原，同时转 45°、透明度轻微起伏，约 1.2 秒，然后静止（UI Moments Breath Orb + Claude 星芒）。
+    /// 思考：吸气放大、呼气还原，同时转 45°、透明度轻微起伏，约 1.2 秒，然后静止（UI Moments Breath Orb）。
     pub fn think(&self) {
-        ca::animate_at(&self.layer, "transform.rotation.z", 0.0, std::f64::consts::FRAC_PI_4, 1.2, 0.0, false);
+        ca::animate_at(
+            &self.layer,
+            "transform.rotation.z",
+            0.0,
+            std::f64::consts::FRAC_PI_4,
+            1.2,
+            0.0,
+            false,
+        );
         ca::animate_at(&self.layer, "transform.scale", 1.0, 1.22, 0.5, 0.0, false);
         ca::animate_at(&self.layer, "transform.scale", 1.22, 1.0, 0.7, 0.5, false);
         ca::animate_at(&self.layer, "opacity", 0.72, 1.0, 1.2, 0.0, false);
@@ -663,7 +753,12 @@ pub struct Voice {
 }
 
 /// 把多行富文本画成一张位图（翻转坐标，左上开始），用作图层内容。
-fn text_bitmap(a: &NSAttributedString, w: f64, h: f64, scale: f64) -> Option<(Retained<NSBitmapImageRep>, *const std::ffi::c_void)> {
+fn text_bitmap(
+    a: &NSAttributedString,
+    w: f64,
+    h: f64,
+    scale: f64,
+) -> Option<(Retained<NSBitmapImageRep>, *const std::ffi::c_void)> {
     // SAFETY: 标准 RGBA 位图初始化，planes 为空让 AppKit 分配。
     let rep = unsafe {
         NSBitmapImageRep::initWithBitmapDataPlanes_pixelsWide_pixelsHigh_bitsPerSample_samplesPerPixel_hasAlpha_isPlanar_colorSpaceName_bytesPerRow_bitsPerPixel(
@@ -692,7 +787,8 @@ fn text_bitmap(a: &NSAttributedString, w: f64, h: f64, scale: f64) -> Option<(Re
         CGContextTranslateCTM(cg, 0.0, h);
         CGContextScaleCTM(cg, 1.0, -1.0);
         let cls = objc2::runtime::AnyClass::get(c"NSGraphicsContext")?;
-        let f: Option<Retained<NSGraphicsContext>> = msg_send![cls, graphicsContextWithCGContext: cg, flipped: true];
+        let f: Option<Retained<NSGraphicsContext>> =
+            msg_send![cls, graphicsContextWithCGContext: cg, flipped: true];
         f
     }?;
     NSGraphicsContext::saveGraphicsState_class();
@@ -709,15 +805,27 @@ impl Voice {
         let text = ca::plain(scale)?;
         let mask = ca::gradient(scale)?;
         ca::add(parent, &text);
-        Some(Voice { text, mask, last_key: None, image: None, last: None })
+        Some(Voice {
+            text,
+            mask,
+            last_key: None,
+            image: None,
+            last: None,
+        })
     }
     /// 换文字（只有文字或位置变了才重新排版成图）；返回措辞是否变了（星芒“思考”用）。
     pub fn set(&mut self, a: &NSAttributedString, r: NSRect, key: u64) -> bool {
-        let sig = (a.string().to_string(), (r.size.width.to_bits(), r.size.height.to_bits()));
+        let sig = (
+            a.string().to_string(),
+            (r.size.width.to_bits(), r.size.height.to_bits()),
+        );
         ca::no_actions(|| {
             ca::set_frame(&self.text, r);
             // 遮罩跟着文字大小走（打开时可能还是一行“正在收集数据…”）。
-            ca::set_frame(&self.mask, rect(0.0, 0.0, 2.0 * r.size.width.max(1.0), r.size.height));
+            ca::set_frame(
+                &self.mask,
+                rect(0.0, 0.0, 2.0 * r.size.width.max(1.0), r.size.height),
+            );
         });
         if self.last.as_ref() != Some(&sig) {
             // SAFETY: contentsScale 读取。
@@ -741,7 +849,13 @@ impl Voice {
         let w = b.size.width.max(1.0);
         ca::no_actions(|| {
             ca::set_frame(&self.mask, rect(0.0, 0.0, 2.0 * w, b.size.height));
-            ca::set_gradient(&self.mask, &[&black, &black, &clear], (0.0, 0.5), (1.0, 0.5), false);
+            ca::set_gradient(
+                &self.mask,
+                &[&black, &black, &clear],
+                (0.0, 0.5),
+                (1.0, 0.5),
+                false,
+            );
             ca::set_mask(&self.text, &self.mask);
         });
         ca::animate_at(&self.mask, "position.x", -w, w, 0.5, 0.0, false);
@@ -771,12 +885,21 @@ thread_local! {
 
 /// 渲染一段竖排文字（每个字符一行）成灰度 + alpha 遮罩，缓存。返回 (CGImage, 单字宽, 单行高)。
 fn glyph_image(chars: &str, f: &NSFont, scale: f64) -> Option<(*const std::ffi::c_void, f64, f64)> {
-    let key = (chars.to_string(), f.fontName().to_string(), (f.pointSize() * 10.0) as u32, (scale * 10.0) as u32);
+    let key = (
+        chars.to_string(),
+        f.fontName().to_string(),
+        (f.pointSize() * 10.0) as u32,
+        (scale * 10.0) as u32,
+    );
     if let Some(r) = GLYPHS.with(|g| g.borrow().get(&key).map(|i| (i.cg, i.w, i.h))) {
         return Some(r);
     }
     let white = Tok(0xFFFFFF, 1.0);
-    let cw = chars.chars().map(|c| text_w(&c.to_string(), f)).fold(0.0, f64::max).ceil();
+    let cw = chars
+        .chars()
+        .map(|c| text_w(&c.to_string(), f))
+        .fold(0.0, f64::max)
+        .ceil();
     let lh = (f.ascender() - f.descender()).ceil();
     let n = chars.chars().count() as f64;
     let (pw, ph) = ((cw * scale) as isize, (lh * n * scale) as isize);
@@ -812,7 +935,17 @@ fn glyph_image(chars: &str, f: &NSFont, scale: f64) -> Option<(*const std::ffi::
     if cg.is_null() {
         return None;
     }
-    GLYPHS.with(|g| g.borrow_mut().insert(key, GlyphImage { _rep: rep, cg, w: cw, h: lh }));
+    GLYPHS.with(|g| {
+        g.borrow_mut().insert(
+            key,
+            GlyphImage {
+                _rep: rep,
+                cg,
+                w: cw,
+                h: lh,
+            },
+        )
+    });
     Some((cg, cw, lh))
 }
 
@@ -836,20 +969,38 @@ impl Odo {
     pub fn new(parent: &Layer, scale: f64, font: Retained<NSFont>, color: Tok) -> Option<Odo> {
         let root = ca::plain(scale)?;
         ca::add(parent, &root);
-        Some(Odo { root, cols: vec![], font, color, scale })
+        Some(Odo {
+            root,
+            cols: vec![],
+            font,
+            color,
+            scale,
+        })
     }
 
     /// 文字的宽度（排版用）。
     pub fn width(&self, s: &str) -> f64 {
         let digit_w = glyph_image("0123456789", &self.font, self.scale).map_or(10.0, |g| g.1);
-        s.chars().map(|c| if c.is_ascii_digit() { digit_w } else { text_w(&c.to_string(), &self.font).ceil() }).sum()
+        s.chars()
+            .map(|c| {
+                if c.is_ascii_digit() {
+                    digit_w
+                } else {
+                    text_w(&c.to_string(), &self.font).ceil()
+                }
+            })
+            .sum()
     }
 
     /// 放到 (x, y)（左上角）并显示 `s`；`animate` 时只让变了的数字位滚动。
     pub fn set(&mut self, s: &str, x: f64, y: f64, color: Tok, animate: bool) {
         let rebuild = s.chars().count() != self.cols.len()
-            || s.chars().zip(self.cols.iter()).any(|(a, c)| a.is_ascii_digit() != c.ch.is_ascii_digit() || (!a.is_ascii_digit() && a != c.ch));
-        let Some((dimg, dw, lh)) = glyph_image("0123456789", &self.font, self.scale) else { return };
+            || s.chars().zip(self.cols.iter()).any(|(a, c)| {
+                a.is_ascii_digit() != c.ch.is_ascii_digit() || (!a.is_ascii_digit() && a != c.ch)
+            });
+        let Some((dimg, dw, lh)) = glyph_image("0123456789", &self.font, self.scale) else {
+            return;
+        };
         let col = color.color();
         if rebuild {
             for c in self.cols.drain(..) {
@@ -857,7 +1008,13 @@ impl Odo {
             }
             let mut cx = 0.0;
             for ch in s.chars() {
-                let (Some(clip), Some(strip), Some(mask)) = (ca::plain(self.scale), ca::plain(self.scale), ca::plain(self.scale)) else { return };
+                let (Some(clip), Some(strip), Some(mask)) = (
+                    ca::plain(self.scale),
+                    ca::plain(self.scale),
+                    ca::plain(self.scale),
+                ) else {
+                    return;
+                };
                 let (img, w, n) = if ch.is_ascii_digit() {
                     (dimg, dw, 10.0)
                 } else {
@@ -878,7 +1035,12 @@ impl Odo {
                 });
                 ca::add(&clip, &strip);
                 ca::add(&self.root, &clip);
-                self.cols.push(Col { clip, strip, _mask: mask, ch });
+                self.cols.push(Col {
+                    clip,
+                    strip,
+                    _mask: mask,
+                    ch,
+                });
                 cx += w;
             }
             self.color = color;
@@ -895,12 +1057,23 @@ impl Odo {
                 if ch == c.ch || !ch.is_ascii_digit() {
                     continue;
                 }
-                let (from, to) = (c.ch.to_digit(10).map_or(0.0, f64::from), f64::from(ch.to_digit(10).unwrap_or(0)));
+                let (from, to) = (
+                    c.ch.to_digit(10).map_or(0.0, f64::from),
+                    f64::from(ch.to_digit(10).unwrap_or(0)),
+                );
                 let h = lh * 10.0;
                 ca::no_actions(|| ca::set_frame(&c.strip, rect(0.0, -to * lh, dw, h)));
                 if animate {
                     // 位置是锚点（中心）：y = -idx*lh + h/2
-                    ca::animate_at(&c.strip, "position.y", -from * lh + h / 2.0, -to * lh + h / 2.0, 0.28, 0.0, true);
+                    ca::animate_at(
+                        &c.strip,
+                        "position.y",
+                        -from * lh + h / 2.0,
+                        -to * lh + h / 2.0,
+                        0.28,
+                        0.0,
+                        true,
+                    );
                 }
                 c.ch = ch;
             }
@@ -935,7 +1108,10 @@ impl Touch {
     pub fn colors(&self, p: &Palette) {
         ca::no_actions(|| {
             ca::set_background(&self.mark, &p.clay.color());
-            ca::set_background(&self.press, &p.inka(if p.dark { 0.07 } else { 0.05 }).color());
+            ca::set_background(
+                &self.press,
+                &p.inka(if p.dark { 0.07 } else { 0.05 }).color(),
+            );
         });
     }
     /// 悬停：标题下淡出一条 18 pt 的陶土橙短线。
@@ -986,16 +1162,31 @@ pub struct MenuSeg {
     pub color: Option<Tok>,
 }
 
-pub fn menu_segments(style: Style, v: &crate::view::MenuVals, alert: Level, p: &Palette) -> Vec<MenuSeg> {
+pub fn menu_segments(
+    style: Style,
+    v: &crate::view::MenuVals,
+    alert: Level,
+    p: &Palette,
+) -> Vec<MenuSeg> {
     let warn = match alert {
         Level::Warn => Some(p.amber),
         Level::Crit => Some(p.brick),
         _ => None,
     };
-    let seg = |t: String, face, d, w, c| MenuSeg { text: t, named: None, face, size_delta: d, weight: w, color: c };
+    let seg = |t: String, face, d, w, c| MenuSeg {
+        text: t,
+        named: None,
+        face,
+        size_delta: d,
+        weight: w,
+        color: c,
+    };
     let dash = crate::format::DASH;
     let mut out = vec![
-        MenuSeg { named: Some("ZapfDingbatsITC"), ..seg("✻".into(), Face::Sans, -1.0, W::Regular, Some(p.clay)) },
+        MenuSeg {
+            named: Some("ZapfDingbatsITC"),
+            ..seg("✻".into(), Face::Sans, -1.0, W::Regular, Some(p.clay))
+        },
         seg(" ".into(), Face::Sans, 0.0, W::Regular, None),
     ];
     let show_cpu = v.items.cpu || !v.items.temp;
@@ -1003,39 +1194,93 @@ pub fn menu_segments(style: Style, v: &crate::view::MenuVals, alert: Level, p: &
     match style {
         Style::Instrument => {
             if show_cpu {
-                out.push(seg(v.cpu.map_or(format!("{dash}{dash}{dash}%"), |c| format!("{c:03}%")), Face::Mono, -1.0, W::Medium, warn));
+                out.push(seg(
+                    v.cpu
+                        .map_or(format!("{dash}{dash}{dash}%"), |c| format!("{c:03}%")),
+                    Face::Mono,
+                    -1.0,
+                    W::Medium,
+                    warn,
+                ));
             }
             if show_cpu && show_temp {
-                out.push(seg(" | ".into(), Face::Mono, -1.0, W::Regular, Some(p.ink3)));
+                out.push(seg(
+                    " | ".into(),
+                    Face::Mono,
+                    -1.0,
+                    W::Regular,
+                    Some(p.ink3),
+                ));
             }
             if show_temp {
-                out.push(seg(v.temp.map_or(format!(" {dash}°"), |t| format!("{t:>3}°")), Face::Mono, -1.0, W::Medium, warn));
+                out.push(seg(
+                    v.temp.map_or(format!(" {dash}°"), |t| format!("{t:>3}°")),
+                    Face::Mono,
+                    -1.0,
+                    W::Medium,
+                    warn,
+                ));
             }
         }
         Style::Field => {
             if show_cpu {
                 let bars = ['⣀', '⣄', '⣤', '⣦', '⣶', '⣷', '⣿'];
-                let b = v.cpu.map_or(' ', |c| bars[((c.clamp(0, 100) as usize) * 7 / 101).min(6)]);
-                out.push(MenuSeg { named: Some("AppleBraille"), ..seg(b.to_string(), Face::Sans, 0.0, W::Regular, Some(warn.unwrap_or(p.clay))) });
+                let b = v
+                    .cpu
+                    .map_or(' ', |c| bars[((c.clamp(0, 100) as usize) * 7 / 101).min(6)]);
+                out.push(MenuSeg {
+                    named: Some("AppleBraille"),
+                    ..seg(
+                        b.to_string(),
+                        Face::Sans,
+                        0.0,
+                        W::Regular,
+                        Some(warn.unwrap_or(p.clay)),
+                    )
+                });
                 out.push(seg(" ".into(), Face::Sans, 0.0, W::Regular, None));
-                out.push(seg(v.cpu.map_or(format!("{dash}%"), |c| format!("{c:>3}%")), Face::Digits, 0.0, W::Medium, warn));
+                out.push(seg(
+                    v.cpu.map_or(format!("{dash}%"), |c| format!("{c:>3}%")),
+                    Face::Digits,
+                    0.0,
+                    W::Medium,
+                    warn,
+                ));
             }
             if show_cpu && show_temp {
                 out.push(seg("  ".into(), Face::Digits, 0.0, W::Regular, None));
             }
             if show_temp {
-                out.push(seg(v.temp.map_or(format!("{dash}°"), |t| format!("{t:>3}°")), Face::Digits, 0.0, W::Medium, warn));
+                out.push(seg(
+                    v.temp.map_or(format!("{dash}°"), |t| format!("{t:>3}°")),
+                    Face::Digits,
+                    0.0,
+                    W::Medium,
+                    warn,
+                ));
             }
         }
         Style::Correspondence => {
             if show_cpu {
-                out.push(seg(v.cpu.map_or(format!("{dash}%"), |c| format!("{c:>3}%")), Face::Digits, 0.0, W::Medium, warn));
+                out.push(seg(
+                    v.cpu.map_or(format!("{dash}%"), |c| format!("{c:>3}%")),
+                    Face::Digits,
+                    0.0,
+                    W::Medium,
+                    warn,
+                ));
             }
             if show_cpu && show_temp {
                 out.push(seg(" · ".into(), Face::Sans, 0.0, W::Regular, Some(p.ink3)));
             }
             if show_temp {
-                out.push(seg(v.temp.map_or(format!("{dash}°"), |t| format!("{t:>3}°")), Face::Digits, 0.0, W::Medium, warn));
+                out.push(seg(
+                    v.temp.map_or(format!("{dash}°"), |t| format!("{t:>3}°")),
+                    Face::Digits,
+                    0.0,
+                    W::Medium,
+                    warn,
+                ));
             }
         }
     }
@@ -1044,12 +1289,24 @@ pub fn menu_segments(style: Style, v: &crate::view::MenuVals, alert: Level, p: &
 
 /// 测宽用的最宽值。
 pub fn menu_widest(items: crate::format::MenuItems) -> crate::view::MenuVals {
-    crate::view::MenuVals { cpu: Some(100), temp: Some(100), items }
+    crate::view::MenuVals {
+        cpu: Some(100),
+        temp: Some(100),
+        items,
+    }
 }
 
 // ================= 共用：卡片明细（两列“名称 值”） =================
 
-pub fn detail_rows(rows: &[(String, String)], c: &Ctx, x: f64, y: f64, w: f64, row_h: f64, gap: f64) {
+pub fn detail_rows(
+    rows: &[(String, String)],
+    c: &Ctx,
+    x: f64,
+    y: f64,
+    w: f64,
+    row_h: f64,
+    gap: f64,
+) {
     let p = c.p;
     let colw = (w - gap) / 2.0;
     let k = font(Face::Sans, 11.0, W::Regular);
@@ -1068,12 +1325,18 @@ pub fn detail_summary(id: CardId, m: &DashModel) -> String {
     let card = |i: usize| &m.cards[i];
     match id {
         CardId::Cpu => {
-            let p = m.cpu.groups.first().map_or(0.0, |g| g.cores.iter().map(|c| f64::from(*c)).sum::<f64>() / g.cores.len().max(1) as f64);
-            let e = m.cpu.groups.get(1).map_or(0.0, |g| g.cores.iter().map(|c| f64::from(*c)).sum::<f64>() / g.cores.len().max(1) as f64);
+            let p = m.cpu.groups.first().map_or(0.0, |g| {
+                g.cores.iter().map(|c| f64::from(*c)).sum::<f64>() / g.cores.len().max(1) as f64
+            });
+            let e = m.cpu.groups.get(1).map_or(0.0, |g| {
+                g.cores.iter().map(|c| f64::from(*c)).sum::<f64>() / g.cores.len().max(1) as f64
+            });
             match (zh, p > e + 5.0) {
                 (true, true) => "性能核在干大部分的活，能效核还很空。".into(),
                 (true, false) => "负载分得比较均匀。".into(),
-                (false, true) => "The P-cores are carrying the load; the E-cores have room to spare.".into(),
+                (false, true) => {
+                    "The P-cores are carrying the load; the E-cores have room to spare.".into()
+                }
                 (false, false) => "The load is spread fairly evenly.".into(),
             }
         }
@@ -1089,21 +1352,36 @@ pub fn detail_summary(id: CardId, m: &DashModel) -> String {
             (false, true) => "It's warm — keep an eye on it.".into(),
             (false, false) => "Everything is within a comfortable range.".into(),
         },
-        CardId::Net => if zh { "网络的情况。" } else { "Here's the network." }.into(),
+        CardId::Net => if zh {
+            "网络的情况。"
+        } else {
+            "Here's the network."
+        }
+        .into(),
         CardId::Disk => match (zh, card(3).level >= Level::Warn) {
             (true, true) => "空间不多了。".into(),
             (true, false) => "空间充足。".into(),
             (false, true) => "Space is running low.".into(),
             (false, false) => "Plenty of space.".into(),
         },
-        CardId::Battery => if zh { "电池的状况。" } else { "How the battery is doing." }.into(),
+        CardId::Battery => if zh {
+            "电池的状况。"
+        } else {
+            "How the battery is doing."
+        }
+        .into(),
         CardId::Gpu => match (zh, card(5).level >= Level::Busy) {
             (true, true) => "GPU 正在忙。".into(),
             (true, false) => "GPU 基本闲着。".into(),
             (false, true) => "The GPU is busy.".into(),
             (false, false) => "The GPU is mostly idle.".into(),
         },
-        CardId::Procs => if zh { "占用最多的几个进程。" } else { "The busiest processes." }.into(),
+        CardId::Procs => if zh {
+            "占用最多的几个进程。"
+        } else {
+            "The busiest processes."
+        }
+        .into(),
     }
 }
 

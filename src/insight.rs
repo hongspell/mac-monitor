@@ -75,7 +75,10 @@ fn txt(s: impl Into<String>) -> Tok {
     Tok::Text(s.into())
 }
 fn deg(t: f64) -> Tok {
-    Tok::Num { text: format!("{}", t.round() as i64), unit: "°" }
+    Tok::Num {
+        text: format!("{}", t.round() as i64),
+        unit: "°",
+    }
 }
 
 struct Lead {
@@ -91,19 +94,36 @@ fn leads(s: &Snapshot, zh: bool) -> Vec<Lead> {
             Some(Pressure::Critical) => v.push(Lead {
                 level: Level::Crit,
                 id: 1,
-                toks: vec![txt(if zh { "内存严重不足，系统正在大量换页。" } else { "Memory is critically low; macOS is swapping hard." })],
+                toks: vec![txt(if zh {
+                    "内存严重不足，系统正在大量换页。"
+                } else {
+                    "Memory is critically low; macOS is swapping hard."
+                })],
             }),
             Some(Pressure::Warning) => {
                 let sw = format::mem_bytes(m.swap_used.unwrap_or(0));
                 let (n, u) = sw.split_once(' ').unwrap_or((&sw, ""));
-                let num = Tok::Num { text: n.to_string(), unit: if u == "GB" { " GB" } else if u == "MB" { " MB" } else { "" } };
+                let num = Tok::Num {
+                    text: n.to_string(),
+                    unit: if u == "GB" {
+                        " GB"
+                    } else if u == "MB" {
+                        " MB"
+                    } else {
+                        ""
+                    },
+                };
                 v.push(Lead {
                     level: Level::Warn,
                     id: 2,
                     toks: if zh {
                         vec![txt("内存有点紧张，已经用到交换区 "), num, txt("。")]
                     } else {
-                        vec![txt("Memory is getting tight — "), num, txt(" is already in swap.")]
+                        vec![
+                            txt("Memory is getting tight — "),
+                            num,
+                            txt(" is already in swap."),
+                        ]
                     },
                 })
             }
@@ -115,7 +135,11 @@ fn leads(s: &Snapshot, zh: bool) -> Vec<Lead> {
                     v.push(Lead {
                         level: Level::Busy,
                         id: 3,
-                        toks: vec![txt(if zh { format!("交换区用到了 {t}。") } else { format!("{t} is in swap.") })],
+                        toks: vec![txt(if zh {
+                            format!("交换区用到了 {t}。")
+                        } else {
+                            format!("{t} is in swap.")
+                        })],
                     })
                 }
             }
@@ -126,14 +150,24 @@ fn leads(s: &Snapshot, zh: bool) -> Vec<Lead> {
         (Some(ThermalLevel::Critical), _) => v.push(Lead {
             level: Level::Crit,
             id: 4,
-            toks: vec![txt(if zh { "温度到了危急水平。" } else { "Temperatures are critical." })],
+            toks: vec![txt(if zh {
+                "温度到了危急水平。"
+            } else {
+                "Temperatures are critical."
+            })],
         }),
         (Some(ThermalLevel::Serious), t) => v.push(Lead {
             level: Level::Warn,
             id: 5,
             toks: match (zh, t) {
-                (true, Some(t)) => vec![txt("机器有点热，系统已经开始降频，CPU "), deg(t), txt("。")],
-                (false, Some(t)) => vec![txt("It's running hot and macOS has started throttling — the CPU is at "), deg(t), txt(".")],
+                (true, Some(t)) => {
+                    vec![txt("机器有点热，系统已经开始降频，CPU "), deg(t), txt("。")]
+                }
+                (false, Some(t)) => vec![
+                    txt("It's running hot and macOS has started throttling — the CPU is at "),
+                    deg(t),
+                    txt("."),
+                ],
                 (true, None) => vec![txt("机器有点热，系统已经开始降频。")],
                 (false, None) => vec![txt("It's running hot and macOS has started throttling.")],
             },
@@ -141,12 +175,20 @@ fn leads(s: &Snapshot, zh: bool) -> Vec<Lead> {
         (_, Some(t)) if t >= crate::view::TEMP_CRIT_C => v.push(Lead {
             level: Level::Crit,
             id: 6,
-            toks: if zh { vec![txt("CPU 到了 "), deg(t), txt("，有点烫。")] } else { vec![txt("The CPU hit "), deg(t), txt(" — that's hot.")] },
+            toks: if zh {
+                vec![txt("CPU 到了 "), deg(t), txt("，有点烫。")]
+            } else {
+                vec![txt("The CPU hit "), deg(t), txt(" — that's hot.")]
+            },
         }),
         (_, Some(t)) if t >= crate::view::TEMP_WARN_C => v.push(Lead {
             level: Level::Warn,
             id: 7,
-            toks: if zh { vec![txt("温度偏高，"), deg(t), txt("。")] } else { vec![txt("Temperatures are up at "), deg(t), txt(".")] },
+            toks: if zh {
+                vec![txt("温度偏高，"), deg(t), txt("。")]
+            } else {
+                vec![txt("Temperatures are up at "), deg(t), txt(".")]
+            },
         }),
         _ => {}
     }
@@ -157,9 +199,17 @@ fn leads(s: &Snapshot, zh: bool) -> Vec<Lead> {
         if free < 0.10 {
             let f = format::disk_bytes(vol.available);
             v.push(Lead {
-                level: if free < 0.05 { Level::Crit } else { Level::Warn },
+                level: if free < 0.05 {
+                    Level::Crit
+                } else {
+                    Level::Warn
+                },
                 id: 8,
-                toks: vec![txt(if zh { format!("启动磁盘只剩 {f}。") } else { format!("Only {f} left on the startup disk.") })],
+                toks: vec![txt(if zh {
+                    format!("启动磁盘只剩 {f}。")
+                } else {
+                    format!("Only {f} left on the startup disk.")
+                })],
             })
         }
     }
@@ -169,12 +219,24 @@ fn leads(s: &Snapshot, zh: bool) -> Vec<Lead> {
     {
         let p = format!("{}", b.percent.round() as i64);
         v.push(Lead {
-            level: if b.percent < 10.0 { Level::Crit } else { Level::Warn },
+            level: if b.percent < 10.0 {
+                Level::Crit
+            } else {
+                Level::Warn
+            },
             id: 9,
             toks: if zh {
-                vec![txt("电量只剩 "), Tok::Num { text: p, unit: "%" }, txt("，记得接上电源。")]
+                vec![
+                    txt("电量只剩 "),
+                    Tok::Num { text: p, unit: "%" },
+                    txt("，记得接上电源。"),
+                ]
             } else {
-                vec![txt("Battery's down to "), Tok::Num { text: p, unit: "%" }, txt(" — worth plugging in.")]
+                vec![
+                    txt("Battery's down to "),
+                    Tok::Num { text: p, unit: "%" },
+                    txt(" — worth plugging in."),
+                ]
             },
         })
     }
@@ -210,12 +272,22 @@ pub fn summarize(s: &Snapshot, lang: Lang) -> Insight {
         level = level.max(l.level);
     }
     let ncores = s.cpu.as_ref().map_or(10, |c| c.cores.len().max(1)) as f64;
-    let top = s.processes.as_ref().and_then(|p| p.first()).filter(|p| p.cpu >= TOP_PROC_MIN);
+    let top = s
+        .processes
+        .as_ref()
+        .and_then(|p| p.first())
+        .filter(|p| p.cpu >= TOP_PROC_MIN);
     let most = top.is_some_and(|p| p.cpu / ncores >= recent * 0.5);
     let tmax = s.thermal.as_ref().map(|t| t.cpu_max);
     let temp_ok = tmax.is_some_and(|t| t < crate::view::TEMP_WARN_C)
-        && !matches!(s.thermal_state, Some(ThermalLevel::Serious | ThermalLevel::Critical));
-    let cpu_tok = Tok::Num { text: format!("{}", cpu_now.clamp(0.0, 100.0).round() as i64), unit: "%" };
+        && !matches!(
+            s.thermal_state,
+            Some(ThermalLevel::Serious | ThermalLevel::Critical)
+        );
+    let cpu_tok = Tok::Num {
+        text: format!("{}", cpu_now.clamp(0.0, 100.0).round() as i64),
+        unit: "%",
+    };
 
     let mut out: Vec<Tok> = Vec::new();
     if !ls.is_empty() {
@@ -238,9 +310,17 @@ pub fn summarize(s: &Snapshot, lang: Lang) -> Insight {
                     (false, true) => "is using most of the CPU",
                     (false, false) => "is the busiest app",
                 };
-                out.push(txt(if zh { format!("{n} {verb}，CPU 只用了 ") } else { format!("{n} {verb}, with the CPU at just ") }));
+                out.push(txt(if zh {
+                    format!("{n} {verb}，CPU 只用了 ")
+                } else {
+                    format!("{n} {verb}, with the CPU at just ")
+                }));
             }
-            None => out.push(txt(if zh { "CPU 只用了 " } else { "The CPU is at just " })),
+            None => out.push(txt(if zh {
+                "CPU 只用了 "
+            } else {
+                "The CPU is at just "
+            })),
         }
         out.push(cpu_tok);
     } else {
@@ -252,19 +332,37 @@ pub fn summarize(s: &Snapshot, lang: Lang) -> Insight {
         }));
         out.push(cpu_tok);
         if let Some(n) = &name {
-            out.push(txt(if zh { format!("，主要是 {n}") } else { format!(", mostly {n}") }));
+            out.push(txt(if zh {
+                format!("，主要是 {n}")
+            } else {
+                format!(", mostly {n}")
+            }));
         }
     }
     if temp_ok && let Some(t) = tmax {
         out.push(txt(if zh { "，温度 " } else { ", and it's " }));
         out.push(deg(t));
     }
-    let pressured = s.memory.as_ref().is_some_and(|m| matches!(m.pressure, Some(Pressure::Warning | Pressure::Critical)));
+    let pressured = s
+        .memory
+        .as_ref()
+        .is_some_and(|m| matches!(m.pressure, Some(Pressure::Warning | Pressure::Critical)));
     match level {
-        Level::Calm => out.push(txt(if zh { "，不用担心。" } else { " — nothing to worry about." })),
-        Level::Busy => out.push(txt(if zh { "，暂时没问题。" } else { " — fine for now." })),
+        Level::Calm => out.push(txt(if zh {
+            "，不用担心。"
+        } else {
+            " — nothing to worry about."
+        })),
+        Level::Busy => out.push(txt(if zh {
+            "，暂时没问题。"
+        } else {
+            " — fine for now."
+        })),
         _ if pressured => {
-            let big = s.processes.as_ref().and_then(|p| p.iter().max_by_key(|r| r.rss));
+            let big = s
+                .processes
+                .as_ref()
+                .and_then(|p| p.iter().max_by_key(|r| r.rss));
             match big {
                 Some(b) => {
                     let (n, m) = (short_name(&b.name), format::mem_bytes(b.rss));
@@ -304,12 +402,22 @@ pub fn summarize(s: &Snapshot, lang: Lang) -> Insight {
         )
     };
     let tm = tmax.map_or("—".to_string(), |t| format!("{}", t.round() as i64));
-    let topb = top.map_or(String::new(), |p| format!(" · {} {:.1}%", short_name(&p.name), p.cpu));
+    let topb = top.map_or(String::new(), |p| {
+        format!(" · {} {:.1}%", short_name(&p.name), p.cpu)
+    });
     let press = pr(s.memory.as_ref().and_then(|m| m.pressure));
     let basis = if zh {
-        format!("CPU 6 秒平均 {}% · 最高 {tm} °C · 热状态 {}{topb} · 内存压力 {press}", recent.round() as i64, th(s.thermal_state))
+        format!(
+            "CPU 6 秒平均 {}% · 最高 {tm} °C · 热状态 {}{topb} · 内存压力 {press}",
+            recent.round() as i64,
+            th(s.thermal_state)
+        )
     } else {
-        format!("CPU 6 s avg {}% · max {tm} °C · thermal {}{topb} · memory {press}", recent.round() as i64, th(s.thermal_state))
+        format!(
+            "CPU 6 s avg {}% · max {tm} °C · thermal {}{topb} · memory {press}",
+            recent.round() as i64,
+            th(s.thermal_state)
+        )
     };
     // 措辞 key：级别、开头的种类、CPU 档位、温度是否正常、主要进程名。
     let mut key: u64 = level as u64;
@@ -322,7 +430,12 @@ pub fn summarize(s: &Snapshot, lang: Lang) -> Insight {
     for b in name.as_deref().unwrap_or("").bytes() {
         key = key.wrapping_mul(131).wrapping_add(u64::from(b));
     }
-    Insight { level, tokens: out, basis, key }
+    Insight {
+        level,
+        tokens: out,
+        basis,
+        key,
+    }
 }
 
 #[cfg(test)]
@@ -338,13 +451,25 @@ mod tests {
         for v in [5.0, 6.0, 7.0] {
             s.history.cpu.push(v);
         }
-        s.thermal = Some(ThermalSnap { source: TempSource::Smc, cpu_max: 48.0, cpu_avg: 44.0, gpu: None, ssd: None, battery: None });
+        s.thermal = Some(ThermalSnap {
+            source: TempSource::Smc,
+            cpu_max: 48.0,
+            cpu_avg: 44.0,
+            gpu: None,
+            ssd: None,
+            battery: None,
+        });
         s.thermal_state = Some(ThermalLevel::Nominal);
         s
     }
 
     fn proc(name: &str, cpu: f64, rss: u64) -> ProcRow {
-        ProcRow { pid: 1, cpu, rss, name: name.into() }
+        ProcRow {
+            pid: 1,
+            cpu,
+            rss,
+            name: name.into(),
+        }
     }
 
     #[test]
@@ -352,10 +477,16 @@ mod tests {
         let mut s = base();
         s.processes = Some(vec![proc("Xcode", 23.0, 0), proc("WindowServer", 8.0, 0)]);
         let zh = summarize(&s, Lang::Zh);
-        assert_eq!(zh.text(), "一切平稳。Xcode 用得最多，CPU 只用了 6%，温度 48°，不用担心。");
+        assert_eq!(
+            zh.text(),
+            "一切平稳。Xcode 用得最多，CPU 只用了 6%，温度 48°，不用担心。"
+        );
         assert_eq!(zh.level, Level::Calm);
         let en = summarize(&s, Lang::En);
-        assert_eq!(en.text(), "All calm. Xcode is the busiest app, with the CPU at just 6%, and it's 48° — nothing to worry about.");
+        assert_eq!(
+            en.text(),
+            "All calm. Xcode is the busiest app, with the CPU at just 6%, and it's 48° — nothing to worry about."
+        );
         assert!(en.basis.contains("Xcode 23.0%"));
     }
 
@@ -364,12 +495,22 @@ mod tests {
         let mut s = base();
         // 10 核：Xcode 60% 单核 = 整机 6%，≥ 最近平均 6% 的一半
         s.cpu = Some(crate::sampler::cpu::summarize(
-            vec![crate::sampler::cpu::CoreUsage { user: 6.0, system: 0.0 }; 10],
+            vec![
+                crate::sampler::cpu::CoreUsage {
+                    user: 6.0,
+                    system: 0.0
+                };
+                10
+            ],
             &[crate::sampler::cpu::CoreKind::Perf; 10],
             None,
         ));
         s.processes = Some(vec![proc("Xcode", 60.0, 0)]);
-        assert!(summarize(&s, Lang::En).text().starts_with("All calm. Xcode is using most of the CPU"));
+        assert!(
+            summarize(&s, Lang::En)
+                .text()
+                .starts_with("All calm. Xcode is using most of the CPU")
+        );
     }
 
     #[test]
@@ -386,7 +527,11 @@ mod tests {
         }
         let i = summarize(&s, Lang::En);
         assert_eq!(i.level, Level::Warn);
-        assert!(i.text().starts_with("The CPU is running flat out at "), "{}", i.text());
+        assert!(
+            i.text().starts_with("The CPU is running flat out at "),
+            "{}",
+            i.text()
+        );
     }
 
     #[test]
@@ -404,12 +549,29 @@ mod tests {
             swap_used: Some(3 << 30),
             swap_total: Some(4 << 30),
         });
-        s.processes = Some(vec![proc("Xcode", 30.0, 1 << 30), proc("Google Chrome", 12.0, 4 << 30)]);
+        s.processes = Some(vec![
+            proc("Xcode", 30.0, 1 << 30),
+            proc("Google Chrome", 12.0, 4 << 30),
+        ]);
         let i = summarize(&s, Lang::Zh);
         assert_eq!(i.level, Level::Warn);
-        assert!(i.text().starts_with("内存有点紧张，已经用到交换区 3.00 GB。"), "{}", i.text());
-        assert!(i.text().ends_with("可以看看 Google Chrome 是不是开得太多了（4.00 GB）。"), "{}", i.text());
-        assert!(summarize(&s, Lang::En).text().starts_with("Memory is getting tight — 3.00 GB is already in swap. "));
+        assert!(
+            i.text()
+                .starts_with("内存有点紧张，已经用到交换区 3.00 GB。"),
+            "{}",
+            i.text()
+        );
+        assert!(
+            i.text()
+                .ends_with("可以看看 Google Chrome 是不是开得太多了（4.00 GB）。"),
+            "{}",
+            i.text()
+        );
+        assert!(
+            summarize(&s, Lang::En)
+                .text()
+                .starts_with("Memory is getting tight — 3.00 GB is already in swap. ")
+        );
     }
 
     #[test]
@@ -417,7 +579,12 @@ mod tests {
         let mut s = base();
         s.thermal_state = Some(ThermalLevel::Serious);
         let i = summarize(&s, Lang::Zh);
-        assert!(i.text().starts_with("机器有点热，系统已经开始降频，CPU 48°。"), "{}", i.text());
+        assert!(
+            i.text()
+                .starts_with("机器有点热，系统已经开始降频，CPU 48°。"),
+            "{}",
+            i.text()
+        );
         assert!(!i.text().contains("温度 48°"), "降频时不再说温度正常");
         s.thermal_state = Some(ThermalLevel::Nominal);
         if let Some(t) = s.thermal.as_mut() {
@@ -425,18 +592,34 @@ mod tests {
         }
         let i = summarize(&s, Lang::En);
         assert_eq!(i.level, Level::Crit);
-        assert!(i.text().starts_with("The CPU hit 96° — that's hot. "), "{}", i.text());
+        assert!(
+            i.text().starts_with("The CPU hit 96° — that's hot. "),
+            "{}",
+            i.text()
+        );
     }
 
     #[test]
     fn low_battery_only_when_discharging() {
         let mut s = base();
-        s.battery = Some(BatterySnap { percent: 15.0, state: ChargeState::Charging, minutes: None, cycles: None, health: None, voltage: None, power: None });
+        s.battery = Some(BatterySnap {
+            percent: 15.0,
+            state: ChargeState::Charging,
+            minutes: None,
+            cycles: None,
+            health: None,
+            voltage: None,
+            power: None,
+        });
         assert!(!summarize(&s, Lang::Zh).text().contains("电量"));
         if let Some(b) = s.battery.as_mut() {
             b.state = ChargeState::Discharging;
         }
-        assert!(summarize(&s, Lang::Zh).text().starts_with("电量只剩 15%，记得接上电源。"));
+        assert!(
+            summarize(&s, Lang::Zh)
+                .text()
+                .starts_with("电量只剩 15%，记得接上电源。")
+        );
     }
 
     #[test]
@@ -454,8 +637,17 @@ mod tests {
 
     #[test]
     fn empty_and_truncation() {
-        assert_eq!(short_name("com.apple.WebKit.WebContent"), "com.apple.WebKi…");
-        assert_eq!(summarize(&Snapshot::default(), Lang::Zh).text(), "正在收集数据…");
-        assert_eq!(summarize(&Snapshot::default(), Lang::En).text(), "Gathering data…");
+        assert_eq!(
+            short_name("com.apple.WebKit.WebContent"),
+            "com.apple.WebKi…"
+        );
+        assert_eq!(
+            summarize(&Snapshot::default(), Lang::Zh).text(),
+            "正在收集数据…"
+        );
+        assert_eq!(
+            summarize(&Snapshot::default(), Lang::En).text(),
+            "Gathering data…"
+        );
     }
 }

@@ -1,5 +1,8 @@
 # 同类产品设计调研
 
+> 说明：本项目的视觉设计是独立设计，与 Anthropic 没有任何关联，也未获其认可；文中“Claude 风格”只是开发过程中对视觉方向（暖色纸面、陶土橙强调色、衬线体摘要）的内部称呼，没有使用任何 Claude/Anthropic 标志。
+> Note: this is an independent design, not affiliated with or endorsed by Anthropic. "Claude style" is only an internal nickname for the visual direction (warm paper tones, terracotta accent, serif summary); no Claude/Anthropic logos are used.
+
 > 2026-12-01。凡标【未核实】的，都没能从官网、README 或源码里确认。exelban/stats 和 eul 的尺寸来自 GitHub 源码。
 
 ## iStat Menus 7（Bjango，付费）

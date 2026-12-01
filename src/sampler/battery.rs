@@ -71,7 +71,15 @@ pub fn combine(ps: &PsInfo, reg: &RegValues) -> Option<BatterySnap> {
         (Some(v), Some(a)) => Some(v * a as f64 / 1000.0),
         _ => None,
     };
-    Some(BatterySnap { percent, state, minutes, cycles: reg.cycles.filter(|c| *c >= 0), health, voltage, power })
+    Some(BatterySnap {
+        percent,
+        state,
+        minutes,
+        cycles: reg.cycles.filter(|c| *c >= 0),
+        health,
+        voltage,
+        power,
+    })
 }
 
 pub struct BatteryCollector {
@@ -87,14 +95,20 @@ impl BatteryCollector {
         if self.reg.is_none() {
             self.reg = matching_services("AppleSmartBattery").into_iter().next();
         }
-        let Some(r) = self.reg.as_ref() else { return RegValues::default() };
+        let Some(r) = self.reg.as_ref() else {
+            return RegValues::default();
+        };
         let data = r.property_dict("BatteryData");
         let v = RegValues {
             cycles: r.property_i64("CycleCount"),
-            raw_max: data.as_ref().and_then(|d| dict_i64(d, "AppleRawMaxCapacity")),
+            raw_max: data
+                .as_ref()
+                .and_then(|d| dict_i64(d, "AppleRawMaxCapacity")),
             design: data.as_ref().and_then(|d| dict_i64(d, "DesignCapacity")),
             voltage: r.property_i64("Voltage"),
-            amperage: r.property_i64("InstantAmperage").or_else(|| r.property_i64("Amperage")),
+            amperage: r
+                .property_i64("InstantAmperage")
+                .or_else(|| r.property_i64("Amperage")),
         };
         if v == RegValues::default() {
             self.reg = None;
@@ -134,7 +148,9 @@ mod tests {
             amperage: Some(-370),
         };
         let b = combine(&ps(74, false, false), &reg);
-        let Some(b) = b else { panic!("应有电池信息") };
+        let Some(b) = b else {
+            panic!("应有电池信息")
+        };
         assert_eq!(b.percent, 74.0);
         assert_eq!(b.state, ChargeState::Discharging);
         assert_eq!(b.minutes, Some(602));
@@ -160,7 +176,10 @@ mod tests {
     fn estimating_and_missing() {
         let mut p = ps(60, false, false);
         p.time_to_empty = Some(-1);
-        assert_eq!(combine(&p, &RegValues::default()).and_then(|b| b.minutes), None);
+        assert_eq!(
+            combine(&p, &RegValues::default()).and_then(|b| b.minutes),
+            None
+        );
         p.current = None;
         assert_eq!(combine(&p, &RegValues::default()), None);
         let mut q = ps(60, false, false);
@@ -172,6 +191,10 @@ mod tests {
     #[ignore = "需要真机"]
     fn real_battery() {
         let b = BatteryCollector::new().sample();
-        assert!(b.as_ref().is_ok_and(|b| (0.0..=100.0).contains(&b.percent) && b.cycles.is_some()), "{b:?}");
+        assert!(
+            b.as_ref()
+                .is_ok_and(|b| (0.0..=100.0).contains(&b.percent) && b.cycles.is_some()),
+            "{b:?}"
+        );
     }
 }

@@ -7,7 +7,9 @@ use std::cell::{Cell, RefCell};
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{AnyThread, DefinedClass, MainThreadOnly, define_class, msg_send};
-use objc2_app_kit::{NSAppearanceCustomization, NSEvent, NSTrackingArea, NSTrackingAreaOptions, NSView, NSWorkspace};
+use objc2_app_kit::{
+    NSAppearanceCustomization, NSEvent, NSTrackingArea, NSTrackingAreaOptions, NSView, NSWorkspace,
+};
 use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize};
 
 use super::ca::{self, Layer};
@@ -167,9 +169,19 @@ impl PanelView {
             | NSTrackingAreaOptions::ActiveAlways
             | NSTrackingAreaOptions::InVisibleRect;
         // SAFETY: owner 是视图自己，跟踪区域随视图释放。
-        let ta = unsafe { NSTrackingArea::initWithRect_options_owner_userInfo(NSTrackingArea::alloc(), frame, opts, Some(&v), None) };
+        let ta = unsafe {
+            NSTrackingArea::initWithRect_options_owner_userInfo(
+                NSTrackingArea::alloc(),
+                frame,
+                opts,
+                Some(&v),
+                None,
+            )
+        };
         v.addTrackingArea(&ta);
-        v.ivars().palette.set(theme::palette_for(&v.effectiveAppearance()));
+        v.ivars()
+            .palette
+            .set(theme::palette_for(&v.effectiveAppearance()));
         v.rebuild_layers();
         v
     }
@@ -201,14 +213,19 @@ impl PanelView {
         self.ivars().touch.borrow_mut().take();
         let Some(root) = self.root() else { return };
         let c = self.ctx();
-        let Some(o) = super::flipped_overlay(&root, self.bounds(), c.scale) else { return };
+        let Some(o) = super::flipped_overlay(&root, self.bounds(), c.scale) else {
+            return;
+        };
         self.ivars().renderer.borrow_mut().attach(&o, &c);
         if let Some(t) = Touch::new(&o, c.scale) {
             t.colors(c.p);
             *self.ivars().touch.borrow_mut() = Some(t);
         }
         *self.ivars().overlay.borrow_mut() = Some(o);
-        self.ivars().renderer.borrow_mut().sync(&self.ivars().model.borrow(), &c, false);
+        self.ivars()
+            .renderer
+            .borrow_mut()
+            .sync(&self.ivars().model.borrow(), &c, false);
     }
 
     /// 换风格：丢掉旧渲染器和它的图层，按新风格排版重画。
@@ -226,7 +243,8 @@ impl PanelView {
     /// 放进外层毛玻璃之后调用：在自己下面建衬底（材质方案 B/C）。
     pub fn attach_underlay(&self, outer: &NSView) {
         let mtm = self.mtm();
-        *self.ivars().underlay.borrow_mut() = Some(super::material::Underlay::new(mtm, outer, self));
+        *self.ivars().underlay.borrow_mut() =
+            Some(super::material::Underlay::new(mtm, outer, self));
         self.sync_underlay();
     }
 
@@ -250,20 +268,29 @@ impl PanelView {
         self.ivars().expanded.set(id);
         self.relayout_no_notify();
         let c = self.ctx();
-        self.ivars().renderer.borrow_mut().sync(&self.ivars().model.borrow(), &c, false);
+        self.ivars()
+            .renderer
+            .borrow_mut()
+            .sync(&self.ivars().model.borrow(), &c, false);
         self.setNeedsDisplay(true);
     }
 
     fn relayout_no_notify(&self) -> f64 {
         let h = {
             let m = self.ivars().model.borrow();
-            self.ivars().renderer.borrow_mut().layout(&m, self.ivars().expanded.get(), self.ivars().basis.get())
+            self.ivars().renderer.borrow_mut().layout(
+                &m,
+                self.ivars().expanded.get(),
+                self.ivars().basis.get(),
+            )
         };
         let w = self.ivars().renderer.borrow().width();
         self.ivars().height.set(h);
         self.setFrameSize(NSSize::new(w, h));
         if let Some(o) = self.ivars().overlay.borrow().as_ref() {
-            ca::no_actions(|| ca::set_frame(o, NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(w, h))));
+            ca::no_actions(|| {
+                ca::set_frame(o, NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(w, h)))
+            });
         }
         self.sync_underlay();
         h
@@ -273,7 +300,10 @@ impl PanelView {
     fn relayout(&self) {
         self.relayout_no_notify();
         let c = self.ctx();
-        self.ivars().renderer.borrow_mut().sync(&self.ivars().model.borrow(), &c, false);
+        self.ivars()
+            .renderer
+            .borrow_mut()
+            .sync(&self.ivars().model.borrow(), &c, false);
         self.set_hover(None);
         self.setNeedsDisplay(true);
         super::app::panel_resized();
@@ -297,11 +327,21 @@ impl PanelView {
         let h = self.relayout_no_notify();
         let c = self.ctx();
         if (h - old_h).abs() > 0.1 || lang_changed {
-            self.ivars().renderer.borrow_mut().sync(&self.ivars().model.borrow(), &c, false);
+            self.ivars()
+                .renderer
+                .borrow_mut()
+                .sync(&self.ivars().model.borrow(), &c, false);
             self.setNeedsDisplay(true);
             return Some(h);
         }
-        let rects = if super::full_redraw() { None } else { self.ivars().renderer.borrow().dirty(&old, &self.ivars().model.borrow()) };
+        let rects = if super::full_redraw() {
+            None
+        } else {
+            self.ivars()
+                .renderer
+                .borrow()
+                .dirty(&old, &self.ivars().model.borrow())
+        };
         match rects {
             Some(v) => {
                 for r in v {
@@ -310,7 +350,10 @@ impl PanelView {
             }
             None => self.setNeedsDisplay(true),
         }
-        self.ivars().renderer.borrow_mut().sync(&self.ivars().model.borrow(), &c, c.motion);
+        self.ivars()
+            .renderer
+            .borrow_mut()
+            .sync(&self.ivars().model.borrow(), &c, c.motion);
         None
     }
 
@@ -324,8 +367,14 @@ impl PanelView {
     /// 面板刚显示：打开时的淡入 + 轻微缩放（220 ms），以及渲染器自己的一次性动画（摘要流式出现、星芒思考）。
     pub fn did_open(&self) {
         let motion = !reduce_motion();
-        let c = Ctx { motion, ..self.ctx() };
-        self.ivars().renderer.borrow_mut().sync(&self.ivars().model.borrow(), &c, false);
+        let c = Ctx {
+            motion,
+            ..self.ctx()
+        };
+        self.ivars()
+            .renderer
+            .borrow_mut()
+            .sync(&self.ivars().model.borrow(), &c, false);
         if !motion {
             return;
         }
@@ -333,7 +382,10 @@ impl PanelView {
             ca::animate(&root, "opacity", 0.0, 1.0, 0.22, "easeOut", false);
             open_scale(&root, self.bounds().size);
         }
-        self.ivars().renderer.borrow_mut().opened(&self.ivars().model.borrow(), &c);
+        self.ivars()
+            .renderer
+            .borrow_mut()
+            .opened(&self.ivars().model.borrow(), &c);
     }
 
     /// 面板关闭：停掉全部动画，收起展开的卡片和依据。
@@ -352,7 +404,10 @@ impl PanelView {
             self.ivars().basis.set(false);
             self.relayout_no_notify();
             let c = self.ctx();
-            self.ivars().renderer.borrow_mut().sync(&self.ivars().model.borrow(), &c, false);
+            self.ivars()
+                .renderer
+                .borrow_mut()
+                .sync(&self.ivars().model.borrow(), &c, false);
             self.setNeedsDisplay(true);
         }
     }
@@ -375,6 +430,22 @@ fn open_scale(root: &AnyObject, size: NSSize) {
     let tx = (0.5 - anchor.x) * size.width * (1.0 - S);
     let ty = (top_unit - anchor.y) * size.height * (1.0 - S);
     ca::animate(root, "transform.scale", S, 1.0, 0.22, "easeOut", false);
-    ca::animate(root, "transform.translation.x", tx, 0.0, 0.22, "easeOut", false);
-    ca::animate(root, "transform.translation.y", ty, 0.0, 0.22, "easeOut", false);
+    ca::animate(
+        root,
+        "transform.translation.x",
+        tx,
+        0.0,
+        0.22,
+        "easeOut",
+        false,
+    );
+    ca::animate(
+        root,
+        "transform.translation.y",
+        ty,
+        0.0,
+        0.22,
+        "easeOut",
+        false,
+    );
 }

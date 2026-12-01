@@ -95,8 +95,17 @@ fn main() -> ExitCode {
             }
         }
         Some("--render-preview") if args.len() >= 2 => {
-            let opt = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).map(String::as_str);
-            match ui::preview::run(std::path::Path::new(&args[1]), opt("--theme"), opt("--lang")) {
+            let opt = |k: &str| {
+                args.iter()
+                    .position(|a| a == k)
+                    .and_then(|i| args.get(i + 1))
+                    .map(String::as_str)
+            };
+            match ui::preview::run(
+                std::path::Path::new(&args[1]),
+                opt("--theme"),
+                opt("--lang"),
+            ) {
                 Ok(files) => {
                     for f in files {
                         println!("{}", f.display());
@@ -190,7 +199,12 @@ fn selftest(secs: u64) -> ExitCode {
     std::thread::sleep(Duration::from_secs(secs));
     let elapsed = t0.elapsed().as_secs_f64();
     let Some((stats, ticks, period, low_power)) = rt.inspect(|e| {
-        (e.stats.clone(), e.tick_stats.clone(), e.period(), e.mode.low_power)
+        (
+            e.stats.clone(),
+            e.tick_stats.clone(),
+            e.period(),
+            e.mode.low_power,
+        )
     }) else {
         eprintln!("读取引擎状态失败");
         return ExitCode::FAILURE;

@@ -52,7 +52,16 @@ pub struct Card {
 
 impl Card {
     fn empty(id: CardId, title: &'static str) -> Card {
-        Card { id, title, value: DASH.into(), unit: "", sub: String::new(), viz: Viz::None, level: Level::Calm, detail: vec![] }
+        Card {
+            id,
+            title,
+            value: DASH.into(),
+            unit: "",
+            sub: String::new(),
+            viz: Viz::None,
+            level: Level::Calm,
+            detail: vec![],
+        }
     }
     pub fn frac(&self) -> f32 {
         match &self.viz {
@@ -98,7 +107,14 @@ impl Default for DashModel {
     }
 }
 
-pub const CARD_ORDER: [CardId; 6] = [CardId::Memory, CardId::Temp, CardId::Net, CardId::Disk, CardId::Battery, CardId::Gpu];
+pub const CARD_ORDER: [CardId; 6] = [
+    CardId::Memory,
+    CardId::Temp,
+    CardId::Net,
+    CardId::Disk,
+    CardId::Battery,
+    CardId::Gpu,
+];
 
 fn level_pct(v: f64, busy: f64, warn: f64, crit: f64) -> Level {
     if v >= crit {
@@ -125,7 +141,11 @@ fn q(f: f64) -> f32 {
 }
 
 fn frac(part: u64, total: u64) -> f32 {
-    if total == 0 { 0.0 } else { q(part as f64 / total as f64) }
+    if total == 0 {
+        0.0
+    } else {
+        q(part as f64 / total as f64)
+    }
 }
 
 /// 归一化到 0–1，满刻度取最近值的最大值（至少 `floor`），让小流量也看得出起伏；量化到 1%。
@@ -159,17 +179,37 @@ pub fn pressure_name(lang: Lang, p: Option<Pressure>) -> &'static str {
 }
 
 fn cpu_card(s: &Snapshot, l: Lang) -> CpuCard {
-    let mut c = CpuCard { history: s.history.cpu.iter().map(|v| q(f64::from(v / 100.0))).collect(), ..Default::default() };
+    let mut c = CpuCard {
+        history: s
+            .history
+            .cpu
+            .iter()
+            .map(|v| q(f64::from(v / 100.0)))
+            .collect(),
+        ..Default::default()
+    };
     match &s.cpu {
         Some(cpu) => {
             c.value = num(Some(cpu.total));
             c.total = q(cpu.total / 100.0);
             c.level = level_pct(cpu.total, 50.0, 85.0, 101.0);
-            for (k, label, avg) in [(CoreKind::Perf, Key::PCores, cpu.perf_avg), (CoreKind::Eff, Key::ECores, cpu.eff_avg)] {
-                let cores: Vec<u8> =
-                    cpu.cores.iter().zip(&cpu.kinds).filter(|(_, kk)| **kk == k).map(|(u, _)| core5(u.busy())).collect();
+            for (k, label, avg) in [
+                (CoreKind::Perf, Key::PCores, cpu.perf_avg),
+                (CoreKind::Eff, Key::ECores, cpu.eff_avg),
+            ] {
+                let cores: Vec<u8> = cpu
+                    .cores
+                    .iter()
+                    .zip(&cpu.kinds)
+                    .filter(|(_, kk)| **kk == k)
+                    .map(|(u, _)| core5(u.busy()))
+                    .collect();
                 if !cores.is_empty() {
-                    c.groups.push(CoreGroup { label: t(l, label), avg: format::percent(avg), cores });
+                    c.groups.push(CoreGroup {
+                        label: t(l, label),
+                        avg: format::percent(avg),
+                        cores,
+                    });
                 }
             }
             c.detail = vec![
@@ -184,10 +224,17 @@ fn cpu_card(s: &Snapshot, l: Lang) -> CpuCard {
 }
 
 fn mem_card(s: &Snapshot, l: Lang) -> Card {
-    let Some(mm) = &s.memory else { return Card { viz: Viz::Frac(0.0), ..Card::empty(CardId::Memory, t(l, Key::Memory)) } };
+    let Some(mm) = &s.memory else {
+        return Card {
+            viz: Viz::Frac(0.0),
+            ..Card::empty(CardId::Memory, t(l, Key::Memory))
+        };
+    };
     let pct = frac(mm.used, mm.total);
     let swap = match (mm.swap_used, mm.swap_total) {
-        (Some(u), Some(tt)) if tt > 0 => format!("{} / {}", format::mem_bytes(u), format::mem_bytes(tt)),
+        (Some(u), Some(tt)) if tt > 0 => {
+            format!("{} / {}", format::mem_bytes(u), format::mem_bytes(tt))
+        }
         (Some(_), Some(_)) => t(l, Key::Unused).into(),
         _ => DASH.into(),
     };
@@ -207,11 +254,20 @@ fn mem_card(s: &Snapshot, l: Lang) -> Card {
             (t(l, Key::Total).into(), format::mem_bytes(mm.total)),
             (t(l, Key::App).into(), format::mem_bytes(mm.app)),
             (t(l, Key::Wired).into(), format::mem_bytes(mm.wired)),
-            (t(l, Key::Compressed).into(), format::mem_bytes(mm.compressed)),
+            (
+                t(l, Key::Compressed).into(),
+                format::mem_bytes(mm.compressed),
+            ),
             (t(l, Key::Cached).into(), format::mem_bytes(mm.cached)),
             (t(l, Key::Swap).into(), swap),
-            (t(l, Key::Pressure).into(), pressure_name(l, mm.pressure).into()),
-            (t(l, Key::Available).into(), format::mem_bytes(mm.total.saturating_sub(mm.used))),
+            (
+                t(l, Key::Pressure).into(),
+                pressure_name(l, mm.pressure).into(),
+            ),
+            (
+                t(l, Key::Available).into(),
+                format::mem_bytes(mm.total.saturating_sub(mm.used)),
+            ),
         ],
     }
 }
@@ -227,16 +283,26 @@ fn temp_card(s: &Snapshot, l: Lang) -> Card {
         unit: "°C",
         sub: thermal_name(l, s.thermal_state).into(),
         viz: Viz::Frac(tmax.map_or(0.0, |v| q(v / 110.0))),
-        level: tmax.map_or(Level::Calm, |v| level_pct(v, 70.0, TEMP_WARN_C, TEMP_CRIT_C)).max(match s.thermal_state {
-            Some(ThermalLevel::Critical) => Level::Crit,
-            Some(ThermalLevel::Serious) => Level::Warn,
-            _ => Level::Calm,
-        }),
+        level: tmax
+            .map_or(Level::Calm, |v| {
+                level_pct(v, 70.0, TEMP_WARN_C, TEMP_CRIT_C)
+            })
+            .max(match s.thermal_state {
+                Some(ThermalLevel::Critical) => Level::Crit,
+                Some(ThermalLevel::Serious) => Level::Warn,
+                _ => Level::Calm,
+            }),
         detail: vec![
-            (t(l, Key::CpuAvg).into(), format::temp(th.map(|t| t.cpu_avg))),
+            (
+                t(l, Key::CpuAvg).into(),
+                format::temp(th.map(|t| t.cpu_avg)),
+            ),
             ("GPU".into(), format::temp(th.and_then(|t| t.gpu))),
             ("SSD".into(), format::temp(th.and_then(|t| t.ssd))),
-            (t(l, Key::Battery).into(), format::temp(th.and_then(|t| t.battery))),
+            (
+                t(l, Key::Battery).into(),
+                format::temp(th.and_then(|t| t.battery)),
+            ),
         ],
     }
 }
@@ -250,33 +316,83 @@ fn net_card(s: &Snapshot, l: Lang) -> Card {
         title: t(l, Key::Network),
         value: rx.clone(),
         unit: rx_unit,
-        sub: if tx == DASH { format!("↑ {DASH}") } else { format!("↑ {tx} {tx_unit}") },
+        sub: if tx == DASH {
+            format!("↑ {DASH}")
+        } else {
+            format!("↑ {tx} {tx_unit}")
+        },
         viz: Viz::Hist(normalize(s.history.net_rx.iter(), 50_000.0)),
         level: Level::Calm,
         detail: vec![
-            (t(l, Key::Down).into(), if rx == DASH { DASH.into() } else { format!("{rx} {rx_unit}") }),
-            (t(l, Key::Up).into(), if tx == DASH { DASH.into() } else { format!("{tx} {tx_unit}") }),
-            (t(l, Key::Interface).into(), net.map_or_else(|| DASH.to_string(), |n| n.interfaces.join(" "))),
+            (
+                t(l, Key::Down).into(),
+                if rx == DASH {
+                    DASH.into()
+                } else {
+                    format!("{rx} {rx_unit}")
+                },
+            ),
+            (
+                t(l, Key::Up).into(),
+                if tx == DASH {
+                    DASH.into()
+                } else {
+                    format!("{tx} {tx_unit}")
+                },
+            ),
+            (
+                t(l, Key::Interface).into(),
+                net.map_or_else(|| DASH.to_string(), |n| n.interfaces.join(" ")),
+            ),
         ],
     }
 }
 
 fn disk_card(s: &Snapshot, l: Lang) -> Card {
     let Some(v) = s.volumes.as_ref().and_then(|v| v.first()) else {
-        return Card { viz: Viz::Frac(0.0), ..Card::empty(CardId::Disk, t(l, Key::Storage)) };
+        return Card {
+            viz: Viz::Frac(0.0),
+            ..Card::empty(CardId::Disk, t(l, Key::Storage))
+        };
     };
     let used = frac(v.used, v.total);
     let mut detail: Vec<(String, String)> = s
         .volumes
         .iter()
         .flatten()
-        .map(|v| (v.name.clone(), format!("{} / {}", format::disk_bytes(v.available), format::disk_bytes(v.total))))
+        .map(|v| {
+            (
+                v.name.clone(),
+                format!(
+                    "{} / {}",
+                    format::disk_bytes(v.available),
+                    format::disk_bytes(v.total)
+                ),
+            )
+        })
         .collect();
     let io = s.disk_io.as_ref();
-    detail.push((t(l, Key::Read).into(), format::rate(io.map(|d| d.read_rate))));
-    detail.push((t(l, Key::Write).into(), format::rate(io.map(|d| d.write_rate))));
+    detail.push((
+        t(l, Key::Read).into(),
+        format::rate(io.map(|d| d.read_rate)),
+    ));
+    detail.push((
+        t(l, Key::Write).into(),
+        format::rate(io.map(|d| d.write_rate)),
+    ));
     let avail = format::disk_bytes(v.available);
-    let (n, u) = avail.split_once(' ').map_or((avail.clone(), ""), |(a, b)| (a.to_string(), if b == "TB" { "TB" } else if b == "MB" { "MB" } else { "GB" }));
+    let (n, u) = avail.split_once(' ').map_or((avail.clone(), ""), |(a, b)| {
+        (
+            a.to_string(),
+            if b == "TB" {
+                "TB"
+            } else if b == "MB" {
+                "MB"
+            } else {
+                "GB"
+            },
+        )
+    });
     Card {
         id: CardId::Disk,
         title: t(l, Key::Storage),
@@ -290,7 +406,12 @@ fn disk_card(s: &Snapshot, l: Lang) -> Card {
 }
 
 fn bat_card(s: &Snapshot, l: Lang) -> Card {
-    let Some(b) = &s.battery else { return Card { viz: Viz::Frac(0.0), ..Card::empty(CardId::Battery, t(l, Key::Battery)) } };
+    let Some(b) = &s.battery else {
+        return Card {
+            viz: Viz::Frac(0.0),
+            ..Card::empty(CardId::Battery, t(l, Key::Battery))
+        };
+    };
     let sub = match (b.state, b.minutes) {
         (ChargeState::Charging, Some(mi)) => tf(l, Key::ChargingFullFmt, &[&format::hm(mi)]),
         (ChargeState::Charging, None) => t(l, Key::Charging).into(),
@@ -314,10 +435,21 @@ fn bat_card(s: &Snapshot, l: Lang) -> Card {
             Level::Calm
         },
         detail: vec![
-            (t(l, Key::Health).into(), b.health.map_or_else(|| DASH.to_string(), |h| format!("{}%", h.round() as i64))),
-            (t(l, Key::Cycles).into(), b.cycles.map_or_else(|| DASH.to_string(), |c| c.to_string())),
+            (
+                t(l, Key::Health).into(),
+                b.health
+                    .map_or_else(|| DASH.to_string(), |h| format!("{}%", h.round() as i64)),
+            ),
+            (
+                t(l, Key::Cycles).into(),
+                b.cycles.map_or_else(|| DASH.to_string(), |c| c.to_string()),
+            ),
             (t(l, Key::Power).into(), format::watts(b.power)),
-            (t(l, Key::Voltage).into(), b.voltage.map_or_else(|| DASH.to_string(), |v| format!("{v:.2} V"))),
+            (
+                t(l, Key::Voltage).into(),
+                b.voltage
+                    .map_or_else(|| DASH.to_string(), |v| format!("{v:.2} V")),
+            ),
         ],
     }
 }
@@ -330,7 +462,9 @@ fn gpu_card(s: &Snapshot, l: Lang) -> Card {
         unit: "%",
         sub: tf(l, Key::SystemPowerFmt, &[&format::watts(s.power)]),
         viz: Viz::Frac(s.gpu.map_or(0.0, |g| q(g / 100.0))),
-        level: s.gpu.map_or(Level::Calm, |g| level_pct(g, 50.0, 85.0, 101.0)),
+        level: s
+            .gpu
+            .map_or(Level::Calm, |g| level_pct(g, 50.0, 85.0, 101.0)),
         detail: vec![(t(l, Key::Power).into(), format::watts(s.power))],
     }
 }
@@ -340,8 +474,19 @@ pub fn dash(s: &Snapshot, l: Lang) -> DashModel {
         lang: l,
         insight: insight::summarize(s, l),
         cpu: cpu_card(s, l),
-        cards: [mem_card(s, l), temp_card(s, l), net_card(s, l), disk_card(s, l), bat_card(s, l), gpu_card(s, l)],
-        procs: s.processes.as_ref().map(|p| crate::view::proc_rows(p)).unwrap_or_default(),
+        cards: [
+            mem_card(s, l),
+            temp_card(s, l),
+            net_card(s, l),
+            disk_card(s, l),
+            bat_card(s, l),
+            gpu_card(s, l),
+        ],
+        procs: s
+            .processes
+            .as_ref()
+            .map(|p| crate::view::proc_rows(p))
+            .unwrap_or_default(),
     }
 }
 
@@ -363,21 +508,61 @@ pub struct DeskModel {
 
 /// 只算桌面窗口要的 4 张卡（每次刷新都要算，不建整个面板模型）。
 pub fn desk(s: &Snapshot, l: Lang) -> DeskModel {
-    let (mem, temp, net, bat) = (mem_card(s, l), temp_card(s, l), net_card(s, l), bat_card(s, l));
+    let (mem, temp, net, bat) = (
+        mem_card(s, l),
+        temp_card(s, l),
+        net_card(s, l),
+        bat_card(s, l),
+    );
     let cpu = s.cpu.as_ref();
-    let unit = |c: &Card| if c.value == DASH { String::new() } else { c.unit.to_string() };
+    let unit = |c: &Card| {
+        if c.value == DASH {
+            String::new()
+        } else {
+            c.unit.to_string()
+        }
+    };
     DeskModel {
         lang: l,
         level: insight::summarize(s, l).level,
         cpu: num(cpu.map(|c| c.total)),
         cpu_level: cpu.map_or(Level::Calm, |c| level_pct(c.total, 50.0, 85.0, 101.0)),
         total: cpu.map_or(0.0, |c| q(c.total / 100.0)),
-        history: s.history.cpu.iter().map(|v| q(f64::from(v / 100.0))).collect(),
+        history: s
+            .history
+            .cpu
+            .iter()
+            .map(|v| q(f64::from(v / 100.0)))
+            .collect(),
         cells: [
-            (mem.title, format!("{}{}", mem.value, unit(&mem)), mem.level, mem.frac()),
-            (temp.title, if temp.value == DASH { DASH.into() } else { format!("{}°", temp.value) }, temp.level, temp.frac()),
-            (t(l, Key::Down), format!("{}{}", net.value, net.unit), net.level, 0.0),
-            (bat.title, format!("{}{}", bat.value, unit(&bat)), bat.level, bat.frac()),
+            (
+                mem.title,
+                format!("{}{}", mem.value, unit(&mem)),
+                mem.level,
+                mem.frac(),
+            ),
+            (
+                temp.title,
+                if temp.value == DASH {
+                    DASH.into()
+                } else {
+                    format!("{}°", temp.value)
+                },
+                temp.level,
+                temp.frac(),
+            ),
+            (
+                t(l, Key::Down),
+                format!("{}{}", net.value, net.unit),
+                net.level,
+                0.0,
+            ),
+            (
+                bat.title,
+                format!("{}{}", bat.value, unit(&bat)),
+                bat.level,
+                bat.frac(),
+            ),
         ],
         net_hist: match net.viz {
             Viz::Hist(h) => h,
@@ -389,7 +574,9 @@ pub fn desk(s: &Snapshot, l: Lang) -> DeskModel {
 /// 材质测量用：在典型快照上做第 `n` 次小幅随机变化（确定性的伪随机，不读传感器）。
 pub fn jitter_snapshot(n: u64) -> Snapshot {
     let mut s = typical_snapshot();
-    let mut x = n.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+    let mut x = n
+        .wrapping_mul(6364136223846793005)
+        .wrapping_add(1442695040888963407);
     let mut rnd = || {
         x ^= x << 13;
         x ^= x >> 7;
@@ -450,15 +637,31 @@ pub fn typical_snapshot() -> Snapshot {
         CoreKind::Eff,
         CoreKind::Eff,
     ];
-    let cores = busy.iter().map(|b| CoreUsage { user: b * 0.7, system: b * 0.3 }).collect();
+    let cores = busy
+        .iter()
+        .map(|b| CoreUsage {
+            user: b * 0.7,
+            system: b * 0.3,
+        })
+        .collect();
     s.cpu = Some(summarize(cores, &kinds, Some([2.14, 2.31, 2.48])));
     // 60 点：低位起伏，中间一次编译尖峰。
     for i in 0..60 {
         let x = i as f32;
         let base = 8.0 + 4.0 * (x * 0.35).sin() + 2.0 * (x * 1.3).cos();
-        let spike = if (34..42).contains(&i) { 38.0 - 4.0 * (x - 37.5).abs() } else { 0.0 };
+        let spike = if (34..42).contains(&i) {
+            38.0 - 4.0 * (x - 37.5).abs()
+        } else {
+            0.0
+        };
         s.history.cpu.push((base + spike.max(0.0)).max(1.0));
-        let rx = 40_000.0 + 30_000.0 * (x * 0.5).sin().abs() + if (20..26).contains(&i) { 900_000.0 } else { 0.0 };
+        let rx = 40_000.0
+            + 30_000.0 * (x * 0.5).sin().abs()
+            + if (20..26).contains(&i) {
+                900_000.0
+            } else {
+                0.0
+            };
         s.history.net_rx.push(rx);
     }
     s.memory = Some(MemSnap {
@@ -480,7 +683,11 @@ pub fn typical_snapshot() -> Snapshot {
         available: 312_600_000_000,
         used: 181_780_000_000,
     }]);
-    s.network = Some(NetSnap { rx_rate: 1_240_000.0, tx_rate: 86_000.0, interfaces: vec!["en0".into()] });
+    s.network = Some(NetSnap {
+        rx_rate: 1_240_000.0,
+        tx_rate: 86_000.0,
+        interfaces: vec!["en0".into()],
+    });
     s.thermal = Some(ThermalSnap {
         source: TempSource::Smc,
         cpu_max: 48.4,
@@ -501,13 +708,41 @@ pub fn typical_snapshot() -> Snapshot {
         voltage: Some(12.09),
         power: Some(-4.5),
     });
-    s.disk_io = Some(DiskIoSnap { read_rate: 210_000.0, write_rate: 1_450_000.0 });
+    s.disk_io = Some(DiskIoSnap {
+        read_rate: 210_000.0,
+        write_rate: 1_450_000.0,
+    });
     s.processes = Some(vec![
-        ProcRow { pid: 1, cpu: 23.4, rss: 1_830 << 20, name: "Xcode".into() },
-        ProcRow { pid: 2, cpu: 8.1, rss: 310 << 20, name: "WindowServer".into() },
-        ProcRow { pid: 3, cpu: 4.6, rss: 690 << 20, name: "Safari".into() },
-        ProcRow { pid: 4, cpu: 2.2, rss: 120 << 20, name: "Music".into() },
-        ProcRow { pid: 5, cpu: 1.0, rss: 18 << 20, name: "mac-monitor".into() },
+        ProcRow {
+            pid: 1,
+            cpu: 23.4,
+            rss: 1_830 << 20,
+            name: "Xcode".into(),
+        },
+        ProcRow {
+            pid: 2,
+            cpu: 8.1,
+            rss: 310 << 20,
+            name: "WindowServer".into(),
+        },
+        ProcRow {
+            pid: 3,
+            cpu: 4.6,
+            rss: 690 << 20,
+            name: "Safari".into(),
+        },
+        ProcRow {
+            pid: 4,
+            cpu: 2.2,
+            rss: 120 << 20,
+            name: "Music".into(),
+        },
+        ProcRow {
+            pid: 5,
+            cpu: 1.0,
+            rss: 18 << 20,
+            name: "mac-monitor".into(),
+        },
     ]);
     s
 }
@@ -519,7 +754,10 @@ mod tests {
     #[test]
     fn typical_snapshot_model_both_languages() {
         let m = dash(&typical_snapshot(), Lang::Zh);
-        assert_eq!(m.insight.text(), "一切平稳。Xcode 用得最多，CPU 只用了 10%，温度 48°，不用担心。");
+        assert_eq!(
+            m.insight.text(),
+            "一切平稳。Xcode 用得最多，CPU 只用了 10%，温度 48°，不用担心。"
+        );
         assert_eq!(m.cpu.groups.len(), 2);
         assert_eq!(m.cpu.groups[0].label, "性能核");
         assert_eq!(m.cpu.groups[0].cores.len(), 4);
@@ -556,12 +794,28 @@ mod tests {
         use crate::sampler::cpu::{CoreUsage, summarize};
         // 核心数在运行时从采集结果读取，不写死 4/6：这里 1 个性能核、3 个能效核。
         let mut s = Snapshot::default();
-        let cores = vec![CoreUsage { user: 92.0, system: 0.0 }; 4];
-        s.cpu = Some(summarize(cores, &[CoreKind::Eff, CoreKind::Perf, CoreKind::Eff, CoreKind::Eff], None));
+        let cores = vec![
+            CoreUsage {
+                user: 92.0,
+                system: 0.0
+            };
+            4
+        ];
+        s.cpu = Some(summarize(
+            cores,
+            &[CoreKind::Eff, CoreKind::Perf, CoreKind::Eff, CoreKind::Eff],
+            None,
+        ));
         let m = dash(&s, Lang::En);
         assert_eq!(m.cpu.groups.len(), 2);
-        assert_eq!((m.cpu.groups[0].label, m.cpu.groups[0].cores.len()), ("P-cores", 1));
-        assert_eq!((m.cpu.groups[1].label, m.cpu.groups[1].cores.len()), ("E-cores", 3));
+        assert_eq!(
+            (m.cpu.groups[0].label, m.cpu.groups[0].cores.len()),
+            ("P-cores", 1)
+        );
+        assert_eq!(
+            (m.cpu.groups[1].label, m.cpu.groups[1].cores.len()),
+            ("E-cores", 3)
+        );
         assert_eq!(m.cpu.groups[1].cores, vec![90, 90, 90]);
     }
 
@@ -569,7 +823,15 @@ mod tests {
     fn battery_states_and_soc_label() {
         use crate::sampler::battery::BatterySnap;
         let mut s = typical_snapshot();
-        s.battery = Some(BatterySnap { percent: 74.0, state: ChargeState::Charging, minutes: Some(45), cycles: None, health: None, voltage: None, power: Some(20.0) });
+        s.battery = Some(BatterySnap {
+            percent: 74.0,
+            state: ChargeState::Charging,
+            minutes: Some(45),
+            cycles: None,
+            health: None,
+            voltage: None,
+            power: Some(20.0),
+        });
         assert_eq!(dash(&s, Lang::Zh).cards[4].sub, "充电中 · 0:45 充满");
         assert_eq!(dash(&s, Lang::En).cards[4].sub, "Charging · full in 0:45");
         if let Some(b) = s.battery.as_mut() {
@@ -585,8 +847,14 @@ mod tests {
     #[test]
     fn quantization() {
         assert_eq!([0.0, 2.4, 2.6, 97.0, 100.0].map(core5), [0, 0, 5, 95, 100]);
-        assert_eq!(normalize([0.0f32, 25.0].into_iter(), 100.0), vec![0.0, 0.25]);
-        assert_eq!(normalize([0.0f32, 400.0].into_iter(), 100.0), vec![0.0, 1.0]);
+        assert_eq!(
+            normalize([0.0f32, 25.0].into_iter(), 100.0),
+            vec![0.0, 0.25]
+        );
+        assert_eq!(
+            normalize([0.0f32, 400.0].into_iter(), 100.0),
+            vec![0.0, 1.0]
+        );
         assert_eq!(q(0.1234), 0.12);
     }
 }

@@ -18,8 +18,11 @@ const MAIN_PORT_DEFAULT: u32 = 0;
 #[link(name = "IOKit", kind = "framework")]
 unsafe extern "C" {
     fn IOServiceMatching(name: *const c_char) -> *mut c_void;
-    fn IOServiceGetMatchingServices(main: u32, matching: *mut c_void, it: *mut io_object_t)
-    -> kern_return_t;
+    fn IOServiceGetMatchingServices(
+        main: u32,
+        matching: *mut c_void,
+        it: *mut io_object_t,
+    ) -> kern_return_t;
     fn IOIteratorNext(it: io_object_t) -> io_object_t;
     fn IOObjectRelease(obj: io_object_t) -> kern_return_t;
     fn IOObjectGetClass(obj: io_object_t, name: *mut c_char) -> kern_return_t;
@@ -83,7 +86,11 @@ fn read_name(f: impl FnOnce(*mut c_char) -> kern_return_t) -> Option<String> {
         return None;
     }
     // SAFETY: 成功时系统写入以 NUL 结尾的字符串。
-    Some(unsafe { CStr::from_ptr(buf.as_ptr()) }.to_string_lossy().into_owned())
+    Some(
+        unsafe { CStr::from_ptr(buf.as_ptr()) }
+            .to_string_lossy()
+            .into_owned(),
+    )
 }
 
 impl IoObject {
@@ -105,7 +112,8 @@ impl IoObject {
     pub fn properties(&self) -> Option<CFRetained<CFDictionary>> {
         let mut out: *mut c_void = std::ptr::null_mut();
         // SAFETY: out 是有效的输出指针。
-        let kr = unsafe { IORegistryEntryCreateCFProperties(self.0, &mut out, std::ptr::null(), 0) };
+        let kr =
+            unsafe { IORegistryEntryCreateCFProperties(self.0, &mut out, std::ptr::null(), 0) };
         if kr != 0 {
             return None;
         }
@@ -128,13 +136,15 @@ impl IoObject {
     /// CFData 属性的字节。
     pub fn property_bytes(&self, key: &str) -> Option<Vec<u8>> {
         let v = self.property(key)?;
-        v.downcast_ref::<objc2_core_foundation::CFData>().map(|d| d.to_vec())
+        v.downcast_ref::<objc2_core_foundation::CFData>()
+            .map(|d| d.to_vec())
     }
 
     /// CFNumber 属性（整数）。
     pub fn property_i64(&self, key: &str) -> Option<i64> {
         let v = self.property(key)?;
-        v.downcast_ref::<objc2_core_foundation::CFNumber>().and_then(|n| n.as_i64())
+        v.downcast_ref::<objc2_core_foundation::CFNumber>()
+            .and_then(|n| n.as_i64())
     }
 
     pub fn children(&self, plane: &str) -> Vec<IoObject> {
@@ -204,6 +214,10 @@ impl IoConnect {
         let mut conn: io_connect_t = 0;
         // SAFETY: mach_task_self 总是有效；conn 是输出指针。
         let kr = unsafe { IOServiceOpen(service.raw(), mach_task_self_, kind, &mut conn) };
-        if kr == 0 { Ok(IoConnect(conn)) } else { Err(kr) }
+        if kr == 0 {
+            Ok(IoConnect(conn))
+        } else {
+            Err(kr)
+        }
     }
 }

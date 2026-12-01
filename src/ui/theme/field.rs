@@ -66,7 +66,11 @@ pub fn draw_region(r: NSRect, d: &RegionData, holes: &[NSRect], p: &Palette, sma
     let dim = NSBezierPath::bezierPath();
     let n_lit = (f64::from(d.frac) * (cols * rows) as f64).round() as usize;
     let fill_rows = (f64::from(d.frac) * rows as f64).round() as usize;
-    let (ru, rl, rh) = if small { (0.85, 1.45, 2.0) } else { (1.05, 1.75, 2.5) };
+    let (ru, rl, rh) = if small {
+        (0.85, 1.45, 2.0)
+    } else {
+        (1.05, 1.75, 2.5)
+    };
     for c in 0..cols {
         let (on_n, hot_col) = match d.enc {
             Enc::Terrain => {
@@ -97,7 +101,12 @@ pub fn draw_region(r: NSRect, d: &RegionData, holes: &[NSRect], p: &Palette, sma
                     (on, on && d.hot && from_bottom + 1 >= (rows * 6) / 10)
                 }
             };
-            let hole = holes.iter().any(|h| x > h.origin.x - 3.0 && x < h.origin.x + h.size.width + 3.0 && y > h.origin.y - 3.0 && y < h.origin.y + h.size.height + 3.0);
+            let hole = holes.iter().any(|h| {
+                x > h.origin.x - 3.0
+                    && x < h.origin.x + h.size.width + 3.0
+                    && y > h.origin.y - 3.0
+                    && y < h.origin.y + h.size.height + 3.0
+            });
             let (path, rad) = if hole {
                 (&dim, ru * 0.7)
             } else if is_hot {
@@ -116,7 +125,14 @@ pub fn draw_region(r: NSRect, d: &RegionData, holes: &[NSRect], p: &Palette, sma
     dim.fill();
     p.inka(if p.dark { 0.66 } else { 0.58 }).color().setFill();
     lit.fill();
-    p.data(if d.level >= Level::Warn { d.level } else { Level::Calm }).a(0.95).color().setFill();
+    p.data(if d.level >= Level::Warn {
+        d.level
+    } else {
+        Level::Calm
+    })
+    .a(0.95)
+    .color()
+    .setFill();
     hot.fill();
     if core_row {
         let y = oy + (rows_all - 1) as f64 * pitch + 2.0;
@@ -125,8 +141,15 @@ pub fn draw_region(r: NSRect, d: &RegionData, holes: &[NSRect], p: &Palette, sma
             let l = f64::from(*v) / 100.0;
             let x = r.origin.x + 8.0 + (i as f64 + 0.5) * (r.size.width - 16.0) / n as f64;
             let rad = 2.2 + 3.0 * l;
-            if l >= 0.3 { p.clay } else { p.inka(0.35 + 0.6 * l) }.color().setFill();
-            NSBezierPath::bezierPathWithOvalInRect(rect(x - rad, y - rad, rad * 2.0, rad * 2.0)).fill();
+            if l >= 0.3 {
+                p.clay
+            } else {
+                p.inka(0.35 + 0.6 * l)
+            }
+            .color()
+            .setFill();
+            NSBezierPath::bezierPathWithOvalInRect(rect(x - rad, y - rad, rad * 2.0, rad * 2.0))
+                .fill();
         }
     }
 }
@@ -160,7 +183,10 @@ struct Parts {
 }
 
 fn voice_font() -> (Retained<NSFont>, Retained<NSFont>) {
-    (font(Face::Serif, 15.0, W::Regular), font(Face::Digits, 15.0, W::Semibold))
+    (
+        font(Face::Serif, 15.0, W::Regular),
+        font(Face::Digits, 15.0, W::Semibold),
+    )
 }
 
 const VALUE_SIZE: f64 = 22.0;
@@ -190,7 +216,15 @@ fn region_data<'a>(m: &'a DashModel, i: usize) -> RegionData<'a> {
                 CardId::Disk | CardId::Battery => c.level >= Level::Warn,
                 _ => c.level >= Level::Warn,
             };
-            RegionData { enc, frac: c.frac(), hist, top: 1.0, hot, level: c.level, cores: &[] }
+            RegionData {
+                enc,
+                frac: c.frac(),
+                hist,
+                top: 1.0,
+                hot,
+                level: c.level,
+                cores: &[],
+            }
         }
     }
 }
@@ -206,11 +240,21 @@ impl Panel {
                     .map(|g| format!("{} {}", g.label, g.avg))
                     .collect::<Vec<_>>()
                     .join(" · ");
-                (crate::i18n::t(m.lang, crate::i18n::Key::Cpu), m.cpu.value.clone(), "%", sub)
+                (
+                    crate::i18n::t(m.lang, crate::i18n::Key::Cpu),
+                    m.cpu.value.clone(),
+                    "%",
+                    sub,
+                )
             }
             Some(k) => {
                 let c = &m.cards[k];
-                (c.title, c.value.clone(), if c.value == DASH { "" } else { c.unit }, c.sub.clone())
+                (
+                    c.title,
+                    c.value.clone(),
+                    if c.value == DASH { "" } else { c.unit },
+                    c.sub.clone(),
+                )
             }
         }
     }
@@ -247,13 +291,26 @@ impl PanelRenderer for Panel {
         });
         let dh = 12.0 + 22.0 + detail_rows.div_ceil(2) as f64 * ROW + 8.0;
         let ex_row = ex_reg.map(|ri| REG_ROW[ri]);
-        let row_bottom = |row: usize| REG.iter().zip(REG_ROW).filter(|(_, r)| *r == row).map(|(g, _)| g.2 + g.4).fold(0.0, f64::max);
+        let row_bottom = |row: usize| {
+            REG.iter()
+                .zip(REG_ROW)
+                .filter(|(_, r)| *r == row)
+                .map(|(g, _)| g.2 + g.4)
+                .fold(0.0, f64::max)
+        };
         for (i, g) in REG.iter().enumerate() {
-            let shift = if ex_row.is_some_and(|er| REG_ROW[i] > er) { dh + 10.0 } else { 0.0 };
+            let shift = if ex_row.is_some_and(|er| REG_ROW[i] > er) {
+                dh + 10.0
+            } else {
+                0.0
+            };
             l.regs[i] = rect(g.1, y0 + g.2 + shift, g.3, g.4);
         }
         if let (Some(ri), Some(er)) = (ex_reg, ex_row) {
-            l.detail = Some((REG[ri].0, rect(PAD, y0 + row_bottom(er) + 10.0, W_PANEL - 2.0 * PAD, dh)));
+            l.detail = Some((
+                REG[ri].0,
+                rect(PAD, y0 + row_bottom(er) + 10.0, W_PANEL - 2.0 * PAD, dh),
+            ));
         }
         let field_h = FIELD_H + if ex_reg.is_some() { dh + 10.0 } else { 0.0 };
         l.field = rect(0.0, y0, W_PANEL, field_h);
@@ -266,7 +323,12 @@ impl PanelRenderer for Panel {
             let vw = text_w(&val, &v) + 3.0 + text_w(unit, &u);
             let w = text_w(title, &k).max(vw).max(text_w(&sub, &u)) + 18.0;
             let r = l.regs[i];
-            l.pills[i] = rect(r.origin.x + 6.0, r.origin.y + 6.0, w.min(r.size.width - 12.0), 64.0);
+            l.pills[i] = rect(
+                r.origin.x + 6.0,
+                r.origin.y + 6.0,
+                w.min(r.size.width - 12.0),
+                64.0,
+            );
         }
         let mut y = y0 + field_h + 4.0;
         l.foot = rect(0.0, y, W_PANEL, 30.0);
@@ -287,14 +349,33 @@ impl PanelRenderer for Panel {
         let l = &self.l;
         panel_base(rect(0.0, 0.0, W_PANEL, l.h), 16.0, c);
         if basis {
-            text(&m.insight.basis, &font(Face::Mono, 9.5, W::Regular), p.ink3, l.voice.origin.x, l.basis_y);
+            text(
+                &m.insight.basis,
+                &font(Face::Mono, 9.5, W::Regular),
+                p.ink3,
+                l.voice.origin.x,
+                l.basis_y,
+            );
         }
         let loading = super::loading(m);
         if loading {
-            skel(rect(l.voice.origin.x, l.voice.origin.y + 3.0, l.voice.size.width * 0.9, 12.0), p);
+            skel(
+                rect(
+                    l.voice.origin.x,
+                    l.voice.origin.y + 3.0,
+                    l.voice.size.width * 0.9,
+                    12.0,
+                ),
+                p,
+            );
         }
         // 点阵
-        let cores: Vec<u8> = m.cpu.groups.iter().flat_map(|g| g.cores.iter().copied()).collect();
+        let cores: Vec<u8> = m
+            .cpu
+            .groups
+            .iter()
+            .flat_map(|g| g.cores.iter().copied())
+            .collect();
         for i in 0..7 {
             let mut d = region_data(m, i);
             if i == 0 {
@@ -309,14 +390,28 @@ impl PanelRenderer for Panel {
         for i in 0..7 {
             let pr = l.pills[i];
             // 径向柔光底：从读数中心往外渐隐到 0，没有硬边
-            soft_glow(rect(pr.origin.x - 10.0, pr.origin.y - 8.0, pr.size.width + 26.0, pr.size.height + 18.0), c);
+            soft_glow(
+                rect(
+                    pr.origin.x - 10.0,
+                    pr.origin.y - 8.0,
+                    pr.size.width + 26.0,
+                    pr.size.height + 18.0,
+                ),
+                c,
+            );
             let (title, val, unit, sub) = Self::pill_text(m, i);
             text(title, &k, p.ink2, pr.origin.x + 9.0, pr.origin.y + 7.0);
             if loading {
                 skel(rect(pr.origin.x + 9.0, pr.origin.y + 22.0, 54.0, 18.0), p);
             } else {
                 let vw = text_w(&val, &v);
-                text(unit, &u, p.ink2, pr.origin.x + 9.0 + vw + 3.0, pr.origin.y + 22.0 + v.ascender() - u.ascender());
+                text(
+                    unit,
+                    &u,
+                    p.ink2,
+                    pr.origin.x + 9.0 + vw + 3.0,
+                    pr.origin.y + 22.0 + v.ascender() - u.ascender(),
+                );
             }
             text(&sub, &u, p.ink2, pr.origin.x + 9.0, pr.origin.y + 47.0);
         }
@@ -326,17 +421,50 @@ impl PanelRenderer for Panel {
                 None => (CardId::Cpu, &m.cpu.detail),
                 Some(k) => (CARD_ORDER[k], &m.cards[k].detail),
             };
-            text(&detail_summary(id, m), &font(Face::Serif, 13.0, W::Regular), p.ink, r.origin.x + 10.0, r.origin.y + 10.0);
-            detail_rows(rows, c, r.origin.x + 10.0, r.origin.y + 34.0, r.size.width - 20.0, ROW, 16.0);
+            text(
+                &detail_summary(id, m),
+                &font(Face::Serif, 13.0, W::Regular),
+                p.ink,
+                r.origin.x + 10.0,
+                r.origin.y + 10.0,
+            );
+            detail_rows(
+                rows,
+                c,
+                r.origin.x + 10.0,
+                r.origin.y + 34.0,
+                r.size.width - 20.0,
+                ROW,
+                16.0,
+            );
         }
         let f = l.foot;
         let sf = font(Face::Sans, 12.0, W::Regular);
-        let mut x = PAD + text(&format!("{} · ", crate::i18n::t(m.lang, crate::i18n::Key::Processes)), &sf, p.ink2, PAD, f.origin.y + 8.0);
+        let mut x = PAD
+            + text(
+                &format!("{} · ", crate::i18n::t(m.lang, crate::i18n::Key::Processes)),
+                &sf,
+                p.ink2,
+                PAD,
+                f.origin.y + 8.0,
+            );
         if let Some((name, cpu, _)) = m.procs.first() {
-            x += text(name, &font(Face::Sans, 12.0, W::Medium), p.ink, x, f.origin.y + 8.0) + 6.0;
+            x += text(
+                name,
+                &font(Face::Sans, 12.0, W::Medium),
+                p.ink,
+                x,
+                f.origin.y + 8.0,
+            ) + 6.0;
             text(cpu, &sf, p.ink2, x, f.origin.y + 8.0);
         }
-        text_r("⋯", &font(Face::Sans, 14.0, W::Semibold), p.ink2, W_PANEL - PAD, f.origin.y + 5.0);
+        text_r(
+            "⋯",
+            &font(Face::Sans, 14.0, W::Semibold),
+            p.ink2,
+            W_PANEL - PAD,
+            f.origin.y + 5.0,
+        );
         if let Some(r) = l.procs {
             let mono = font(Face::Mono, 11.0, W::Regular);
             for (k2, (name, cpu, mem)) in m.procs.iter().enumerate() {
@@ -350,11 +478,26 @@ impl PanelRenderer for Panel {
 
     fn hit(&self, x: f64, y: f64) -> Hit {
         let l = &self.l;
-        let inside = |r: &NSRect| x >= r.origin.x && x < r.origin.x + r.size.width && y >= r.origin.y && y < r.origin.y + r.size.height;
-        if inside(&rect(0.0, 0.0, W_PANEL, l.voice.origin.y + l.voice.size.height + 6.0)) {
+        let inside = |r: &NSRect| {
+            x >= r.origin.x
+                && x < r.origin.x + r.size.width
+                && y >= r.origin.y
+                && y < r.origin.y + r.size.height
+        };
+        if inside(&rect(
+            0.0,
+            0.0,
+            W_PANEL,
+            l.voice.origin.y + l.voice.size.height + 6.0,
+        )) {
             return Hit::Summary;
         }
-        if inside(&rect(W_PANEL - 40.0, l.foot.origin.y, 40.0, l.foot.size.height)) {
+        if inside(&rect(
+            W_PANEL - 40.0,
+            l.foot.origin.y,
+            40.0,
+            l.foot.size.height,
+        )) {
             return Hit::Options;
         }
         if inside(&l.foot) {
@@ -374,7 +517,9 @@ impl PanelRenderer for Panel {
             CardId::Cpu => Some(self.l.regs[0]),
             other => {
                 let k = CARD_ORDER.iter().position(|c| *c == other)?;
-                REG.iter().position(|r| r.0 == Some(k)).map(|i| self.l.regs[i])
+                REG.iter()
+                    .position(|r| r.0 == Some(k))
+                    .map(|i| self.l.regs[i])
             }
         }
     }
@@ -389,7 +534,11 @@ impl PanelRenderer for Panel {
 
     fn dirty(&self, _a: &DashModel, _b: &DashModel) -> Option<Vec<NSRect>> {
         // 点阵每次都要整片重画（D-039：一次约 1–2 ms，2 秒一次）。
-        Some(vec![self.l.field, self.l.foot, rect(0.0, 0.0, W_PANEL, self.l.field.origin.y)])
+        Some(vec![
+            self.l.field,
+            self.l.foot,
+            rect(0.0, 0.0, W_PANEL, self.l.field.origin.y),
+        ])
     }
 
     fn attach(&mut self, overlay: &Layer, c: &Ctx) {
@@ -399,24 +548,41 @@ impl PanelRenderer for Panel {
             let voice = Voice::new(overlay, s)?;
             let mut odos = vec![];
             for _ in 0..7 {
-                odos.push(Odo::new(overlay, s, font(Face::Digits, VALUE_SIZE, W::Regular), c.p.ink)?);
+                odos.push(Odo::new(
+                    overlay,
+                    s,
+                    font(Face::Digits, VALUE_SIZE, W::Regular),
+                    c.p.ink,
+                )?);
             }
             let wind_clip = ca::plain(s)?;
             ca::set_masks_to_bounds(&wind_clip, true);
             let wind = ca::gradient(s)?;
             ca::add(&wind_clip, &wind);
             ca::add(overlay, &wind_clip);
-            Some(Parts { star, voice, odos, wind_clip, wind })
+            Some(Parts {
+                star,
+                voice,
+                odos,
+                wind_clip,
+                wind,
+            })
         })();
     }
 
     fn sync(&mut self, m: &DashModel, c: &Ctx, animate: bool) {
         let p = c.p;
         let l = self.l.clone();
-        let Some(pt) = self.parts.as_mut() else { return };
+        let Some(pt) = self.parts.as_mut() else {
+            return;
+        };
         let (vf, nf) = voice_font();
         pt.star.place(l.star.x, l.star.y, p.clay);
-        let changed = pt.voice.set(&insight_text(&m.insight.tokens, &vf, p.ink, &nf, p.clay), l.voice, m.insight.key);
+        let changed = pt.voice.set(
+            &insight_text(&m.insight.tokens, &vf, p.ink, &nf, p.clay),
+            l.voice,
+            m.insight.key,
+        );
         if changed && animate {
             pt.star.think();
         }
@@ -428,11 +594,24 @@ impl PanelRenderer for Panel {
                 Some(k) => m.cards[k].level,
             };
             let pr = l.pills[i];
-            pt.odos[i].set(&val, pr.origin.x + 9.0, pr.origin.y + 22.0, p.value(lv), animate);
+            pt.odos[i].set(
+                &val,
+                pr.origin.x + 9.0,
+                pr.origin.y + 22.0,
+                p.value(lv),
+                animate,
+            );
             pt.odos[i].hide(loading);
         }
         // 风：一条对角线渐变带，从左上扫到右下，一次（UI Moments Dot Field）。模型位置放在外面，只有动画期间看得见。
-        wind_sweep(&pt.wind_clip, &pt.wind, l.field, p, animate && !loading, 0.16);
+        wind_sweep(
+            &pt.wind_clip,
+            &pt.wind,
+            l.field,
+            p,
+            animate && !loading,
+            0.16,
+        );
     }
 
     fn glass_rects(&self) -> Vec<(NSRect, f64)> {
@@ -467,7 +646,13 @@ fn wind_sweep(clip: &Layer, wind: &Layer, f: NSRect, p: &Palette, animate: bool,
         ca::set_position(wind, NSPoint::new(-3.0 * w, -3.0 * h));
         let band = p.clay.a(if p.dark { alpha } else { alpha * 0.75 }).color();
         let clear = p.clay.a(0.0).color();
-        ca::set_gradient(wind, &[&clear, &band, &clear], (0.0, 0.0), (1.0, 1.0), false);
+        ca::set_gradient(
+            wind,
+            &[&clear, &band, &clear],
+            (0.0, 0.0),
+            (1.0, 1.0),
+            false,
+        );
     });
     if animate {
         ca::animate_at(wind, "position.x", 0.0, w, 0.6, 0.0, false);
@@ -522,16 +707,44 @@ impl DeskRenderer for Desk {
             } else {
                 let (_, ref val, lv, f) = m.cells[k];
                 let _ = val;
-                let enc = if k == 2 { Enc::Terrain } else if k == 1 { Enc::Fill } else { Enc::Waffle };
+                let enc = if k == 2 {
+                    Enc::Terrain
+                } else if k == 1 {
+                    Enc::Fill
+                } else {
+                    Enc::Waffle
+                };
                 (
-                    RegionData { enc, frac: f, hist: &m.net_hist, top: 1.0, hot: lv >= Level::Warn, level: lv, cores: &[] },
+                    RegionData {
+                        enc,
+                        frac: f,
+                        hist: &m.net_hist,
+                        top: 1.0,
+                        hot: lv >= Level::Warn,
+                        level: lv,
+                        cores: &[],
+                    },
                     vec![rect(x, y + 2.0, 46.0, 30.0)],
                 )
             };
             draw_region(rr, &d, &holes, p, true);
         }
-        soft_glow(rect(cpu_pill.origin.x - 8.0, cpu_pill.origin.y - 6.0, cpu_pill.size.width + 20.0, cpu_pill.size.height + 14.0), c);
-        text("CPU", &font(Face::Sans, 10.5, W::Medium), p.ink2, cpu_pill.origin.x + 26.0, cpu_pill.origin.y + 8.0);
+        soft_glow(
+            rect(
+                cpu_pill.origin.x - 8.0,
+                cpu_pill.origin.y - 6.0,
+                cpu_pill.size.width + 20.0,
+                cpu_pill.size.height + 14.0,
+            ),
+            c,
+        );
+        text(
+            "CPU",
+            &font(Face::Sans, 10.5, W::Medium),
+            p.ink2,
+            cpu_pill.origin.x + 26.0,
+            cpu_pill.origin.y + 8.0,
+        );
         let k = font(Face::Sans, 10.5, W::Regular);
         let v = font(Face::Digits, 13.0, W::Medium);
         for (i, (label, val, lv, _)) in m.cells.iter().enumerate() {
@@ -541,7 +754,13 @@ impl DeskRenderer for Desk {
         }
         if m.cpu != DASH {
             let big = font(Face::Digits, 26.0, W::Regular);
-            text("%", &font(Face::Sans, 11.0, W::Regular), p.ink2, cpu_pill.origin.x + 10.0 + text_w(&m.cpu, &big) + 2.0, cpu_pill.origin.y + 22.0 + big.ascender() - 11.0);
+            text(
+                "%",
+                &font(Face::Sans, 11.0, W::Regular),
+                p.ink2,
+                cpu_pill.origin.x + 10.0 + text_w(&m.cpu, &big) + 2.0,
+                cpu_pill.origin.y + 22.0 + big.ascender() - 11.0,
+            );
         }
     }
 
@@ -554,17 +773,31 @@ impl DeskRenderer for Desk {
             let wind = ca::gradient(s)?;
             ca::add(&clip, &wind);
             ca::add(overlay, &clip);
-            Some((Star::new(overlay, s, 6.0)?, Odo::new(overlay, s, font(Face::Digits, 26.0, W::Regular), c.p.ink)?, clip, wind))
+            Some((
+                Star::new(overlay, s, 6.0)?,
+                Odo::new(overlay, s, font(Face::Digits, 26.0, W::Regular), c.p.ink)?,
+                clip,
+                wind,
+            ))
         })();
     }
 
     fn sync(&mut self, m: &DeskModel, c: &Ctx, animate: bool) {
         let p = c.p;
-        let Some((star, odo, clip, wind)) = self.parts.as_mut() else { return };
+        let Some((star, odo, clip, wind)) = self.parts.as_mut() else {
+            return;
+        };
         star.place(16.0 + 15.0, 16.0 + 13.5, p.clay);
         odo.set(&m.cpu, 26.0, 36.0, p.value(m.cpu_level), animate);
         // 桌面窗口：只在数值变化时扫一次风，不常驻
-        wind_sweep(clip, wind, rect(0.0, 0.0, DESK.width, DESK.height), p, animate, 0.14);
+        wind_sweep(
+            clip,
+            wind,
+            rect(0.0, 0.0, DESK.width, DESK.height),
+            p,
+            animate,
+            0.14,
+        );
     }
 
     fn dirty(&self, _a: &DeskModel, _b: &DeskModel) -> Option<Vec<NSRect>> {

@@ -1,5 +1,8 @@
 # 材质方案测量与选择
 
+> 说明：本项目的视觉设计是独立设计，与 Anthropic 没有任何关联，也未获其认可；文中“Claude 风格”只是开发过程中对视觉方向（暖色纸面、陶土橙强调色、衬线体摘要）的内部称呼，没有使用任何 Claude/Anthropic 标志。
+> Note: this is an independent design, not affiliated with or endorsed by Anthropic. "Claude style" is only an internal nickname for the visual direction (warm paper tones, terracotta accent, serif summary); no Claude/Anthropic logos are used.
+
 > 2026-12-01。目标：数据区和外层磨砂材质融为一体（同一种材质的不同密度），同时兼顾系统合成的开销。
 > 设计要求来自派发方（用户反馈：白/黑实色底像一块不透明的板子贴在玻璃上）。HTML 对照：`concepts/index.html` 控制面板里的“材质 A/B/C/D”。
 

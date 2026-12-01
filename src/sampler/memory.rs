@@ -63,7 +63,11 @@ pub fn pressure_from_level(level: i64) -> Option<Pressure> {
 
 /// struct xsw_usage { u64 total; u64 avail; u64 used; u32 pagesize; boolean_t encrypted; }
 pub fn parse_swapusage(b: &[u8]) -> Option<(u64, u64)> {
-    let rd = |o: usize| b.get(o..o + 8).and_then(|s| s.try_into().ok()).map(u64::from_ne_bytes);
+    let rd = |o: usize| {
+        b.get(o..o + 8)
+            .and_then(|s| s.try_into().ok())
+            .map(u64::from_ne_bytes)
+    };
     Some((rd(16)?, rd(0)?))
 }
 
@@ -75,8 +79,12 @@ pub struct MemoryCollector {
 impl MemoryCollector {
     pub fn new() -> MemoryCollector {
         MemoryCollector {
-            page: sysctl::int("hw.pagesize").and_then(|v| u64::try_from(v).ok()).unwrap_or(16384),
-            total: sysctl::int("hw.memsize").and_then(|v| u64::try_from(v).ok()).unwrap_or(0),
+            page: sysctl::int("hw.pagesize")
+                .and_then(|v| u64::try_from(v).ok())
+                .unwrap_or(16384),
+            total: sysctl::int("hw.memsize")
+                .and_then(|v| u64::try_from(v).ok())
+                .unwrap_or(0),
         }
     }
 
@@ -86,8 +94,12 @@ impl MemoryCollector {
         }
         let pages = mach::vm_pages().ok_or("host_statistics64 失败")?;
         let mut m = breakdown(&pages, self.page, self.total);
-        m.pressure = sysctl::int("kern.memorystatus_vm_pressure_level").and_then(pressure_from_level);
-        if let Some((used, total)) = sysctl::bytes("vm.swapusage").as_deref().and_then(parse_swapusage) {
+        m.pressure =
+            sysctl::int("kern.memorystatus_vm_pressure_level").and_then(pressure_from_level);
+        if let Some((used, total)) = sysctl::bytes("vm.swapusage")
+            .as_deref()
+            .and_then(parse_swapusage)
+        {
             m.swap_used = Some(used);
             m.swap_total = Some(total);
         }
@@ -101,7 +113,14 @@ mod tests {
 
     #[test]
     fn used_is_app_plus_wired_plus_compressed() {
-        let p = VmPages { internal: 100, purgeable: 10, wired: 50, compressor: 20, external: 30, ..Default::default() };
+        let p = VmPages {
+            internal: 100,
+            purgeable: 10,
+            wired: 50,
+            compressor: 20,
+            external: 30,
+            ..Default::default()
+        };
         let m = breakdown(&p, 16384, 1 << 34);
         assert_eq!(m.app, 90 * 16384);
         assert_eq!(m.used, (90 + 50 + 20) * 16384);
@@ -111,11 +130,19 @@ mod tests {
 
     #[test]
     fn used_never_exceeds_total() {
-        let p = VmPages { internal: 1000, wired: 1000, ..Default::default() };
+        let p = VmPages {
+            internal: 1000,
+            wired: 1000,
+            ..Default::default()
+        };
         let m = breakdown(&p, 4096, 4096 * 100);
         assert_eq!(m.used, 4096 * 100);
         assert_eq!(m.free, 0);
-        let p = VmPages { internal: 5, purgeable: 10, ..Default::default() };
+        let p = VmPages {
+            internal: 5,
+            purgeable: 10,
+            ..Default::default()
+        };
         assert_eq!(breakdown(&p, 1, 100).app, 0);
     }
 
@@ -143,7 +170,9 @@ mod tests {
     #[test]
     #[ignore = "需要真机"]
     fn real_memory_is_plausible() {
-        let m = MemoryCollector::new().sample().unwrap_or_else(|e| panic!("{e}"));
+        let m = MemoryCollector::new()
+            .sample()
+            .unwrap_or_else(|e| panic!("{e}"));
         assert!(m.total >= 8 << 30);
         assert!(m.used > 1 << 30 && m.used < m.total);
         assert!(m.pressure.is_some());

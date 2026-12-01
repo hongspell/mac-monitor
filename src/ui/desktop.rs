@@ -7,8 +7,8 @@ use std::cell::{Cell, RefCell};
 use objc2::rc::Retained;
 use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
-    NSAppearanceCustomization, NSBackingStoreType, NSColor, NSEvent, NSNormalWindowLevel, NSView, NSVisualEffectView,
-    NSWindow, NSWindowCollectionBehavior, NSWindowLevel, NSWindowStyleMask,
+    NSAppearanceCustomization, NSBackingStoreType, NSColor, NSEvent, NSNormalWindowLevel, NSView,
+    NSVisualEffectView, NSWindow, NSWindowCollectionBehavior, NSWindowLevel, NSWindowStyleMask,
 };
 use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize};
 
@@ -105,7 +105,9 @@ impl DesktopView {
         if let Some(root) = v.root() {
             ca::set_rgba8(&root);
         }
-        v.ivars().palette.set(theme::palette_for(&v.effectiveAppearance()));
+        v.ivars()
+            .palette
+            .set(theme::palette_for(&v.effectiveAppearance()));
         v.rebuild_layers();
         v
     }
@@ -131,10 +133,15 @@ impl DesktopView {
         }
         let Some(root) = self.root() else { return };
         let c = self.ctx(false);
-        let Some(o) = super::flipped_overlay(&root, self.bounds(), c.scale) else { return };
+        let Some(o) = super::flipped_overlay(&root, self.bounds(), c.scale) else {
+            return;
+        };
         self.ivars().renderer.borrow_mut().attach(&o, &c);
         *self.ivars().overlay.borrow_mut() = Some(o);
-        self.ivars().renderer.borrow_mut().sync(&self.ivars().model.borrow(), &c, false);
+        self.ivars()
+            .renderer
+            .borrow_mut()
+            .sync(&self.ivars().model.borrow(), &c, false);
     }
 
     pub fn size(&self) -> NSSize {
@@ -169,7 +176,14 @@ impl DesktopView {
         let motion = visible && super::panel::motion::desk_anim() && !super::panel::reduce_motion();
         let c = self.ctx(motion);
         let lang_changed = old.lang != self.ivars().model.borrow().lang;
-        let rects = if lang_changed || super::full_redraw() { None } else { self.ivars().renderer.borrow().dirty(&old, &self.ivars().model.borrow()) };
+        let rects = if lang_changed || super::full_redraw() {
+            None
+        } else {
+            self.ivars()
+                .renderer
+                .borrow()
+                .dirty(&old, &self.ivars().model.borrow())
+        };
         match rects {
             Some(v) => {
                 for r in v {
@@ -178,19 +192,26 @@ impl DesktopView {
             }
             None => self.setNeedsDisplay(true),
         }
-        self.ivars().renderer.borrow_mut().sync(&self.ivars().model.borrow(), &c, motion);
+        self.ivars()
+            .renderer
+            .borrow_mut()
+            .sync(&self.ivars().model.borrow(), &c, motion);
     }
 
     /// 重新可见时：整体重绘，图层跟上最新数据。
     pub fn refresh_all(&self) {
         let c = self.ctx(false);
-        self.ivars().renderer.borrow_mut().sync(&self.ivars().model.borrow(), &c, false);
+        self.ivars()
+            .renderer
+            .borrow_mut()
+            .sync(&self.ivars().model.borrow(), &c, false);
         self.setNeedsDisplay(true);
     }
 
     /// 放进外层毛玻璃之后调用：建衬底（材质方案 D 的静态壁纸背景）。
     pub fn attach_underlay(&self, outer: &NSView) {
-        *self.ivars().underlay.borrow_mut() = Some(super::material::Underlay::new(self.mtm(), outer, self));
+        *self.ivars().underlay.borrow_mut() =
+            Some(super::material::Underlay::new(self.mtm(), outer, self));
     }
 
     /// 重算材质：D 方案在窗口位置、屏幕、桌面空间、壁纸可能变化时调用；失败（动态壁纸等）回退 A。
@@ -219,7 +240,14 @@ impl DesktopView {
 }
 
 /// 建窗口（尚未显示）：毛玻璃底 + 渲染视图。
-pub fn create(mtm: MainThreadMarker, style: Style) -> (Retained<NSWindow>, Retained<DesktopView>, Retained<NSVisualEffectView>) {
+pub fn create(
+    mtm: MainThreadMarker,
+    style: Style,
+) -> (
+    Retained<NSWindow>,
+    Retained<DesktopView>,
+    Retained<NSVisualEffectView>,
+) {
     let view = DesktopView::new(mtm, style);
     let effect = super::vibrant(mtm, view.bounds(), 18.0);
     effect.addSubview(&view);
@@ -242,7 +270,9 @@ pub fn create(mtm: MainThreadMarker, style: Style) -> (Retained<NSWindow>, Retai
     window.setDepthLimit(objc2_app_kit::NSWindowDepth::TwentyfourBitRGB);
     window.setExcludedFromWindowsMenu(true);
     window.setCollectionBehavior(
-        NSWindowCollectionBehavior::CanJoinAllSpaces | NSWindowCollectionBehavior::Stationary | NSWindowCollectionBehavior::IgnoresCycle,
+        NSWindowCollectionBehavior::CanJoinAllSpaces
+            | NSWindowCollectionBehavior::Stationary
+            | NSWindowCollectionBehavior::IgnoresCycle,
     );
     window.setContentView(Some(&effect));
     set_editing(&window, &view, false);
@@ -253,7 +283,10 @@ pub fn create(mtm: MainThreadMarker, style: Style) -> (Retained<NSWindow>, Retai
 pub fn resize(window: &NSWindow, effect: &NSVisualEffectView, view: &DesktopView, size: NSSize) {
     let f = window.frame();
     let top = f.origin.y + f.size.height;
-    window.setFrame_display(NSRect::new(NSPoint::new(f.origin.x, top - size.height), size), true);
+    window.setFrame_display(
+        NSRect::new(NSPoint::new(f.origin.x, top - size.height), size),
+        true,
+    );
     effect.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), size));
     view.setFrameOrigin(NSPoint::new(0.0, 0.0));
 }

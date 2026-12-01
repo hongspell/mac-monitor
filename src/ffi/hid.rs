@@ -88,7 +88,12 @@ fn read_temp(sp: *const c_void) -> Option<f64> {
     // SAFETY: Copy 规则；可能返回 NULL。
     let event = adopt(unsafe { IOHIDServiceClientCopyEvent(sp, EVENT_TYPE_TEMPERATURE, 0, 0) })?;
     // SAFETY: event 是有效的温度事件。
-    Some(unsafe { IOHIDEventGetFloatValue(CFRetained::as_ptr(&event).as_ptr().cast::<c_void>(), FIELD_TEMPERATURE) })
+    Some(unsafe {
+        IOHIDEventGetFloatValue(
+            CFRetained::as_ptr(&event).as_ptr().cast::<c_void>(),
+            FIELD_TEMPERATURE,
+        )
+    })
 }
 
 /// 运行期备用来源：只保留名字满足条件的少数服务（不超过 `max` 个），之后只读它们。
@@ -121,14 +126,22 @@ impl HidTemps {
         if chosen.is_empty() {
             return Err("IOHID 没有符合条件的温度服务".into());
         }
-        Ok(HidTemps { _client: client, services: chosen })
+        Ok(HidTemps {
+            _client: client,
+            services: chosen,
+        })
     }
 
     /// 每个选定服务读一次；读不到的为 None。
     pub fn read(&self) -> Vec<(String, Option<f64>)> {
         self.services
             .iter()
-            .map(|(n, s)| (n.clone(), read_temp(CFRetained::as_ptr(s).as_ptr().cast::<c_void>())))
+            .map(|(n, s)| {
+                (
+                    n.clone(),
+                    read_temp(CFRetained::as_ptr(s).as_ptr().cast::<c_void>()),
+                )
+            })
             .collect()
     }
 }
@@ -146,12 +159,20 @@ pub fn scan_temperatures() -> Result<HidScan, String> {
         let sp = CFRetained::as_ptr(&svc).as_ptr().cast::<c_void>();
         let name = product_name(sp, &product).unwrap_or_else(|| "<无名称>".into());
         // SAFETY: 同上。
-        let location_id = adopt(unsafe { IOHIDServiceClientCopyProperty(sp, &location) })
-            .map(|v| to_json(&v));
+        let location_id =
+            adopt(unsafe { IOHIDServiceClientCopyProperty(sp, &location) }).map(|v| to_json(&v));
         let t0 = Instant::now();
         let value = read_temp(sp);
         let read_us = t0.elapsed().as_micros();
-        out.push(HidSensor { name, location_id, value, read_us });
+        out.push(HidSensor {
+            name,
+            location_id,
+            value,
+            read_us,
+        });
     }
-    Ok(HidScan { services: out.len(), sensors: out })
+    Ok(HidScan {
+        services: out.len(),
+        sensors: out,
+    })
 }

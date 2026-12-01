@@ -69,7 +69,12 @@ pub fn cpu_ticks() -> Option<Vec<CoreTicks>> {
     let out = (0..n)
         .map(|i| {
             let b = i * 4;
-            [raw[b] as u32, raw[b + 1] as u32, raw[b + 2] as u32, raw[b + 3] as u32]
+            [
+                raw[b] as u32,
+                raw[b + 1] as u32,
+                raw[b + 2] as u32,
+                raw[b + 3] as u32,
+            ]
         })
         .collect();
     drop(guard);

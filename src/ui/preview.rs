@@ -7,7 +7,9 @@
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{AnyThread, msg_send};
-use objc2_app_kit::{NSApplication, NSBitmapImageFileType, NSBitmapImageRep, NSGradient, NSGraphicsContext, NSView};
+use objc2_app_kit::{
+    NSApplication, NSBitmapImageFileType, NSBitmapImageRep, NSGradient, NSGraphicsContext, NSView,
+};
 use objc2_foundation::{MainThreadMarker, NSDictionary, NSPoint, NSRect, NSSize, NSString};
 
 use super::desktop::DesktopView;
@@ -50,7 +52,9 @@ unsafe extern "C" {
 fn save_png(rep: &NSBitmapImageRep, path: &std::path::Path) -> Result<(), String> {
     let props = NSDictionary::new();
     // SAFETY: PNG 类型、空属性字典是合法参数。
-    let data = unsafe { rep.representationUsingType_properties(NSBitmapImageFileType::PNG, &props) }.ok_or("PNG 编码失败")?;
+    let data =
+        unsafe { rep.representationUsingType_properties(NSBitmapImageFileType::PNG, &props) }
+            .ok_or("PNG 编码失败")?;
     if data.writeToFile_atomically(&NSString::from_str(&path.to_string_lossy()), true) {
         Ok(())
     } else {
@@ -59,20 +63,38 @@ fn save_png(rep: &NSBitmapImageRep, path: &std::path::Path) -> Result<(), String
 }
 
 /// 把视图（静态内容 + 图层树）画进位图里 (x, y) 处（位图坐标，左上原点），返回前先画好背景。
-fn render_view(view: &NSView, w: f64, h: f64, radius: f64, p: &Palette, path: &std::path::Path) -> Result<(), String> {
+fn render_view(
+    view: &NSView,
+    w: f64,
+    h: f64,
+    radius: f64,
+    p: &Palette,
+    path: &std::path::Path,
+) -> Result<(), String> {
     let (tw, th) = (w + 2.0 * MARGIN, h + 2.0 * MARGIN);
     let rep = make_rep(NSSize::new(tw * SCALE, th * SCALE)).ok_or("建位图失败")?;
     rep.setSize(NSSize::new(tw, th));
-    let ctx = NSGraphicsContext::graphicsContextWithBitmapImageRep(&rep).ok_or("建图形上下文失败")?;
+    let ctx =
+        NSGraphicsContext::graphicsContextWithBitmapImageRep(&rep).ok_or("建图形上下文失败")?;
     NSGraphicsContext::saveGraphicsState_class();
     NSGraphicsContext::setCurrentContext(Some(&ctx));
     // 假壁纸（不是界面的一部分）
-    let (a, b) = if p.dark { (Tok(0x2B2440, 1.0), Tok(0x1D3047, 1.0)) } else { (Tok(0xE9C9A6, 1.0), Tok(0xB9CBE6, 1.0)) };
-    if let Some(g) = NSGradient::initWithStartingColor_endingColor(NSGradient::alloc(), &a.color(), &b.color()) {
+    let (a, b) = if p.dark {
+        (Tok(0x2B2440, 1.0), Tok(0x1D3047, 1.0))
+    } else {
+        (Tok(0xE9C9A6, 1.0), Tok(0xB9CBE6, 1.0))
+    };
+    if let Some(g) =
+        NSGradient::initWithStartingColor_endingColor(NSGradient::alloc(), &a.color(), &b.color())
+    {
         g.drawInRect_angle(rect(0.0, 0.0, tw, th), 35.0);
     }
     // 模拟毛玻璃：一层纸色（上屏时是 NSVisualEffectView）
-    let mat = if p.dark { Tok(0x24231F, 0.86) } else { Tok(0xF4F2EC, 0.86) };
+    let mat = if p.dark {
+        Tok(0x24231F, 0.86)
+    } else {
+        Tok(0xF4F2EC, 0.86)
+    };
     fill(rect(MARGIN, MARGIN, w, h), radius, mat);
     NSGraphicsContext::restoreGraphicsState_class();
     // 图层树：位图上下文原点在左下，视图图层是翻转的，先上下翻。
@@ -98,8 +120,10 @@ fn render_view(view: &NSView, w: f64, h: f64, radius: f64, p: &Palette, path: &s
 /// 开发用：把一个已上屏视图的图层树画进 2x 位图并存 PNG（MACMON_SNAPSHOT）。
 pub fn snapshot_layer(view: &NSView, path: &std::path::Path) -> Result<(), String> {
     let b = view.bounds();
-    let rep = make_rep(NSSize::new(b.size.width * SCALE, b.size.height * SCALE)).ok_or("建位图失败")?;
-    let ctx = NSGraphicsContext::graphicsContextWithBitmapImageRep(&rep).ok_or("建图形上下文失败")?;
+    let rep =
+        make_rep(NSSize::new(b.size.width * SCALE, b.size.height * SCALE)).ok_or("建位图失败")?;
+    let ctx =
+        NSGraphicsContext::graphicsContextWithBitmapImageRep(&rep).ok_or("建图形上下文失败")?;
     // SAFETY: 同 render_view。
     unsafe {
         let layer: Option<Retained<AnyObject>> = msg_send![view, layer];
@@ -116,7 +140,9 @@ pub fn snapshot_layer(view: &NSView, path: &std::path::Path) -> Result<(), Strin
 fn styles_from(arg: Option<&str>) -> Result<Vec<Style>, String> {
     match arg {
         None | Some("all") => Ok(Style::ALL.to_vec()),
-        Some(s) => Style::parse(s).map(|x| vec![x]).ok_or_else(|| format!("未知风格：{s}（instrument | field | correspondence | all）")),
+        Some(s) => Style::parse(s)
+            .map(|x| vec![x])
+            .ok_or_else(|| format!("未知风格：{s}（instrument | field | correspondence | all）")),
     }
 }
 
@@ -130,7 +156,11 @@ fn langs_from(arg: Option<&str>) -> Result<Vec<Lang>, String> {
 }
 
 /// 生成预览图，返回写出的文件。
-pub fn run(dir: &std::path::Path, theme_arg: Option<&str>, lang_arg: Option<&str>) -> Result<Vec<std::path::PathBuf>, String> {
+pub fn run(
+    dir: &std::path::Path,
+    theme_arg: Option<&str>,
+    lang_arg: Option<&str>,
+) -> Result<Vec<std::path::PathBuf>, String> {
     let mtm = MainThreadMarker::new().ok_or("必须在主线程运行")?;
     let _app = NSApplication::sharedApplication(mtm);
     std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;

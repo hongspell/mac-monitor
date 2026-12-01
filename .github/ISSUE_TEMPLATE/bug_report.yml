@@ -1,0 +1,50 @@
+name: Bug report / 问题报告
+description: Something is wrong or a reading looks off / 出错了或读数不对
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Please remove serial numbers or anything personal from the output before pasting.
+        感谢反馈。粘贴输出前请删掉序列号等个人信息。
+  - type: input
+    id: mac
+    attributes:
+      label: Mac model and chip / 机型和芯片
+      placeholder: MacBook Air M4 (Mac16,13)
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version / 系统版本
+      placeholder: "27.2.1"
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: mac-monitor version or commit / 版本或提交
+      placeholder: v0.1.0
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect? / 发生了什么，期望是什么？
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce / 复现步骤
+  - type: textarea
+    id: dump
+    attributes:
+      label: Output of `mac-monitor --dump-once` (or `--probe` for sensor issues) / 输出
+      description: Run from `MacMonitor.app/Contents/MacOS/mac-monitor`. 从 .app 里的可执行文件运行。
+      render: json
+  - type: textarea
+    id: screenshot
+    attributes:
+      label: Screenshots / 截图

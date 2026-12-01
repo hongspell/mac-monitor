@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions and ideas / 提问与讨论
+    url: https://github.com/hongspell/mac-monitor/discussions
+    about: Ask questions or discuss ideas. 提问或讨论想法。
+  - name: Security vulnerability / 安全漏洞
+    url: https://github.com/hongspell/mac-monitor/security/advisories/new
+    about: Report privately, please don't open a public issue. 请私下报告，不要公开提 issue。

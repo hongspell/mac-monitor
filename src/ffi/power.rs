@@ -72,7 +72,8 @@ pub fn internal_battery() -> Option<PsInfo> {
     list.iter().find_map(|ps| {
         let pp = CFRetained::as_ptr(&ps).as_ptr().cast::<c_void>();
         // SAFETY: Get 规则，不持有；在 blob 存活期间有效。
-        let d = NonNull::new(unsafe { IOPSGetPowerSourceDescription(bp, pp) } as *mut CFDictionary)?;
+        let d =
+            NonNull::new(unsafe { IOPSGetPowerSourceDescription(bp, pp) } as *mut CFDictionary)?;
         // SAFETY: 引用在 blob 存活期内有效，闭包结束前 blob 一直存活。
         let d = unsafe { d.as_ref() };
         if dict_string(d, "Type").as_deref() != Some("InternalBattery") {

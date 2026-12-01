@@ -48,13 +48,26 @@ pub struct MenuVals {
 }
 
 pub fn menu_vals(s: &Snapshot, items: format::MenuItems) -> MenuVals {
-    let r = |v: Option<f64>| v.filter(|x| x.is_finite()).map(|x| x.clamp(0.0, 999.0).round() as i64);
-    MenuVals { cpu: r(s.cpu.as_ref().map(|c| c.total.min(100.0))), temp: r(s.thermal.as_ref().map(|t| t.cpu_max)), items }
+    let r = |v: Option<f64>| {
+        v.filter(|x| x.is_finite())
+            .map(|x| x.clamp(0.0, 999.0).round() as i64)
+    };
+    MenuVals {
+        cpu: r(s.cpu.as_ref().map(|c| c.total.min(100.0))),
+        temp: r(s.thermal.as_ref().map(|t| t.cpu_max)),
+        items,
+    }
 }
 
 pub fn proc_rows(p: &[ProcRow]) -> Vec<(String, String, String)> {
     p.iter()
-        .map(|r| (r.name.clone(), format!("{:.1}%", r.cpu), format::mem_bytes(r.rss)))
+        .map(|r| {
+            (
+                r.name.clone(),
+                format!("{:.1}%", r.cpu),
+                format::mem_bytes(r.rss),
+            )
+        })
         .collect()
 }
 
@@ -96,10 +109,21 @@ mod tests {
     #[test]
     fn process_rows() {
         let s = Snapshot {
-            processes: Some(vec![ProcRow { pid: 1, cpu: 12.34, rss: 300 << 20, name: "WindowServer".into() }]),
+            processes: Some(vec![ProcRow {
+                pid: 1,
+                cpu: 12.34,
+                rss: 300 << 20,
+                name: "WindowServer".into(),
+            }]),
             ..Default::default()
         };
-        assert_eq!(proc_rows(s.processes.as_deref().unwrap_or(&[])), vec![("WindowServer".to_string(), "12.3%".to_string(), "300 MB".to_string())]);
+        assert_eq!(
+            proc_rows(s.processes.as_deref().unwrap_or(&[])),
+            vec![(
+                "WindowServer".to_string(),
+                "12.3%".to_string(),
+                "300 MB".to_string()
+            )]
+        );
     }
-
 }

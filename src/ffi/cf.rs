@@ -106,14 +106,17 @@ pub fn as_i64(v: &CFType) -> Option<i64> {
 }
 
 pub fn as_f64(v: &CFType) -> Option<f64> {
-    v.downcast_ref::<CFNumber>().and_then(|n| n.as_f64().or_else(|| n.as_i64().map(|i| i as f64)))
+    v.downcast_ref::<CFNumber>()
+        .and_then(|n| n.as_f64().or_else(|| n.as_i64().map(|i| i as f64)))
 }
 
 pub fn as_bool(v: &CFType) -> Option<bool> {
     if let Some(b) = v.downcast_ref::<CFBoolean>() {
         return Some(b.as_bool());
     }
-    v.downcast_ref::<CFNumber>().and_then(|n| n.as_i64()).map(|i| i != 0)
+    v.downcast_ref::<CFNumber>()
+        .and_then(|n| n.as_i64())
+        .map(|i| i != 0)
 }
 
 pub fn as_string(v: &CFType) -> Option<String> {

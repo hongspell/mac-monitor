@@ -19,7 +19,14 @@ const ROW: f64 = 17.0;
 const DIAL_N: usize = 31;
 const DIAL_D: f64 = 58.0;
 
-const TAGS: [(&str, &str); 6] = [("MEM", "02"), ("TEMP", "03"), ("NET", "04"), ("DISK", "05"), ("BAT", "06"), ("GPU", "07")];
+const TAGS: [(&str, &str); 6] = [
+    ("MEM", "02"),
+    ("TEMP", "03"),
+    ("NET", "04"),
+    ("DISK", "05"),
+    ("BAT", "06"),
+    ("GPU", "07"),
+];
 
 fn hair(p: &Palette) -> Tok {
     p.inka(if p.dark { 0.16 } else { 0.14 })
@@ -77,7 +84,10 @@ struct Parts {
 }
 
 fn voice_font() -> (Retained<NSFont>, Retained<NSFont>) {
-    (font(Face::Serif, 14.5, W::Regular), font(Face::Digits, 14.5, W::Semibold))
+    (
+        font(Face::Serif, 14.5, W::Regular),
+        font(Face::Digits, 14.5, W::Semibold),
+    )
 }
 
 fn led_rect(cpu: NSRect, i: usize, n: usize) -> NSRect {
@@ -89,23 +99,48 @@ fn led_rect(cpu: NSRect, i: usize, n: usize) -> NSRect {
 }
 
 fn ruler_rect(cpu: NSRect) -> NSRect {
-    rect(cpu.origin.x + PAD, cpu.origin.y + 84.0, cpu.size.width - 2.0 * PAD, 9.0)
+    rect(
+        cpu.origin.x + PAD,
+        cpu.origin.y + 84.0,
+        cpu.size.width - 2.0 * PAD,
+        9.0,
+    )
 }
 
 fn ring_rect(c: NSRect) -> NSRect {
-    rect(c.origin.x + c.size.width - PAD - 42.0, c.origin.y + 26.0, 42.0, 42.0)
+    rect(
+        c.origin.x + c.size.width - PAD - 42.0,
+        c.origin.y + 26.0,
+        42.0,
+        42.0,
+    )
 }
 
 fn dial_rect(c: NSRect) -> NSRect {
-    rect(c.origin.x + c.size.width - 10.0 - DIAL_D, c.origin.y + 24.0, DIAL_D, DIAL_D)
+    rect(
+        c.origin.x + c.size.width - 10.0 - DIAL_D,
+        c.origin.y + 24.0,
+        DIAL_D,
+        DIAL_D,
+    )
 }
 
 fn bar_rect(c: NSRect) -> NSRect {
-    rect(c.origin.x + PAD, c.origin.y + 61.0, c.size.width - 2.0 * PAD, 6.0)
+    rect(
+        c.origin.x + PAD,
+        c.origin.y + 61.0,
+        c.size.width - 2.0 * PAD,
+        6.0,
+    )
 }
 
 fn gruler_rect(c: NSRect) -> NSRect {
-    rect(c.origin.x + PAD, c.origin.y + 59.0, c.size.width - 2.0 * PAD, 9.0)
+    rect(
+        c.origin.x + PAD,
+        c.origin.y + 59.0,
+        c.size.width - 2.0 * PAD,
+        9.0,
+    )
 }
 
 fn dial_angle(f: f64) -> f64 {
@@ -181,44 +216,95 @@ impl PanelRenderer for Panel {
         // 内层圆角 = 外层 16 − 内边距 10
         glass(d, 6.0, c);
         let mf = font(Face::Mono, 9.5, W::Medium);
-        text("STATUS / 00", &mf, p.ink3, l.star.x + 11.0, d.origin.y + 12.0);
+        text(
+            "STATUS / 00",
+            &mf,
+            p.ink3,
+            l.star.x + 11.0,
+            d.origin.y + 12.0,
+        );
         p.lamp(m.insight.level).color().setFill();
-        NSBezierPath::bezierPathWithOvalInRect(rect(l.lamp.x - 3.0, l.lamp.y - 3.0, 6.0, 6.0)).fill();
+        NSBezierPath::bezierPathWithOvalInRect(rect(l.lamp.x - 3.0, l.lamp.y - 3.0, 6.0, 6.0))
+            .fill();
         if basis {
-            text(&m.insight.basis, &font(Face::Mono, 9.5, W::Regular), p.ink3, l.voice.origin.x, l.basis_y);
+            text(
+                &m.insight.basis,
+                &font(Face::Mono, 9.5, W::Regular),
+                p.ink3,
+                l.voice.origin.x,
+                l.basis_y,
+            );
         }
         let loading = super::loading(m);
         if loading {
-            skel(rect(l.voice.origin.x, l.voice.origin.y + 2.0, l.voice.size.width * 0.9, 11.0), p);
+            skel(
+                rect(
+                    l.voice.origin.x,
+                    l.voice.origin.y + 2.0,
+                    l.voice.size.width * 0.9,
+                    11.0,
+                ),
+                p,
+            );
         }
         // CPU / 01
         let cp = l.cpu;
         hair_bevel(0.0, cp.origin.y, W_PANEL, p);
         tag("CPU", "01", p, PAD, cp.origin.y + 12.0, W_PANEL - PAD);
         let dw = text_w("0", &font(Face::Mono, 40.0, W::Light)).ceil();
-        text("%", &font(Face::Mono, 12.0, W::Regular), p.ink2, PAD + 3.0 * dw + 4.0, cp.origin.y + 54.0);
+        text(
+            "%",
+            &font(Face::Mono, 12.0, W::Regular),
+            p.ink2,
+            PAD + 3.0 * dw + 4.0,
+            cp.origin.y + 54.0,
+        );
         if loading {
             skel(rect(PAD, cp.origin.y + 30.0, 110.0, 34.0), p);
         }
         // LED 底槽
-        let n: usize = m.cpu.groups.iter().map(|g| g.cores.len()).sum::<usize>().max(1);
+        let n: usize = m
+            .cpu
+            .groups
+            .iter()
+            .map(|g| g.cores.len())
+            .sum::<usize>()
+            .max(1);
         for i in 0..n {
             fill(led_rect(cp, i, n), 2.0, p.inka(0.08));
         }
         let lr = led_rect(cp, 0, n);
         let sm = font(Face::Mono, 9.0, W::Regular);
         if let Some(g) = m.cpu.groups.first() {
-            text(&format!("P {}", g.avg.trim_end_matches('%')), &sm, p.ink3, lr.origin.x, lr.origin.y + 20.0);
+            text(
+                &format!("P {}", g.avg.trim_end_matches('%')),
+                &sm,
+                p.ink3,
+                lr.origin.x,
+                lr.origin.y + 20.0,
+            );
         }
         if let Some(g) = m.cpu.groups.get(1) {
-            text_r(&format!("E {}", g.avg.trim_end_matches('%')), &sm, p.ink3, cp.size.width - PAD, lr.origin.y + 20.0);
+            text_r(
+                &format!("E {}", g.avg.trim_end_matches('%')),
+                &sm,
+                p.ink3,
+                cp.size.width - PAD,
+                lr.origin.y + 20.0,
+            );
         }
         let rr = ruler_rect(cp);
         ruler(rr, m.cpu.total, 51, 5, p, p.data(m.cpu.level));
         for (i, s) in ["0", "25", "50", "75", "100"].iter().enumerate() {
             let x = rr.origin.x + rr.size.width * i as f64 / 4.0;
             let w = text_w(s, &sm);
-            text(s, &sm, p.ink3, (x - w / 2.0).clamp(rr.origin.x, rr.origin.x + rr.size.width - w), rr.origin.y + 18.0);
+            text(
+                s,
+                &sm,
+                p.ink3,
+                (x - w / 2.0).clamp(rr.origin.x, rr.origin.x + rr.size.width - w),
+                rr.origin.y + 18.0,
+            );
         }
         if let Some(r) = l.cpu_detail {
             detail_block(r, &detail_summary(CardId::Cpu, m), &m.cpu.detail, c);
@@ -248,13 +334,25 @@ impl PanelRenderer for Panel {
         let mono = font(Face::Mono, 11.0, W::Regular);
         if let Some((name, cpu, mem)) = m.procs.first() {
             let mut x = PAD + w0 + 10.0;
-            x += text(&short(&name.to_uppercase(), 16), &font(Face::Mono, 11.0, W::Medium), p.ink, x, ty - 1.5) + 8.0;
+            x += text(
+                &short(&name.to_uppercase(), 16),
+                &font(Face::Mono, 11.0, W::Medium),
+                p.ink,
+                x,
+                ty - 1.5,
+            ) + 8.0;
             x += text(cpu, &mono, p.clay, x, ty - 1.5) + 8.0;
             text(mem, &mono, p.ink2, x, ty - 1.5);
         } else {
             text(DASH, &mono, p.ink2, PAD + w0 + 10.0, ty - 1.5);
         }
-        text_r("⋯", &font(Face::Sans, 14.0, W::Semibold), p.ink2, W_PANEL - PAD, ty - 4.0);
+        text_r(
+            "⋯",
+            &font(Face::Sans, 14.0, W::Semibold),
+            p.ink2,
+            W_PANEL - PAD,
+            ty - 4.0,
+        );
         if let Some(r) = l.procs {
             hline(0.0, r.origin.y, W_PANEL, hl);
             for (k, (name, cpu, mem)) in m.procs.iter().enumerate() {
@@ -268,7 +366,12 @@ impl PanelRenderer for Panel {
 
     fn hit(&self, x: f64, y: f64) -> Hit {
         let l = &self.l;
-        let inside = |r: &NSRect| x >= r.origin.x && x < r.origin.x + r.size.width && y >= r.origin.y && y < r.origin.y + r.size.height;
+        let inside = |r: &NSRect| {
+            x >= r.origin.x
+                && x < r.origin.x + r.size.width
+                && y >= r.origin.y
+                && y < r.origin.y + r.size.height
+        };
         if inside(&l.display) {
             return Hit::Summary;
         }
@@ -281,7 +384,9 @@ impl PanelRenderer for Panel {
         if inside(&l.cpu) {
             return Hit::Card(CardId::Cpu);
         }
-        (0..6).find(|i| inside(&l.cells[*i])).map_or(Hit::None, |i| Hit::Card(CARD_ORDER[i]))
+        (0..6)
+            .find(|i| inside(&l.cells[*i]))
+            .map_or(Hit::None, |i| Hit::Card(CARD_ORDER[i]))
     }
 
     fn card_rect(&self, id: CardId) -> Option<NSRect> {
@@ -337,7 +442,12 @@ impl PanelRenderer for Panel {
             let cpu = Odo::new(overlay, s, font(Face::Mono, 40.0, W::Light), c.p.ink)?;
             let mut odos = vec![];
             for _ in 0..6 {
-                odos.push(Odo::new(overlay, s, font(Face::Mono, 24.0, W::Light), c.p.ink)?);
+                odos.push(Odo::new(
+                    overlay,
+                    s,
+                    font(Face::Mono, 24.0, W::Light),
+                    c.p.ink,
+                )?);
             }
             let cpu_ptr = ca::shape(s)?;
             let gpu_ptr = ca::shape(s)?;
@@ -354,7 +464,23 @@ impl PanelRenderer for Panel {
                 ca::add(overlay, &t);
                 dial.push(t);
             }
-            Some(Parts { overlay: overlay.clone(), star, voice, cpu, odos, leds: vec![], cpu_ptr, gpu_ptr, ring, ring_track, dial, dial_lit: usize::MAX, needle, bat, shown: false })
+            Some(Parts {
+                overlay: overlay.clone(),
+                star,
+                voice,
+                cpu,
+                odos,
+                leds: vec![],
+                cpu_ptr,
+                gpu_ptr,
+                ring,
+                ring_track,
+                dial,
+                dial_lit: usize::MAX,
+                needle,
+                bat,
+                shown: false,
+            })
         };
         self.parts = mk(s);
     }
@@ -363,7 +489,9 @@ impl PanelRenderer for Panel {
         let l = self.l;
         let p = c.p;
         let odo_pos: Vec<NSPoint> = (0..6).map(|i| self.odo_pos(i)).collect();
-        let Some(pt) = self.parts.as_mut() else { return };
+        let Some(pt) = self.parts.as_mut() else {
+            return;
+        };
         let loading = super::loading(m);
         // 摘要
         let (vf, nf) = voice_font();
@@ -374,8 +502,18 @@ impl PanelRenderer for Panel {
             pt.star.think();
         }
         // CPU
-        let cpu_s = if m.cpu.value == DASH { "---".to_string() } else { format!("{:0>3}", m.cpu.value) };
-        pt.cpu.set(&cpu_s, PAD, l.cpu.origin.y + 30.0, p.value(m.cpu.level), animate);
+        let cpu_s = if m.cpu.value == DASH {
+            "---".to_string()
+        } else {
+            format!("{:0>3}", m.cpu.value)
+        };
+        pt.cpu.set(
+            &cpu_s,
+            PAD,
+            l.cpu.origin.y + 30.0,
+            p.value(m.cpu.level),
+            animate,
+        );
         pt.cpu.hide(loading);
         let n: usize = m.cpu.groups.iter().map(|g| g.cores.len()).sum();
         if pt.leds.len() != n {
@@ -390,13 +528,23 @@ impl PanelRenderer for Panel {
                 }
             }
         }
-        let cores: Vec<u8> = m.cpu.groups.iter().flat_map(|g| g.cores.iter().copied()).collect();
+        let cores: Vec<u8> = m
+            .cpu
+            .groups
+            .iter()
+            .flat_map(|g| g.cores.iter().copied())
+            .collect();
         for (i, (led, v)) in pt.leds.iter().zip(&cores).enumerate() {
             let r = led_rect(l.cpu, i, n.max(1));
             let h = r.size.height * f64::from(*v) / 100.0;
             let fr = rect(r.origin.x, r.origin.y + r.size.height - h, r.size.width, h);
             ca::no_actions(|| {
-                ca::set_background(led, &p.data(Level::Calm).a(if *v < 10 { 0.35 } else { 1.0 }).color());
+                ca::set_background(
+                    led,
+                    &p.data(Level::Calm)
+                        .a(if *v < 10 { 0.35 } else { 1.0 })
+                        .color(),
+                );
             });
             set_frame_anim(led, fr, animate);
         }
@@ -405,7 +553,11 @@ impl PanelRenderer for Panel {
         pointer(&pt.cpu_ptr, rr, m.cpu.total, p.data(m.cpu.level), animate);
         // 6 个表头的数值
         for (i, card) in m.cards.iter().enumerate() {
-            let s = if card.value == DASH { DASH.to_string() } else { card.value.clone() };
+            let s = if card.value == DASH {
+                DASH.to_string()
+            } else {
+                card.value.clone()
+            };
             pt.odos[i].set(&s, odo_pos[i].x, odo_pos[i].y, p.value(card.level), animate);
             pt.odos[i].hide(loading);
         }
@@ -442,11 +594,16 @@ impl PanelRenderer for Panel {
         let temp = &m.cards[1];
         let dr = dial_rect(l.cells[1]);
         let tf = f64::from(temp.frac());
-        let lit = ((tf * (DIAL_N - 1) as f64) + 1e-6).floor() as usize + usize::from(temp.value != DASH);
+        let lit =
+            ((tf * (DIAL_N - 1) as f64) + 1e-6).floor() as usize + usize::from(temp.value != DASH);
         let col = p.data(temp.level);
         let (cx, cy, r1) = (DIAL_D / 2.0, DIAL_D / 2.0, DIAL_D / 2.0 - 2.0);
         let r2 = r1 - 7.0;
-        let old = if pt.dial_lit == usize::MAX { lit } else { pt.dial_lit };
+        let old = if pt.dial_lit == usize::MAX {
+            lit
+        } else {
+            pt.dial_lit
+        };
         for (i, t) in pt.dial.iter().enumerate() {
             let a = dial_angle(i as f64 / (DIAL_N - 1) as f64);
             let b = NSBezierPath::bezierPath();
@@ -457,7 +614,11 @@ impl PanelRenderer for Panel {
                 ca::set_frame(t, dr);
                 ca::set_path(t, &b);
                 ca::set_fill(t, None);
-                ca::set_stroke(t, Some(&if on { col } else { p.inka(0.26) }.color()), if i % 5 == 0 { 1.6 } else { 1.1 });
+                ca::set_stroke(
+                    t,
+                    Some(&if on { col } else { p.inka(0.26) }.color()),
+                    if i % 5 == 0 { 1.6 } else { 1.1 },
+                );
             });
             // 新点亮/熄灭的格子按方向逐个过渡
             if animate && (i < lit) != (i < old) {
@@ -470,12 +631,20 @@ impl PanelRenderer for Panel {
         let needle = NSBezierPath::bezierPath();
         needle.moveToPoint(NSPoint::new(DIAL_D / 2.0, DIAL_D / 2.0));
         needle.lineToPoint(NSPoint::new(DIAL_D / 2.0 + (r2 - 4.0), DIAL_D / 2.0));
-        needle.appendBezierPathWithOvalInRect(rect(DIAL_D / 2.0 - 2.6, DIAL_D / 2.0 - 2.6, 5.2, 5.2));
+        needle.appendBezierPathWithOvalInRect(rect(
+            DIAL_D / 2.0 - 2.6,
+            DIAL_D / 2.0 - 2.6,
+            5.2,
+            5.2,
+        ));
         let ang = dial_angle(tf);
         ca::no_actions(|| {
             // 旋转过的图层不能设 frame：用 bounds + position（中心）。
             ca::set_bounds(&pt.needle, rect(0.0, 0.0, DIAL_D, DIAL_D));
-            ca::set_position(&pt.needle, NSPoint::new(dr.origin.x + DIAL_D / 2.0, dr.origin.y + DIAL_D / 2.0));
+            ca::set_position(
+                &pt.needle,
+                NSPoint::new(dr.origin.x + DIAL_D / 2.0, dr.origin.y + DIAL_D / 2.0),
+            );
             ca::set_path(&pt.needle, &needle);
             ca::set_stroke(&pt.needle, Some(&col.color()), 1.6);
             ca::set_fill(&pt.needle, Some(&col.color()));
@@ -488,10 +657,21 @@ impl PanelRenderer for Panel {
             ca::set_corner_radius(&pt.bat, 3.0);
             ca::set_background(&pt.bat, &p.data(bat.level).color());
         });
-        let bw = (br.size.width * f64::from(bat.frac())).max(if bat.frac() > 0.0 { 6.0 } else { 0.0 });
-        set_frame_anim(&pt.bat, rect(br.origin.x, br.origin.y, bw, br.size.height), animate);
+        let bw =
+            (br.size.width * f64::from(bat.frac())).max(if bat.frac() > 0.0 { 6.0 } else { 0.0 });
+        set_frame_anim(
+            &pt.bat,
+            rect(br.origin.x, br.origin.y, bw, br.size.height),
+            animate,
+        );
         // GPU 刻度尺指针
-        pointer(&pt.gpu_ptr, gruler_rect(l.cells[5]), m.cards[5].frac(), p.data(m.cards[5].level), animate);
+        pointer(
+            &pt.gpu_ptr,
+            gruler_rect(l.cells[5]),
+            m.cards[5].frac(),
+            p.data(m.cards[5].level),
+            animate,
+        );
         if !pt.shown {
             pt.shown = true;
         }
@@ -499,7 +679,10 @@ impl PanelRenderer for Panel {
 
     fn glass_rects(&self) -> Vec<(NSRect, f64)> {
         let mut v = vec![(self.l.display, 6.0)];
-        for r in [self.l.cpu_detail, self.l.detail.map(|d| d.1)].into_iter().flatten() {
+        for r in [self.l.cpu_detail, self.l.detail.map(|d| d.1)]
+            .into_iter()
+            .flatten()
+        {
             v.push((detail_glass(r), 6.0));
         }
         v
@@ -545,8 +728,18 @@ fn cell(i: usize, card: &Card, r: NSRect, c: &Ctx, active: bool) {
     if card.value == DASH {
         skel(rect(x + PAD, y + 30.0, 60.0, 20.0), p);
     } else {
-        let vw: f64 = card.value.chars().map(|ch| text_w(&ch.to_string(), &big).ceil()).sum();
-        text(card.unit, &unit_f, p.ink2, x + PAD + vw + 3.0, y + 28.0 + big.ascender() - unit_f.ascender());
+        let vw: f64 = card
+            .value
+            .chars()
+            .map(|ch| text_w(&ch.to_string(), &big).ceil())
+            .sum();
+        text(
+            card.unit,
+            &unit_f,
+            p.ink2,
+            x + PAD + vw + 3.0,
+            y + 28.0 + big.ascender() - unit_f.ascender(),
+        );
     }
     let sub_y = y + CELL_H - 12.0 - 12.0;
     let sub_f = font(Face::Mono, 10.5, W::Regular);
@@ -555,10 +748,20 @@ fn cell(i: usize, card: &Card, r: NSRect, c: &Ctx, active: bool) {
             // 示波器小窗：发丝网格 + 曲线
             let s = rect(x + PAD, y + 57.0, w - 2.0 * PAD, 16.0);
             for k in 0..=((s.size.width / 12.0) as i32) {
-                vline(s.origin.x + k as f64 * 12.0, s.origin.y, s.size.height, p.inka(0.06));
+                vline(
+                    s.origin.x + k as f64 * 12.0,
+                    s.origin.y,
+                    s.size.height,
+                    p.inka(0.06),
+                );
             }
             for k in 0..=2 {
-                hline(s.origin.x, s.origin.y + k as f64 * 8.0, s.size.width, p.inka(0.06));
+                hline(
+                    s.origin.x,
+                    s.origin.y + k as f64 * 8.0,
+                    s.size.width,
+                    p.inka(0.06),
+                );
             }
             if let Viz::Hist(h) = &card.viz {
                 spark(h, s, p.clay, 1.1);
@@ -573,7 +776,11 @@ fn cell(i: usize, card: &Card, r: NSRect, c: &Ctx, active: bool) {
             let sw = (br.size.width - g * (n as f64 - 1.0)) / n as f64;
             for k in 0..n {
                 let on = (k as f64 + 0.5) / n as f64 <= f64::from(card.frac());
-                fill(rect(br.origin.x + k as f64 * (sw + g), br.origin.y, sw, 8.0), 1.0, if on { p.ink2 } else { p.inka(0.12) });
+                fill(
+                    rect(br.origin.x + k as f64 * (sw + g), br.origin.y, sw, 8.0),
+                    1.0,
+                    if on { p.ink2 } else { p.inka(0.12) },
+                );
             }
         }
         CardId::Battery => fill(bar_rect(r), 3.0, p.inka(0.10)),
@@ -591,8 +798,22 @@ fn cell(i: usize, card: &Card, r: NSRect, c: &Ctx, active: bool) {
 fn detail_block(r: NSRect, summary: &str, rows: &[(String, String)], c: &Ctx) {
     let p = c.p;
     glass(detail_glass(r), 6.0, c);
-    text(summary, &font(Face::Serif, 13.0, W::Regular), p.ink, PAD, r.origin.y + 10.0);
-    detail_rows(rows, c, PAD, r.origin.y + 32.0, W_PANEL - 2.0 * PAD, ROW, 16.0);
+    text(
+        summary,
+        &font(Face::Serif, 13.0, W::Regular),
+        p.ink,
+        PAD,
+        r.origin.y + 10.0,
+    );
+    detail_rows(
+        rows,
+        c,
+        PAD,
+        r.origin.y + 32.0,
+        W_PANEL - 2.0 * PAD,
+        ROW,
+        16.0,
+    );
 }
 
 /// 明细块的玻璃：左右离面板边 10（圆角 6 与外层 16 同心），上下各收 4。
@@ -622,13 +843,49 @@ fn set_frame_anim(l: &Layer, to: NSRect, animate: bool) {
     let from: NSRect = unsafe { objc2::msg_send![&**l, frame] };
     ca::no_actions(|| ca::set_frame(l, to));
     if animate && from.size.width > 0.0 {
-        if (from.origin.x - to.origin.x).abs() > 0.1 || (from.size.width - to.size.width).abs() > 0.1 {
-            ca::animate_at(l, "position.x", from.origin.x + from.size.width / 2.0, to.origin.x + to.size.width / 2.0, 0.28, 0.0, true);
-            ca::animate_at(l, "bounds.size.width", from.size.width, to.size.width, 0.28, 0.0, true);
+        if (from.origin.x - to.origin.x).abs() > 0.1
+            || (from.size.width - to.size.width).abs() > 0.1
+        {
+            ca::animate_at(
+                l,
+                "position.x",
+                from.origin.x + from.size.width / 2.0,
+                to.origin.x + to.size.width / 2.0,
+                0.28,
+                0.0,
+                true,
+            );
+            ca::animate_at(
+                l,
+                "bounds.size.width",
+                from.size.width,
+                to.size.width,
+                0.28,
+                0.0,
+                true,
+            );
         }
-        if (from.origin.y - to.origin.y).abs() > 0.1 || (from.size.height - to.size.height).abs() > 0.1 {
-            ca::animate_at(l, "position.y", from.origin.y + from.size.height / 2.0, to.origin.y + to.size.height / 2.0, 0.28, 0.0, true);
-            ca::animate_at(l, "bounds.size.height", from.size.height, to.size.height, 0.28, 0.0, true);
+        if (from.origin.y - to.origin.y).abs() > 0.1
+            || (from.size.height - to.size.height).abs() > 0.1
+        {
+            ca::animate_at(
+                l,
+                "position.y",
+                from.origin.y + from.size.height / 2.0,
+                to.origin.y + to.size.height / 2.0,
+                0.28,
+                0.0,
+                true,
+            );
+            ca::animate_at(
+                l,
+                "bounds.size.height",
+                from.size.height,
+                to.size.height,
+                0.28,
+                0.0,
+                true,
+            );
         }
     }
 }
@@ -636,8 +893,7 @@ fn set_frame_anim(l: &Layer, to: NSRect, animate: bool) {
 fn set_rotation(l: &Layer, ang: f64, animate: bool) {
     // SAFETY: KVC 读取当前旋转角。
     let cur: f64 = unsafe {
-        let v: Option<Retained<objc2_foundation::NSNumber>> =
-            objc2::msg_send![&**l, valueForKeyPath: &*objc2_foundation::NSString::from_str("transform.rotation.z")];
+        let v: Option<Retained<objc2_foundation::NSNumber>> = objc2::msg_send![&**l, valueForKeyPath: &*objc2_foundation::NSString::from_str("transform.rotation.z")];
         v.map_or(0.0, |n| n.as_f64())
     };
     ca::no_actions(|| ca::set_kv(l, "transform.rotation.z", ang));
@@ -664,14 +920,32 @@ impl DeskRenderer for Desk {
         let p = c.p;
         let r = rect(0.0, 0.0, DESK.width, DESK.height);
         panel_base(r, 16.0, c);
-        stroke(r, 16.0, if editing { 2.0 } else { 1.0 }, if editing { p.clay } else { hair(p) });
+        stroke(
+            r,
+            16.0,
+            if editing { 2.0 } else { 1.0 },
+            if editing { p.clay } else { hair(p) },
+        );
         let f = font(Face::Mono, 9.5, W::Medium);
         text("CPU / 01", &f, p.ink3, PAD + 16.0, 12.0);
         p.lamp(m.level).color().setFill();
         NSBezierPath::bezierPathWithOvalInRect(rect(DESK.width - PAD - 6.0, 13.0, 6.0, 6.0)).fill();
         let dw = text_w("0", &font(Face::Mono, 34.0, W::Light)).ceil();
-        text("%", &font(Face::Mono, 12.0, W::Regular), p.ink2, PAD + 3.0 * dw + 4.0, 46.0);
-        ruler(rect(128.0, 40.0, DESK.width - PAD - 128.0, 9.0), m.total, 29, 4, p, p.data(m.cpu_level));
+        text(
+            "%",
+            &font(Face::Mono, 12.0, W::Regular),
+            p.ink2,
+            PAD + 3.0 * dw + 4.0,
+            46.0,
+        );
+        ruler(
+            rect(128.0, 40.0, DESK.width - PAD - 128.0, 9.0),
+            m.total,
+            29,
+            4,
+            p,
+            p.data(m.cpu_level),
+        );
         let top = 74.0;
         hline(0.0, top, DESK.width, hair(p));
         let cw = DESK.width / 4.0;
@@ -683,14 +957,24 @@ impl DeskRenderer for Desk {
                 vline(x, top, DESK.height - top, hair(p));
             }
             text(tags[i], &f, p.ink3, x + 10.0, top + 10.0);
-            let s = if i == 2 { val.trim_end_matches("/s").to_string() } else { val.clone() };
+            let s = if i == 2 {
+                val.trim_end_matches("/s").to_string()
+            } else {
+                val.clone()
+            };
             text(&s, &v, p.value(*lv), x + 10.0, top + 25.0);
         }
     }
 
     fn attach(&mut self, overlay: &Layer, c: &Ctx) {
         let s = c.scale;
-        self.parts = (|| Some((Star::new(overlay, s, 5.0)?, Odo::new(overlay, s, font(Face::Mono, 34.0, W::Light), c.p.ink)?, ca::shape(s)?)))();
+        self.parts = (|| {
+            Some((
+                Star::new(overlay, s, 5.0)?,
+                Odo::new(overlay, s, font(Face::Mono, 34.0, W::Light), c.p.ink)?,
+                ca::shape(s)?,
+            ))
+        })();
         if let Some((_, _, ptr)) = &self.parts {
             ca::add(overlay, ptr);
         }
@@ -698,11 +982,23 @@ impl DeskRenderer for Desk {
 
     fn sync(&mut self, m: &DeskModel, c: &Ctx, animate: bool) {
         let p = c.p;
-        let Some((star, odo, ptr)) = self.parts.as_mut() else { return };
+        let Some((star, odo, ptr)) = self.parts.as_mut() else {
+            return;
+        };
         star.place(PAD + 5.0, 16.5, p.clay);
-        let s = if m.cpu == DASH { "---".to_string() } else { format!("{:0>3}", m.cpu) };
+        let s = if m.cpu == DASH {
+            "---".to_string()
+        } else {
+            format!("{:0>3}", m.cpu)
+        };
         odo.set(&s, PAD, 30.0, p.value(m.cpu_level), animate);
-        pointer(ptr, rect(128.0, 40.0, DESK.width - PAD - 128.0, 9.0), m.total, p.data(m.cpu_level), animate);
+        pointer(
+            ptr,
+            rect(128.0, 40.0, DESK.width - PAD - 128.0, 9.0),
+            m.total,
+            p.data(m.cpu_level),
+            animate,
+        );
     }
 
     fn dirty(&self, a: &DeskModel, b: &DeskModel) -> Option<Vec<NSRect>> {

@@ -1,5 +1,8 @@
 # mac-monitor 界面设计规范 v2：三套可切换风格
 
+> 说明：本项目的视觉设计是独立设计，与 Anthropic 没有任何关联，也未获其认可；文中“Claude 风格”只是开发过程中对视觉方向（暖色纸面、陶土橙强调色、衬线体摘要）的内部称呼，没有使用任何 Claude/Anthropic 标志。
+> Note: this is an independent design, not affiliated with or endorsed by Anthropic. "Claude style" is only an internal nickname for the visual direction (warm paper tones, terracotta accent, serif summary); no Claude/Anthropic logos are used.
+
 > 2026-12-01。用户看过 HTML 概念稿（`concepts/index.html`）后决定三个概念全部保留，做成可以自由切换的三套风格：
 > **仪器 Instrument（默认）**、**场 Field**、**来信 Correspondence**。本文件取代 v1（青紫渐变版，D-037 已作废；v1 全文见 git 历史 `4b0bb13`）。
 > 调研见 `research.md`；决定记录见 `.claude/context/decisions.md` D-035 至 D-039；实测见 `.claude/context/progress.md`。

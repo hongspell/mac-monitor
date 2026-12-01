@@ -5,9 +5,9 @@
 use std::ffi::CStr;
 
 use objc2::encode::{Encode, Encoding, RefEncode};
+use objc2::msg_send;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject};
-use objc2::msg_send;
 use objc2_app_kit::{NSBezierPath, NSColor};
 use objc2_foundation::{NSNumber, NSPoint, NSRect, NSString};
 
@@ -102,7 +102,8 @@ pub fn set_contents(l: &AnyObject, image: *const std::ffi::c_void) {
 /// 用 KVC 直接设置（例如 "transform.rotation.z"、"instanceCount"）。
 pub fn set_kv(l: &AnyObject, key: &str, v: f64) {
     unsafe {
-        let _: () = msg_send![l, setValue: &*NSNumber::new_f64(v), forKeyPath: &*NSString::from_str(key)];
+        let _: () =
+            msg_send![l, setValue: &*NSNumber::new_f64(v), forKeyPath: &*NSString::from_str(key)];
     }
 }
 pub fn set_position(l: &AnyObject, p: NSPoint) {
@@ -120,10 +121,24 @@ const SPRING_STIFFNESS: f64 = 320.0;
 const SPRING_DAMPING: f64 = 24.0;
 
 /// 一次性动画：`delay` 秒后开始（之前保持 from 值），时间曲线用名字或 SPRING。
-pub fn animate_at(l: &AnyObject, key: &str, from: f64, to: f64, secs: f64, delay: f64, spring: bool) {
-    let Some(cls) = class(c"CABasicAnimation") else { return };
+pub fn animate_at(
+    l: &AnyObject,
+    key: &str,
+    from: f64,
+    to: f64,
+    secs: f64,
+    delay: f64,
+    spring: bool,
+) {
+    let Some(cls) = class(c"CABasicAnimation") else {
+        return;
+    };
     unsafe {
-        let spring_cls = if spring { class(c"CASpringAnimation") } else { None };
+        let spring_cls = if spring {
+            class(c"CASpringAnimation")
+        } else {
+            None
+        };
         let a: Option<Retained<AnyObject>> = match spring_cls {
             Some(sc) => msg_send![sc, animationWithKeyPath: &*NSString::from_str(key)],
             None => msg_send![cls, animationWithKeyPath: &*NSString::from_str(key)],
@@ -203,10 +218,19 @@ pub fn set_stroke_end(l: &AnyObject, v: f64) {
 }
 
 /// 渐变层：颜色、起止点（单位坐标），`radial` 为径向渐变。
-pub fn set_gradient(l: &AnyObject, colors: &[&NSColor], start: (f64, f64), end: (f64, f64), radial: bool) {
+pub fn set_gradient(
+    l: &AnyObject,
+    colors: &[&NSColor],
+    start: (f64, f64),
+    end: (f64, f64),
+    radial: bool,
+) {
     unsafe {
-        let ptrs: Vec<*const AnyObject> = colors.iter().map(|c| cg(c).cast::<AnyObject>()).collect();
-        let Some(arr_cls) = class(c"NSArray") else { return };
+        let ptrs: Vec<*const AnyObject> =
+            colors.iter().map(|c| cg(c).cast::<AnyObject>()).collect();
+        let Some(arr_cls) = class(c"NSArray") else {
+            return;
+        };
         let arr: Option<Retained<AnyObject>> =
             msg_send![arr_cls, arrayWithObjects: ptrs.as_ptr(), count: ptrs.len()];
         if let Some(arr) = arr {
@@ -231,9 +255,12 @@ fn timing(name: &str) -> Option<Retained<AnyObject>> {
 
 /// 基本动画：`key` 从 `from` 到 `to`。`repeat` 为真时无限往返（呼吸）。
 pub fn animate(l: &AnyObject, key: &str, from: f64, to: f64, secs: f64, ease: &str, repeat: bool) {
-    let Some(cls) = class(c"CABasicAnimation") else { return };
+    let Some(cls) = class(c"CABasicAnimation") else {
+        return;
+    };
     unsafe {
-        let a: Option<Retained<AnyObject>> = msg_send![cls, animationWithKeyPath: &*NSString::from_str(key)];
+        let a: Option<Retained<AnyObject>> =
+            msg_send![cls, animationWithKeyPath: &*NSString::from_str(key)];
         let Some(a) = a else { return };
         let _: () = msg_send![&a, setFromValue: &*NSNumber::new_f64(from)];
         let _: () = msg_send![&a, setToValue: &*NSNumber::new_f64(to)];
@@ -248,7 +275,6 @@ pub fn animate(l: &AnyObject, key: &str, from: f64, to: f64, secs: f64, ease: &s
         let _: () = msg_send![l, addAnimation: &*a, forKey: &*NSString::from_str(key)];
     }
 }
-
 
 /// 在指定时长的事务里执行 f（属性改动按这个时长做隐式动画）。
 pub fn with_duration(secs: f64, f: impl FnOnce()) {

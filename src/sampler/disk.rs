@@ -20,8 +20,21 @@ pub fn summarize(raw: Vec<RawVolume>) -> Vec<VolumeSnap> {
         .filter_map(|r| {
             let total = r.total.filter(|t| *t > 0)?;
             let available = r.available?.min(total);
-            let name = if r.name.is_empty() { r.path.clone() } else { r.name };
-            Some((r.is_root, VolumeSnap { name, path: r.path, total, available, used: total - available }))
+            let name = if r.name.is_empty() {
+                r.path.clone()
+            } else {
+                r.name
+            };
+            Some((
+                r.is_root,
+                VolumeSnap {
+                    name,
+                    path: r.path,
+                    total,
+                    available,
+                    used: total - available,
+                },
+            ))
         })
         .collect();
     v.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.name.cmp(&b.1.name)));
@@ -46,7 +59,13 @@ mod tests {
     use super::*;
 
     fn raw(name: &str, root: bool, total: Option<u64>, avail: Option<u64>) -> RawVolume {
-        RawVolume { name: name.into(), path: format!("/Volumes/{name}"), is_root: root, total, available: avail }
+        RawVolume {
+            name: name.into(),
+            path: format!("/Volumes/{name}"),
+            is_root: root,
+            total,
+            available: avail,
+        }
     }
 
     #[test]
@@ -79,5 +98,3 @@ mod tests {
         assert!(v[0].total > 100_000_000_000);
     }
 }
-
-

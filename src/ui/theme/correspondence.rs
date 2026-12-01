@@ -38,7 +38,10 @@ pub struct Panel {
 }
 
 fn voice_font() -> (Retained<NSFont>, Retained<NSFont>) {
-    (font(Face::Serif, 16.0, W::Regular), font(Face::Digits, 16.0, W::Semibold))
+    (
+        font(Face::Serif, 16.0, W::Regular),
+        font(Face::Digits, 16.0, W::Semibold),
+    )
 }
 
 fn row_card(m: &DashModel, i: usize) -> Option<&Card> {
@@ -51,14 +54,23 @@ fn row_id(i: usize) -> CardId {
 
 fn ps_text(m: &DashModel) -> String {
     match m.procs.first() {
-        Some((n, c, mem)) => format!("{} {}", t(m.lang, Key::PostScript), tf(m.lang, Key::BusiestFmt, &[n, c, mem])),
+        Some((n, c, mem)) => format!(
+            "{} {}",
+            t(m.lang, Key::PostScript),
+            tf(m.lang, Key::BusiestFmt, &[n, c, mem])
+        ),
         None => format!("{} {}", t(m.lang, Key::PostScript), DASH),
     }
 }
 
 /// 摘要区的一层极淡的同材质底：离面板边 10，圆角 6（与外层 16 同心）。
 fn summary_glass(l: &Lay) -> NSRect {
-    rect(10.0, l.voice.origin.y - 10.0, W_PANEL - 20.0, l.rule_y - 6.0 - (l.voice.origin.y - 10.0))
+    rect(
+        10.0,
+        l.voice.origin.y - 10.0,
+        W_PANEL - 20.0,
+        l.rule_y - 6.0 - (l.voice.origin.y - 10.0),
+    )
 }
 
 impl PanelRenderer for Panel {
@@ -70,7 +82,12 @@ impl PanelRenderer for Panel {
         let mut l = Lay::default();
         let (vf, nf) = voice_font();
         let vw = W_PANEL - 2.0 * PAD;
-        let th = text_h(&insight_text(&m.insight.tokens, &vf, LIGHT.ink, &nf, LIGHT.clay), vw).max(24.0) + 3.0;
+        let th = text_h(
+            &insight_text(&m.insight.tokens, &vf, LIGHT.ink, &nf, LIGHT.clay),
+            vw,
+        )
+        .max(24.0)
+            + 3.0;
         l.star = NSPoint::new(PAD + 8.0, 26.0);
         l.voice = rect(PAD, 46.0, vw, th);
         l.basis_y = 46.0 + th + 6.0;
@@ -88,7 +105,11 @@ impl PanelRenderer for Panel {
                 y += h + 4.0;
             }
         }
-        let ps = astr(&ps_text(m), &font(Face::Serif, 13.5, W::Regular), LIGHT.ink2);
+        let ps = astr(
+            &ps_text(m),
+            &font(Face::Serif, 13.5, W::Regular),
+            LIGHT.ink2,
+        );
         let ph = text_h(&ps, W_PANEL - 2.0 * PAD);
         l.ps = rect(PAD, y + 8.0, W_PANEL - 2.0 * PAD, ph);
         y += 8.0 + ph;
@@ -109,16 +130,50 @@ impl PanelRenderer for Panel {
         let l = &self.l;
         panel_base(rect(0.0, 0.0, W_PANEL, l.h), 16.0, c);
         glass(summary_glass(l), 6.0, c);
-        let head = format!("{} · {}", t(m.lang, Key::FromMac), if m.lang == crate::i18n::Lang::Zh { "刚刚" } else { "just now" });
-        text(&head.to_uppercase(), &font(Face::Sans, 10.5, W::Medium), p.ink3, PAD + 24.0, 20.0);
-        text_r("⋯", &font(Face::Sans, 15.0, W::Semibold), p.ink2, W_PANEL - PAD, 16.0);
+        let head = format!(
+            "{} · {}",
+            t(m.lang, Key::FromMac),
+            if m.lang == crate::i18n::Lang::Zh {
+                "刚刚"
+            } else {
+                "just now"
+            }
+        );
+        text(
+            &head.to_uppercase(),
+            &font(Face::Sans, 10.5, W::Medium),
+            p.ink3,
+            PAD + 24.0,
+            20.0,
+        );
+        text_r(
+            "⋯",
+            &font(Face::Sans, 15.0, W::Semibold),
+            p.ink2,
+            W_PANEL - PAD,
+            16.0,
+        );
         if basis {
-            text(&format!("{} · {}", t(m.lang, Key::Basis), m.insight.basis), &font(Face::Mono, 9.5, W::Regular), p.ink3, PAD, l.basis_y);
+            text(
+                &format!("{} · {}", t(m.lang, Key::Basis), m.insight.basis),
+                &font(Face::Mono, 9.5, W::Regular),
+                p.ink3,
+                PAD,
+                l.basis_y,
+            );
         }
         let loading = super::loading(m);
         if loading {
             for k in 0..3 {
-                skel(rect(PAD, l.voice.origin.y + 4.0 + k as f64 * 24.0, (W_PANEL - 2.0 * PAD) * [0.92, 0.8, 0.56][k], 13.0), p);
+                skel(
+                    rect(
+                        PAD,
+                        l.voice.origin.y + 4.0 + k as f64 * 24.0,
+                        (W_PANEL - 2.0 * PAD) * [0.92, 0.8, 0.56][k],
+                        13.0,
+                    ),
+                    p,
+                );
             }
         }
         hline(PAD, l.rule_y, W_PANEL - 2.0 * PAD, p.inka(0.14));
@@ -128,23 +183,54 @@ impl PanelRenderer for Panel {
         let big = font(Face::Digits, 21.0, W::Light);
         for i in 0..7 {
             let r = l.rows[i];
-            let (title, value, u, sub, lv, viz): (&str, &str, &str, String, crate::insight::Level, Viz) = match row_card(m, i) {
-                Some(cd) => (cd.title, &cd.value, cd.unit, cd.sub.clone(), cd.level, cd.viz.clone()),
+            let (title, value, u, sub, lv, viz): (
+                &str,
+                &str,
+                &str,
+                String,
+                crate::insight::Level,
+                Viz,
+            ) = match row_card(m, i) {
+                Some(cd) => (
+                    cd.title,
+                    &cd.value,
+                    cd.unit,
+                    cd.sub.clone(),
+                    cd.level,
+                    cd.viz.clone(),
+                ),
                 None => (
                     t(m.lang, Key::Cpu),
                     &m.cpu.value,
                     "%",
-                    m.cpu.groups.iter().map(|g| format!("{} {}", g.label, g.avg)).collect::<Vec<_>>().join(" · "),
+                    m.cpu
+                        .groups
+                        .iter()
+                        .map(|g| format!("{} {}", g.label, g.avg))
+                        .collect::<Vec<_>>()
+                        .join(" · "),
                     m.cpu.level,
                     Viz::Hist(m.cpu.history.clone()),
                 ),
             };
-            text(&title.to_uppercase(), &lab, p.ink2, r.origin.x, r.origin.y + 11.0);
+            text(
+                &title.to_uppercase(),
+                &lab,
+                p.ink2,
+                r.origin.x,
+                r.origin.y + 11.0,
+            );
             if value == DASH {
                 skel(rect(VAL_X, r.origin.y + 8.0, 80.0, 18.0), p);
             } else {
                 let vw: f64 = text_w(value, &big);
-                text(u, &unit, p.ink2, VAL_X + vw + 3.0, r.origin.y + 8.0 + big.ascender() - unit.ascender());
+                text(
+                    u,
+                    &unit,
+                    p.ink2,
+                    VAL_X + vw + 3.0,
+                    r.origin.y + 8.0 + big.ascender() - unit.ascender(),
+                );
             }
             text(&sub, &note, p.ink2, VAL_X, r.origin.y + 29.0);
             let g = rect(W_PANEL - PAD - G_W, r.origin.y + 10.0, G_W, 16.0);
@@ -152,10 +238,30 @@ impl PanelRenderer for Panel {
                 Viz::Hist(h) => spark(&h, g, p.data(lv), 1.3),
                 Viz::Frac(f) => {
                     if row_id(i) == CardId::Battery {
-                        fill(rect(g.origin.x, g.origin.y + 6.0, G_W, 5.0), 2.5, p.inka(0.12));
-                        fill(rect(g.origin.x, g.origin.y + 6.0, (G_W * f64::from(f)).max(5.0), 5.0), 2.5, p.data(lv));
+                        fill(
+                            rect(g.origin.x, g.origin.y + 6.0, G_W, 5.0),
+                            2.5,
+                            p.inka(0.12),
+                        );
+                        fill(
+                            rect(
+                                g.origin.x,
+                                g.origin.y + 6.0,
+                                (G_W * f64::from(f)).max(5.0),
+                                5.0,
+                            ),
+                            2.5,
+                            p.data(lv),
+                        );
                     } else {
-                        ruler(rect(g.origin.x, g.origin.y + 2.0, G_W, 9.0), f, 25, 6, p, p.data(lv));
+                        ruler(
+                            rect(g.origin.x, g.origin.y + 2.0, G_W, 9.0),
+                            f,
+                            25,
+                            6,
+                            p,
+                            p.data(lv),
+                        );
                         let x = g.origin.x + G_W * f64::from(f);
                         p.data(lv).color().setFill();
                         let tri = objc2_app_kit::NSBezierPath::bezierPath();
@@ -181,10 +287,27 @@ impl PanelRenderer for Panel {
         if let Some((i, r)) = l.detail {
             glass(r, 6.0, c);
             let rows = row_card(m, i).map_or(&m.cpu.detail, |cd| &cd.detail);
-            text(&detail_summary(row_id(i), m), &font(Face::Serif, 13.0, W::Regular), p.ink, r.origin.x + 10.0, r.origin.y + 9.0);
-            detail_rows(rows, c, r.origin.x + 10.0, r.origin.y + 32.0, r.size.width - 20.0, DROW, 14.0);
+            text(
+                &detail_summary(row_id(i), m),
+                &font(Face::Serif, 13.0, W::Regular),
+                p.ink,
+                r.origin.x + 10.0,
+                r.origin.y + 9.0,
+            );
+            detail_rows(
+                rows,
+                c,
+                r.origin.x + 10.0,
+                r.origin.y + 32.0,
+                r.size.width - 20.0,
+                DROW,
+                14.0,
+            );
         }
-        text_box(&astr(&ps_text(m), &font(Face::Serif, 13.5, W::Regular), p.ink2), l.ps);
+        text_box(
+            &astr(&ps_text(m), &font(Face::Serif, 13.5, W::Regular), p.ink2),
+            l.ps,
+        );
         if let Some(r) = l.procs {
             let mono = font(Face::Mono, 11.0, W::Regular);
             for (k, (name, cpu, mem)) in m.procs.iter().enumerate() {
@@ -194,12 +317,23 @@ impl PanelRenderer for Panel {
                 text_r(mem, &mono, p.ink, r.origin.x + r.size.width, y);
             }
         }
-        text_r(t(m.lang, Key::Signature), &font(Face::Serif, 13.0, W::Regular), p.ink3, W_PANEL - PAD, l.sign_y);
+        text_r(
+            t(m.lang, Key::Signature),
+            &font(Face::Serif, 13.0, W::Regular),
+            p.ink3,
+            W_PANEL - PAD,
+            l.sign_y,
+        );
     }
 
     fn hit(&self, x: f64, y: f64) -> Hit {
         let l = &self.l;
-        let inside = |r: &NSRect| x >= r.origin.x && x < r.origin.x + r.size.width && y >= r.origin.y && y < r.origin.y + r.size.height;
+        let inside = |r: &NSRect| {
+            x >= r.origin.x
+                && x < r.origin.x + r.size.width
+                && y >= r.origin.y
+                && y < r.origin.y + r.size.height
+        };
         if inside(&rect(W_PANEL - PAD - 24.0, 8.0, 34.0, 28.0)) {
             return Hit::Options;
         }
@@ -209,7 +343,9 @@ impl PanelRenderer for Panel {
         if inside(&l.ps) {
             return Hit::Card(CardId::Procs);
         }
-        (0..7).find(|i| inside(&l.rows[*i])).map_or(Hit::None, |i| Hit::Card(row_id(i)))
+        (0..7)
+            .find(|i| inside(&l.rows[*i]))
+            .map_or(Hit::None, |i| Hit::Card(row_id(i)))
     }
 
     fn card_rect(&self, id: CardId) -> Option<NSRect> {
@@ -218,7 +354,12 @@ impl PanelRenderer for Panel {
         }
         (0..7).find(|i| row_id(*i) == id).map(|i| {
             let r = self.l.rows[i];
-            rect(r.origin.x - 8.0, r.origin.y, r.size.width + 16.0, r.size.height)
+            rect(
+                r.origin.x - 8.0,
+                r.origin.y,
+                r.size.width + 16.0,
+                r.size.height,
+            )
         })
     }
 
@@ -226,7 +367,9 @@ impl PanelRenderer for Panel {
         if id == CardId::Procs {
             return None;
         }
-        (0..7).find(|i| row_id(*i) == id).map(|i| NSPoint::new(self.l.rows[i].origin.x, self.l.rows[i].origin.y + 26.0))
+        (0..7)
+            .find(|i| row_id(*i) == id)
+            .map(|i| NSPoint::new(self.l.rows[i].origin.x, self.l.rows[i].origin.y + 26.0))
     }
 
     fn dirty(&self, a: &DashModel, b: &DashModel) -> Option<Vec<NSRect>> {
@@ -260,7 +403,12 @@ impl PanelRenderer for Panel {
         self.parts = (|| {
             let mut odos = vec![];
             for _ in 0..7 {
-                odos.push(Odo::new(overlay, s, font(Face::Digits, 21.0, W::Light), c.p.ink)?);
+                odos.push(Odo::new(
+                    overlay,
+                    s,
+                    font(Face::Digits, 21.0, W::Light),
+                    c.p.ink,
+                )?);
             }
             Some((Star::new(overlay, s, 8.0)?, Voice::new(overlay, s)?, odos))
         })();
@@ -269,10 +417,17 @@ impl PanelRenderer for Panel {
     fn sync(&mut self, m: &DashModel, c: &Ctx, animate: bool) {
         let p = c.p;
         let l = self.l.clone();
-        let Some((star, voice, odos)) = self.parts.as_mut() else { return };
+        let Some((star, voice, odos)) = self.parts.as_mut() else {
+            return;
+        };
         star.place(l.star.x, l.star.y, p.clay);
         let (vf, nf) = voice_font();
-        if voice.set(&insight_text(&m.insight.tokens, &vf, p.ink, &nf, p.clay), l.voice, m.insight.key) && animate {
+        if voice.set(
+            &insight_text(&m.insight.tokens, &vf, p.ink, &nf, p.clay),
+            l.voice,
+            m.insight.key,
+        ) && animate
+        {
             star.think();
         }
         let loading = super::loading(m);
@@ -338,14 +493,41 @@ impl DeskRenderer for Desk {
             crate::insight::Level::Warn => Key::HeadWarn,
             crate::insight::Level::Crit => Key::HeadCrit,
         };
-        let dot = if m.lang == crate::i18n::Lang::Zh { "。" } else { "." };
-        text(&format!("{}{dot}", t(m.lang, head)), &font(Face::Serif, 16.0, W::Regular), p.ink, 18.0 + 22.0, 14.0);
-        text("CPU", &font(Face::Sans, 11.0, W::Medium), p.ink2, 18.0, 48.0);
+        let dot = if m.lang == crate::i18n::Lang::Zh {
+            "。"
+        } else {
+            "."
+        };
+        text(
+            &format!("{}{dot}", t(m.lang, head)),
+            &font(Face::Serif, 16.0, W::Regular),
+            p.ink,
+            18.0 + 22.0,
+            14.0,
+        );
+        text(
+            "CPU",
+            &font(Face::Sans, 11.0, W::Medium),
+            p.ink2,
+            18.0,
+            48.0,
+        );
         if m.cpu != DASH {
             let big = font(Face::Digits, 30.0, W::Light);
-            text("%", &font(Face::Sans, 12.0, W::Regular), p.ink2, 50.0 + text_w(&m.cpu, &big) + 2.0, 38.0 + big.ascender() - 12.0);
+            text(
+                "%",
+                &font(Face::Sans, 12.0, W::Regular),
+                p.ink2,
+                50.0 + text_w(&m.cpu, &big) + 2.0,
+                38.0 + big.ascender() - 12.0,
+            );
         }
-        spark(&m.history, rect(DESK.width - 18.0 - 120.0, 38.0, 120.0, 26.0), p.data(m.cpu_level), 1.3);
+        spark(
+            &m.history,
+            rect(DESK.width - 18.0 - 120.0, 38.0, 120.0, 26.0),
+            p.data(m.cpu_level),
+            1.3,
+        );
         let y = 80.0;
         let mut x = 18.0;
         while x < DESK.width - 18.0 {
@@ -364,12 +546,19 @@ impl DeskRenderer for Desk {
 
     fn attach(&mut self, overlay: &Layer, c: &Ctx) {
         let s = c.scale;
-        self.parts = (|| Some((Star::new(overlay, s, 7.0)?, Odo::new(overlay, s, font(Face::Digits, 30.0, W::Light), c.p.ink)?)))();
+        self.parts = (|| {
+            Some((
+                Star::new(overlay, s, 7.0)?,
+                Odo::new(overlay, s, font(Face::Digits, 30.0, W::Light), c.p.ink)?,
+            ))
+        })();
     }
 
     fn sync(&mut self, m: &DeskModel, c: &Ctx, animate: bool) {
         let p = c.p;
-        let Some((star, odo)) = self.parts.as_mut() else { return };
+        let Some((star, odo)) = self.parts.as_mut() else {
+            return;
+        };
         star.place(18.0 + 9.0, 14.0 + 10.0, p.clay);
         odo.set(&m.cpu, 50.0, 38.0, p.value(m.cpu_level), animate);
         odo.hide(m.cpu == DASH);
@@ -377,7 +566,11 @@ impl DeskRenderer for Desk {
 
     fn dirty(&self, a: &DeskModel, b: &DeskModel) -> Option<Vec<NSRect>> {
         let mut v = vec![];
-        if a.level != b.level || a.lang != b.lang || a.history != b.history || a.cpu_level != b.cpu_level {
+        if a.level != b.level
+            || a.lang != b.lang
+            || a.history != b.history
+            || a.cpu_level != b.cpu_level
+        {
             v.push(rect(0.0, 0.0, DESK.width, 78.0));
         }
         if a.cells != b.cells {
