@@ -4,6 +4,7 @@ mod engine;
 mod ffi;
 mod format;
 mod geometry;
+mod i18n;
 mod insight;
 mod log;
 mod login;
@@ -33,7 +34,8 @@ const USAGE: &str = "用法：
   mac-monitor --ui-desktop-visible                 界面模式，把桌面窗口当作一直可见（资源测量用，最坏情况）
   mac-monitor --ui-all                             以上两项同时
   mac-monitor --login-item status|on|off           查询/设置登录时启动（与菜单项同一套代码；要从 .app 里运行）
-  mac-monitor --render-preview <dir>               开发用：把新版面板和桌面窗口画成 PNG（屏幕外渲染，典型快照）";
+  mac-monitor --render-preview <dir> [--theme instrument|field|correspondence|all] [--lang zh|en|all]
+                                                   开发用：把各风格的面板和桌面窗口画成 PNG（屏幕外渲染，典型快照）";
 
 fn print_json(v: &serde_json::Value) -> ExitCode {
     match serde_json::to_string_pretty(v) {
@@ -67,18 +69,21 @@ fn main() -> ExitCode {
             }
         }
         Some("--dump-once") => dump_once(),
-        Some("--render-preview") if args.len() == 2 => match ui::preview::run(std::path::Path::new(&args[1])) {
-            Ok(files) => {
-                for f in files {
-                    println!("{}", f.display());
+        Some("--render-preview") if args.len() >= 2 => {
+            let opt = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).map(String::as_str);
+            match ui::preview::run(std::path::Path::new(&args[1]), opt("--theme"), opt("--lang")) {
+                Ok(files) => {
+                    for f in files {
+                        println!("{}", f.display());
+                    }
+                    ExitCode::SUCCESS
                 }
-                ExitCode::SUCCESS
+                Err(e) => {
+                    eprintln!("{e}");
+                    ExitCode::FAILURE
+                }
             }
-            Err(e) => {
-                eprintln!("{e}");
-                ExitCode::FAILURE
-            }
-        },
+        }
         Some("--login-item") => login_item(args.get(1).map(String::as_str)),
         Some("--selftest") => match args.get(1).and_then(|n| n.parse::<u64>().ok()) {
             Some(n) if n > 0 => selftest(n),

@@ -1,29 +1,20 @@
 //! 桌面窗口：无边框、透明背景、在壁纸之上桌面图标之下，所有桌面空间可见，默认不响应鼠标。
-//! 新版（docs/design/spec.md）：CPU 主数值 + 曲线，下面 4 格；半透明纯色圆角背景 + 静态渐变细描边；没有毛玻璃。
-//! 只在数值更新时做一次 250 ms 淡化过渡（spec B1），没有循环动画；被遮挡时不重绘，见 app.rs 的遮挡通知处理。
+//! 内容视图是 NSVisualEffectView（跟随系统透明度），上面是当前风格的桌面渲染器。
+//! 常驻可见，所以只在数值更新时做一次短过渡，没有循环动画；被遮挡时不重绘，见 app.rs 的遮挡通知处理。
 
 use std::cell::{Cell, RefCell};
 
 use objc2::rc::Retained;
-use objc2::runtime::AnyObject;
 use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
-    NSAppearanceCustomization, NSBackingStoreType, NSColor, NSEvent, NSNormalWindowLevel, NSView, NSWindow, NSWindowCollectionBehavior,
-    NSWindowLevel, NSWindowStyleMask,
+    NSAppearanceCustomization, NSBackingStoreType, NSColor, NSEvent, NSNormalWindowLevel, NSView, NSVisualEffectView,
+    NSWindow, NSWindowCollectionBehavior, NSWindowLevel, NSWindowStyleMask,
 };
 use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize};
 
-use super::ca;
-use super::live::Spark;
-use super::dash_draw;
-use super::theme::{self, Palette, size::*};
-use crate::dash::{DeskModel, desk_dirty};
-
-pub const WIDTH: f64 = DESK_W;
-pub const HEIGHT: f64 = DESK_H;
-/// 上半（CPU 和曲线）与下半（4 格）的分界。
-const SPLIT: f64 = 72.0;
-pub const VALUE_FADE_SECS: f64 = 0.25;
+use super::ca::{self, Layer};
+use super::theme::{self, Ctx, DeskRenderer, Style};
+use crate::dash::DeskModel;
 
 /// CGWindowLevelKey 里 kCGDesktopIconWindowLevelKey 的值。
 const DESKTOP_ICON_LEVEL_KEY: i32 = 18;
@@ -43,9 +34,10 @@ pub fn desktop_level() -> NSWindowLevel {
 pub struct Ivars {
     model: RefCell<DeskModel>,
     editing: Cell<bool>,
-    palette: Cell<&'static Palette>,
-    /// CPU 曲线（图层画，数据变了只换路径，不重绘内容视图）。
-    spark: std::cell::OnceCell<Option<Spark>>,
+    style: Cell<Style>,
+    renderer: RefCell<Box<dyn DeskRenderer>>,
+    overlay: RefCell<Option<Layer>>,
+    palette: Cell<&'static theme::Palette>,
 }
 
 define_class!(
@@ -65,17 +57,14 @@ define_class!(
         #[unsafe(method(drawRect:))]
         fn draw_rect(&self, _dirty: NSRect) {
             crate::log::trace("desktop draw");
-            let f = theme::fonts();
-            dash_draw::draw_desk(&self.ivars().model.borrow(), self.ivars().palette.get(), f, self.ivars().editing.get(), true);
+            let c = self.ctx(false);
+            self.ivars().renderer.borrow().draw(&self.ivars().model.borrow(), self.ivars().editing.get(), &c);
         }
 
         #[unsafe(method(viewDidChangeEffectiveAppearance))]
         fn appearance_changed(&self) {
-            let p = theme::palette_for(&self.effectiveAppearance());
-            self.ivars().palette.set(p);
-            if let Some(sp) = self.spark() {
-                sp.set_colors(p);
-            }
+            self.ivars().palette.set(theme::palette_for(&self.effectiveAppearance()));
+            self.rebuild_layers();
             self.setNeedsDisplay(true);
         }
 
@@ -97,78 +86,101 @@ define_class!(
 );
 
 impl DesktopView {
-    fn new(mtm: MainThreadMarker) -> Retained<Self> {
-        let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(WIDTH, HEIGHT));
+    pub fn new(mtm: MainThreadMarker, style: Style) -> Retained<Self> {
+        let renderer = style.desk();
+        let frame = NSRect::new(NSPoint::new(0.0, 0.0), renderer.size());
         let this = Self::alloc(mtm).set_ivars(Ivars {
             model: RefCell::new(DeskModel::default()),
             editing: Cell::new(false),
+            style: Cell::new(style),
+            renderer: RefCell::new(renderer),
+            overlay: RefCell::new(None),
             palette: Cell::new(&theme::DARK),
-            spark: std::cell::OnceCell::new(),
         });
         // SAFETY: NSView 的 initWithFrame: 签名正确。
         let v: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: frame] };
         v.setWantsLayer(true);
-        // SAFETY: 层支持的视图，layer 属性返回它的后备图层。
-        let root: Option<Retained<AnyObject>> = unsafe { msg_send![&*v, layer] };
-        if let Some(root) = root {
-            super::ca::set_rgba8(&root);
+        if let Some(root) = v.root() {
+            ca::set_rgba8(&root);
         }
         v.ivars().palette.set(theme::palette_for(&v.effectiveAppearance()));
+        v.rebuild_layers();
         v
     }
 
-    /// 换模型；只把内容变了的半块标记为需要重绘。`visible` 为 false（被遮挡）时只存不画，
-    /// 变为可见时由调用方整体重绘。
-    fn spark(&self) -> Option<&Spark> {
-        self.ivars()
-            .spark
-            .get_or_init(|| {
-                // SAFETY: 层支持的视图，layer 属性返回它的后备图层。
-                let root: Option<Retained<AnyObject>> = unsafe { msg_send![self, layer] };
-                let scale = self.window().map_or(2.0, |w| w.backingScaleFactor());
-                let o = super::live::overlay(&root?, self.bounds(), scale)?;
-                let sp = Spark::new(&o, scale, false)?;
-                sp.set_colors(self.ivars().palette.get());
-                // overlay 由 root 持有；Spark 持有它自己的图层。
-                Some(sp)
-            })
-            .as_ref()
+    fn root(&self) -> Option<Layer> {
+        // SAFETY: 层支持的视图，layer 属性返回它的后备图层。
+        unsafe { msg_send![self, layer] }
     }
 
-    /// 换模型：曲线只换图层路径；数值和 4 格只重绘变了的那半块。`visible` 为 false（被遮挡）时只存不画，
-    /// 变为可见时由调用方整体重绘（`refresh_all`）。
+    fn ctx(&self, motion: bool) -> Ctx {
+        Ctx {
+            p: self.ivars().palette.get(),
+            motion,
+            scale: self.window().map_or(2.0, |w| w.backingScaleFactor()),
+        }
+    }
+
+    fn rebuild_layers(&self) {
+        if let Some(o) = self.ivars().overlay.borrow_mut().take() {
+            ca::remove(&o);
+        }
+        let Some(root) = self.root() else { return };
+        let c = self.ctx(false);
+        let Some(o) = super::flipped_overlay(&root, self.bounds(), c.scale) else { return };
+        self.ivars().renderer.borrow_mut().attach(&o, &c);
+        *self.ivars().overlay.borrow_mut() = Some(o);
+        self.ivars().renderer.borrow_mut().sync(&self.ivars().model.borrow(), &c, false);
+    }
+
+    pub fn size(&self) -> NSSize {
+        self.ivars().renderer.borrow().size()
+    }
+
+    /// 换风格：丢掉旧渲染器和图层，换新的；返回新尺寸（窗口要跟着变）。
+    pub fn set_style(&self, s: Style) -> Option<NSSize> {
+        if self.ivars().style.replace(s) == s {
+            return None;
+        }
+        *self.ivars().renderer.borrow_mut() = s.desk();
+        let size = self.size();
+        self.setFrameSize(size);
+        self.rebuild_layers();
+        self.setNeedsDisplay(true);
+        Some(size)
+    }
+
+    pub fn set_palette(&self, p: &'static theme::Palette) {
+        self.ivars().palette.set(p);
+        self.rebuild_layers();
+        self.setNeedsDisplay(true);
+    }
+
+    /// 换模型；`visible` 为 false（被遮挡）时只存不画，变为可见时由调用方整体重绘（`refresh_all`）。
     pub fn set_model(&self, m: DeskModel, visible: bool) {
-        let (top, hist, bottom) = desk_dirty(&self.ivars().model.borrow(), &m);
-        *self.ivars().model.borrow_mut() = m;
+        let old = self.ivars().model.replace(m);
         if !visible {
             return;
         }
-        if hist && let Some(sp) = self.spark() {
-            sp.set(dash_draw::DESK_SPARK, &self.ivars().model.borrow().history);
-        }
-        if !(top || bottom) {
-            return;
-        }
-        if super::panel::motion::desk_fade() && !super::panel::reduce_motion() {
-            // SAFETY: 层支持的视图，layer 属性返回它的后备图层。
-            let root: Option<Retained<AnyObject>> = unsafe { msg_send![self, layer] };
-            if let Some(root) = root {
-                ca::fade(&root, VALUE_FADE_SECS);
+        let motion = visible && super::panel::motion::desk_anim() && !super::panel::reduce_motion();
+        let c = self.ctx(motion);
+        let lang_changed = old.lang != self.ivars().model.borrow().lang;
+        let rects = if lang_changed { None } else { self.ivars().renderer.borrow().dirty(&old, &self.ivars().model.borrow()) };
+        match rects {
+            Some(v) => {
+                for r in v {
+                    self.setNeedsDisplayInRect(r);
+                }
             }
+            None => self.setNeedsDisplay(true),
         }
-        if top {
-            self.setNeedsDisplayInRect(NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(WIDTH, SPLIT)));
-        }
-        if bottom {
-            self.setNeedsDisplayInRect(NSRect::new(NSPoint::new(0.0, SPLIT), NSSize::new(WIDTH, HEIGHT - SPLIT)));
-        }
+        self.ivars().renderer.borrow_mut().sync(&self.ivars().model.borrow(), &c, motion);
     }
 
-    /// 重新可见时：整体重绘 + 曲线跟上最新数据。
+    /// 重新可见时：整体重绘，图层跟上最新数据。
     pub fn refresh_all(&self) {
-        if let Some(sp) = self.spark() {
-            sp.set(dash_draw::DESK_SPARK, &self.ivars().model.borrow().history);
-        }
+        let c = self.ctx(false);
+        self.ivars().renderer.borrow_mut().sync(&self.ivars().model.borrow(), &c, false);
         self.setNeedsDisplay(true);
     }
 
@@ -178,9 +190,11 @@ impl DesktopView {
     }
 }
 
-/// 建窗口（尚未显示）。
-pub fn create(mtm: MainThreadMarker) -> (Retained<NSWindow>, Retained<DesktopView>) {
-    let view = DesktopView::new(mtm);
+/// 建窗口（尚未显示）：毛玻璃底 + 渲染视图。
+pub fn create(mtm: MainThreadMarker, style: Style) -> (Retained<NSWindow>, Retained<DesktopView>, Retained<NSVisualEffectView>) {
+    let view = DesktopView::new(mtm, style);
+    let effect = super::vibrant(mtm, view.bounds(), 18.0);
+    effect.addSubview(&view);
     // SAFETY: 标准的 NSWindow 初始化。
     let window = unsafe {
         NSWindow::initWithContentRect_styleMask_backing_defer(
@@ -199,13 +213,20 @@ pub fn create(mtm: MainThreadMarker) -> (Retained<NSWindow>, Retained<DesktopVie
     window.setDepthLimit(objc2_app_kit::NSWindowDepth::TwentyfourBitRGB);
     window.setExcludedFromWindowsMenu(true);
     window.setCollectionBehavior(
-        NSWindowCollectionBehavior::CanJoinAllSpaces
-            | NSWindowCollectionBehavior::Stationary
-            | NSWindowCollectionBehavior::IgnoresCycle,
+        NSWindowCollectionBehavior::CanJoinAllSpaces | NSWindowCollectionBehavior::Stationary | NSWindowCollectionBehavior::IgnoresCycle,
     );
-    window.setContentView(Some(&view));
+    window.setContentView(Some(&effect));
     set_editing(&window, &view, false);
-    (window, view)
+    (window, view, effect)
+}
+
+/// 换风格后窗口跟着变大小（保持左上角不动）。
+pub fn resize(window: &NSWindow, effect: &NSVisualEffectView, view: &DesktopView, size: NSSize) {
+    let f = window.frame();
+    let top = f.origin.y + f.size.height;
+    window.setFrame_display(NSRect::new(NSPoint::new(f.origin.x, top - size.height), size), true);
+    effect.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), size));
+    view.setFrameOrigin(NSPoint::new(0.0, 0.0));
 }
 
 /// 编辑位置：升到普通层级、接收鼠标、可拖动；关闭后钉回桌面层、不响应鼠标。
@@ -220,4 +241,3 @@ pub fn set_editing(window: &NSWindow, view: &DesktopView, on: bool) {
     }
     view.set_editing(on);
 }
-

@@ -1,0 +1,954 @@
+//! 界面风格：三套（仪器 / 场 / 来信）共用同一份显示模型（DashModel、DeskModel、insight、i18n），
+//! 每套风格各自实现面板和桌面窗口的渲染器（instrument.rs、field.rs、correspondence.rs）。
+//! 切换风格只换渲染器和它的图层树，采集和调度不动。设计稿：docs/design/concepts/index.html。
+//!
+//! 本文件：Claude 暖色色板、字体缓存、绘图小工具、渲染器 trait，以及几种风格共用的动画部件
+//! （星芒、里程表数字、摘要“声音”、悬停/按压高亮）。
+
+pub mod correspondence;
+pub mod field;
+pub mod instrument;
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+
+use objc2::rc::Retained;
+use objc2::runtime::AnyObject;
+use objc2::{AnyThread, msg_send};
+use objc2_app_kit::{
+    NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSAttributedStringNSExtendedStringDrawing,
+    NSAttributedStringNSStringDrawing, NSBezierPath, NSBitmapImageRep, NSColor, NSFont, NSFontAttributeName,
+    NSFontDescriptor, NSFontDescriptorSystemDesignSerif, NSFontWeightLight, NSFontWeightMedium, NSFontWeightRegular,
+    NSFontWeightSemibold, NSForegroundColorAttributeName, NSGraphicsContext, NSStringDrawingOptions,
+};
+use objc2_foundation::{
+    NSArray, NSAttributedString, NSAttributedStringKey, NSDictionary, NSMutableAttributedString, NSPoint, NSRect,
+    NSSize, NSString,
+};
+
+use super::ca::{self, Layer};
+use crate::dash::{CardId, DashModel, DeskModel};
+use crate::i18n::Lang;
+use crate::insight::{Level, Tok as ITok};
+
+// ================= 风格 =================
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Style {
+    #[default]
+    Instrument,
+    Field,
+    Correspondence,
+}
+
+impl Style {
+    pub const ALL: [Style; 3] = [Style::Instrument, Style::Field, Style::Correspondence];
+    pub fn from_u8(v: u8) -> Style {
+        match v {
+            1 => Style::Field,
+            2 => Style::Correspondence,
+            _ => Style::Instrument,
+        }
+    }
+    pub fn to_u8(self) -> u8 {
+        match self {
+            Style::Instrument => 0,
+            Style::Field => 1,
+            Style::Correspondence => 2,
+        }
+    }
+    pub fn key(self) -> crate::i18n::Key {
+        match self {
+            Style::Instrument => crate::i18n::Key::StyleInstrument,
+            Style::Field => crate::i18n::Key::StyleField,
+            Style::Correspondence => crate::i18n::Key::StyleLetter,
+        }
+    }
+    pub fn name(self) -> &'static str {
+        match self {
+            Style::Instrument => "instrument",
+            Style::Field => "field",
+            Style::Correspondence => "correspondence",
+        }
+    }
+    pub fn parse(s: &str) -> Option<Style> {
+        Style::ALL.into_iter().find(|x| x.name() == s)
+    }
+    pub fn panel(self) -> Box<dyn PanelRenderer> {
+        match self {
+            Style::Instrument => Box::new(instrument::Panel::default()),
+            Style::Field => Box::new(field::Panel::default()),
+            Style::Correspondence => Box::new(correspondence::Panel::default()),
+        }
+    }
+    pub fn desk(self) -> Box<dyn DeskRenderer> {
+        match self {
+            Style::Instrument => Box::new(instrument::Desk::default()),
+            Style::Field => Box::new(field::Desk::default()),
+            Style::Correspondence => Box::new(correspondence::Desk::default()),
+        }
+    }
+}
+
+/// 绘制和图层更新时的上下文。
+#[derive(Clone, Copy)]
+pub struct Ctx {
+    pub p: &'static Palette,
+    /// 系统“减少动态效果”关闭、且界面可见时为真。
+    pub motion: bool,
+    pub scale: f64,
+}
+
+/// 点击命中。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Hit {
+    Card(CardId),
+    Summary,
+    Options,
+    None,
+}
+
+/// 面板渲染器：静态内容在宿主视图的 drawRect 里画（一个后备缓冲），会动的东西放进 `overlay` 下的图层。
+pub trait PanelRenderer {
+    fn width(&self) -> f64;
+    /// 按模型排版，返回面板高度；排版结果由渲染器自己缓存（命中判断、局部重绘用）。
+    fn layout(&mut self, m: &DashModel, ex: Option<CardId>, basis: bool) -> f64;
+    fn draw(&self, m: &DashModel, ex: Option<CardId>, basis: bool, c: &Ctx);
+    fn hit(&self, x: f64, y: f64) -> Hit;
+    /// 卡片的区域（悬停/按压高亮用）和标题下沿的位置（悬停时出现的陶土橙短线）。
+    fn card_rect(&self, id: CardId) -> Option<NSRect>;
+    fn title_mark(&self, id: CardId) -> Option<NSPoint>;
+    /// 两份模型之间要重绘的区域；None 表示整体重绘。
+    fn dirty(&self, a: &DashModel, b: &DashModel) -> Option<Vec<NSRect>>;
+    /// 建图层（宿主每次换风格或外观都会先移除旧 overlay 再调用它）。
+    fn attach(&mut self, overlay: &Layer, c: &Ctx);
+    /// 把数据放进图层；`animate` 为真时做一次性过渡。
+    fn sync(&mut self, m: &DashModel, c: &Ctx, animate: bool);
+    /// 面板打开（播放打开时的一次性动画）/ 关闭（停掉动画）。
+    fn opened(&mut self, m: &DashModel, c: &Ctx);
+    fn closed(&mut self);
+}
+
+/// 桌面窗口渲染器：常驻可见，只在数值变化时做一次过渡，没有循环动画。
+pub trait DeskRenderer {
+    fn size(&self) -> NSSize;
+    fn draw(&self, m: &DeskModel, editing: bool, c: &Ctx);
+    fn attach(&mut self, overlay: &Layer, c: &Ctx);
+    fn sync(&mut self, m: &DeskModel, c: &Ctx, animate: bool);
+    /// 内容变了要重绘的区域（None = 整体）。
+    fn dirty(&self, a: &DeskModel, b: &DeskModel) -> Option<Vec<NSRect>>;
+}
+
+// ================= 色板（Claude 暖色：墨 = 结构，陶 = 数据和智能体的声音） =================
+
+/// 颜色 token：0xRRGGBB + 不透明度。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tok(pub u32, pub f64);
+
+impl Tok {
+    pub fn color(self) -> Retained<NSColor> {
+        let ch = |s: u32| f64::from((self.0 >> s) & 0xff) / 255.0;
+        NSColor::colorWithSRGBRed_green_blue_alpha(ch(16), ch(8), ch(0), self.1)
+    }
+    pub fn a(self, a: f64) -> Tok {
+        Tok(self.0, a)
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Palette {
+    pub dark: bool,
+    pub paper: Tok,
+    pub ink: Tok,
+    pub ink2: Tok,
+    pub ink3: Tok,
+    pub clay: Tok,
+    pub amber: Tok,
+    pub brick: Tok,
+    pub sage: Tok,
+    /// 盖在毛玻璃上的一层纸色（让材质带一点暖色）。
+    pub tint: Tok,
+}
+
+pub const LIGHT: Palette = Palette {
+    dark: false,
+    paper: Tok(0xFAF9F5, 1.0),
+    ink: Tok(0x1F1E1D, 1.0),
+    ink2: Tok(0x6B6A63, 1.0),
+    ink3: Tok(0xA3A099, 1.0),
+    clay: Tok(0xD97757, 1.0),
+    amber: Tok(0xC98A2B, 1.0),
+    brick: Tok(0xB5452E, 1.0),
+    sage: Tok(0x7D9A6B, 1.0),
+    tint: Tok(0xFAF9F5, 0.45),
+};
+
+pub const DARK: Palette = Palette {
+    dark: true,
+    paper: Tok(0x1F1E1D, 1.0),
+    ink: Tok(0xECEAE4, 1.0),
+    ink2: Tok(0xA3A099, 1.0),
+    ink3: Tok(0x6B6A63, 1.0),
+    clay: Tok(0xE08A6B, 1.0),
+    amber: Tok(0xE0A24A, 1.0),
+    brick: Tok(0xD0644B, 1.0),
+    sage: Tok(0x93AE80, 1.0),
+    tint: Tok(0x1F1E1D, 0.40),
+};
+
+impl Palette {
+    /// 墨色加透明度（结构：轨道、刻度、未激活的格子）。
+    pub fn inka(&self, a: f64) -> Tok {
+        self.ink.a(a)
+    }
+    /// 数据的颜色：平时陶土橙，告警时琥珀/砖红。
+    pub fn data(&self, l: Level) -> Tok {
+        match l {
+            Level::Warn => self.amber,
+            Level::Crit => self.brick,
+            _ => self.clay,
+        }
+    }
+    /// 数值文字的颜色：平时墨色，告警时琥珀/砖红。
+    pub fn value(&self, l: Level) -> Tok {
+        match l {
+            Level::Warn => self.amber,
+            Level::Crit => self.brick,
+            _ => self.ink,
+        }
+    }
+    /// 状态灯：平稳鼠尾草绿、忙陶土橙、注意琥珀、警告砖红。
+    pub fn lamp(&self, l: Level) -> Tok {
+        match l {
+            Level::Calm => self.sage,
+            Level::Busy => self.clay,
+            Level::Warn => self.amber,
+            Level::Crit => self.brick,
+        }
+    }
+}
+
+pub fn palette_for(app: &NSAppearance) -> &'static Palette {
+    // SAFETY: 读取 AppKit 导出的外观名常量。
+    let (aqua, dark) = unsafe { (NSAppearanceNameAqua, NSAppearanceNameDarkAqua) };
+    let names = NSArray::from_slice(&[aqua, dark]);
+    match app.bestMatchFromAppearancesWithNames(&names) {
+        Some(n) if &*n == dark => &DARK,
+        _ => &LIGHT,
+    }
+}
+
+// ================= 字体（缓存，整个进程共用） =================
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Face {
+    /// 系统衬线体 New York，中文回退到宋体（Songti SC）：摘要、标题、小结。
+    Serif,
+    /// 系统无衬线：标签、正文。
+    Sans,
+    /// 等宽数字（比 SF Mono 柔和）：“场”“来信”的主数值。
+    Digits,
+    /// SF Mono：“仪器”的数字和编号标注、明细表格。
+    Mono,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum W {
+    Light,
+    Regular,
+    Medium,
+    Semibold,
+}
+
+thread_local! {
+    static FONTS: RefCell<HashMap<(Face, u32, W), Retained<NSFont>>> = RefCell::new(HashMap::new());
+}
+
+fn weight(w: W) -> f64 {
+    // SAFETY: 读取 AppKit 导出的字重常量。
+    unsafe {
+        match w {
+            W::Light => NSFontWeightLight,
+            W::Regular => NSFontWeightRegular,
+            W::Medium => NSFontWeightMedium,
+            W::Semibold => NSFontWeightSemibold,
+        }
+    }
+}
+
+fn make_font(face: Face, size: f64, w: W) -> Retained<NSFont> {
+    let wt = weight(w);
+    match face {
+        Face::Sans => NSFont::systemFontOfSize_weight(size, wt),
+        Face::Digits => NSFont::monospacedDigitSystemFontOfSize_weight(size, wt),
+        Face::Mono => NSFont::monospacedSystemFontOfSize_weight(size, wt),
+        Face::Serif => {
+            let base = NSFont::systemFontOfSize_weight(size, wt);
+            // SAFETY: 读取 AppKit 导出的设计名常量。
+            let serif = unsafe { NSFontDescriptorSystemDesignSerif };
+            let Some(desc) = base.fontDescriptor().fontDescriptorWithDesign(serif) else { return base };
+            // 中文字形：New York 没有，回退列表里放宋体（D-038：系统默认回退是苹方，和衬线不搭）。
+            let song = NSFontDescriptor::fontDescriptorWithName_size(&NSString::from_str(
+                if matches!(w, W::Medium | W::Semibold) { "STSongti-SC-Bold" } else { "STSongti-SC-Regular" },
+            ), size);
+            // SAFETY: 读取 AppKit 导出的属性名常量；值是 NSArray<NSFontDescriptor>，与键匹配。
+            let desc = unsafe {
+                let k = objc2_app_kit::NSFontCascadeListAttribute;
+                let list = NSArray::from_slice(&[&*song]);
+                let attrs: Retained<NSDictionary<objc2_app_kit::NSFontDescriptorAttributeName, AnyObject>> =
+                    NSDictionary::from_slices(&[k], &[list.as_ref() as &AnyObject]);
+                desc.fontDescriptorByAddingAttributes(&attrs)
+            };
+            NSFont::fontWithDescriptor_size(&desc, size).unwrap_or(base)
+        }
+    }
+}
+
+pub fn font(face: Face, size: f64, w: W) -> Retained<NSFont> {
+    let key = (face, (size * 10.0).round() as u32, w);
+    FONTS.with(|f| f.borrow_mut().entry(key).or_insert_with(|| make_font(face, size, w)).clone())
+}
+
+// ================= 绘图小工具（翻转坐标，y 向下） =================
+
+pub fn rect(x: f64, y: f64, w: f64, h: f64) -> NSRect {
+    NSRect::new(NSPoint::new(x, y), NSSize::new(w.max(0.0), h.max(0.0)))
+}
+
+pub fn round(r: NSRect, radius: f64) -> Retained<NSBezierPath> {
+    NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(r, radius, radius)
+}
+
+pub fn fill(r: NSRect, radius: f64, t: Tok) {
+    t.color().setFill();
+    if radius > 0.0 { round(r, radius).fill() } else { NSBezierPath::fillRect(r) }
+}
+
+pub fn stroke(r: NSRect, radius: f64, width: f64, t: Tok) {
+    let i = width / 2.0;
+    let p = round(rect(r.origin.x + i, r.origin.y + i, r.size.width - width, r.size.height - width), radius);
+    p.setLineWidth(width);
+    t.color().setStroke();
+    p.stroke();
+}
+
+pub fn hline(x: f64, y: f64, w: f64, t: Tok) {
+    fill(rect(x, y, w, 1.0), 0.0, t);
+}
+pub fn vline(x: f64, y: f64, h: f64, t: Tok) {
+    fill(rect(x, y, 1.0, h), 0.0, t);
+}
+
+
+type Attrs = Retained<NSDictionary<NSAttributedStringKey, AnyObject>>;
+
+pub fn attrs(font: &NSFont, t: Tok) -> Attrs {
+    // SAFETY: 读取 AppKit 导出的属性键常量。
+    let (kf, kc): (&NSAttributedStringKey, &NSAttributedStringKey) =
+        unsafe { (NSFontAttributeName, NSForegroundColorAttributeName) };
+    let c = t.color();
+    NSDictionary::from_slices(&[kf, kc], &[font.as_ref() as &AnyObject, c.as_ref() as &AnyObject])
+}
+
+pub fn astr(s: &str, font: &NSFont, t: Tok) -> Retained<NSAttributedString> {
+    // SAFETY: 属性字典的值类型与键匹配（NSFont、NSColor）。
+    unsafe { NSAttributedString::new_with_attributes(&NSString::from_str(s), &attrs(font, t)) }
+}
+
+/// 画字（左上角对齐），返回宽度。
+pub fn text(s: &str, f: &NSFont, t: Tok, x: f64, y: f64) -> f64 {
+    let a = astr(s, f, t);
+    a.drawAtPoint(NSPoint::new(x, y));
+    a.size().width
+}
+
+pub fn text_r(s: &str, f: &NSFont, t: Tok, right: f64, y: f64) -> f64 {
+    let a = astr(s, f, t);
+    let w = a.size().width;
+    a.drawAtPoint(NSPoint::new(right - w, y));
+    w
+}
+
+pub fn text_w(s: &str, f: &NSFont) -> f64 {
+    astr(s, f, Tok(0, 1.0)).size().width
+}
+
+/// 多行文字的高度（按宽度换行）。
+pub fn text_h(a: &NSAttributedString, w: f64) -> f64 {
+    let r = a.boundingRectWithSize_options_context(
+        NSSize::new(w, 10_000.0),
+        NSStringDrawingOptions::UsesLineFragmentOrigin | NSStringDrawingOptions::UsesFontLeading,
+        None,
+    );
+    r.size.height.ceil()
+}
+
+/// 在矩形里画多行文字。
+pub fn text_box(a: &NSAttributedString, r: NSRect) {
+    a.drawWithRect_options_context(r, NSStringDrawingOptions::UsesLineFragmentOrigin | NSStringDrawingOptions::UsesFontLeading, None);
+}
+
+
+/// 摘要的富文本：普通文字用 `body`，数字用 `num`（陶土橙、半粗）。
+pub fn insight_text(tokens: &[ITok], body: &NSFont, body_t: Tok, num: &NSFont, num_t: Tok) -> Retained<NSAttributedString> {
+    let out = NSMutableAttributedString::new();
+    for tk in tokens {
+        let part = match tk {
+            ITok::Text(s) => astr(s, body, body_t),
+            ITok::Num { text, unit } => astr(&format!("{text}{unit}"), num, num_t),
+        };
+        out.appendAttributedString(&part);
+    }
+    Retained::into_super(out)
+}
+
+/// 迷你曲线的点（v 为 0–1，最新的在右；满宽对应 60 个点）。
+pub fn spark_points(v: &[f32], x: f64, y: f64, w: f64, h: f64) -> Vec<NSPoint> {
+    let n = crate::store::HISTORY_LEN as f64 - 1.0;
+    let step = w / n;
+    let x0 = x + w - step * (v.len() as f64 - 1.0);
+    v.iter()
+        .enumerate()
+        .map(|(i, f)| NSPoint::new(x0 + step * i as f64, y + h - 1.0 - (h - 2.0) * f64::from(f.clamp(0.0, 1.0))))
+        .collect()
+}
+
+pub fn spark_path(v: &[f32], x: f64, y: f64, w: f64, h: f64) -> Option<Retained<NSBezierPath>> {
+    if v.len() < 2 {
+        return None;
+    }
+    let pts = spark_points(v, x, y, w, h);
+    let p = NSBezierPath::bezierPath();
+    p.moveToPoint(pts[0]);
+    for q in &pts[1..] {
+        p.lineToPoint(*q);
+    }
+    p.setLineJoinStyle(objc2_app_kit::NSLineJoinStyle::Round);
+    Some(p)
+}
+
+/// 静态迷你曲线（描边 + 末端点）。
+pub fn spark(v: &[f32], r: NSRect, t: Tok, width: f64) {
+    if let Some(p) = spark_path(v, r.origin.x, r.origin.y, r.size.width, r.size.height) {
+        p.setLineWidth(width);
+        t.color().setStroke();
+        p.stroke();
+        let last = spark_points(v, r.origin.x, r.origin.y, r.size.width, r.size.height)[v.len() - 1];
+        t.color().setFill();
+        NSBezierPath::bezierPathWithOvalInRect(rect(last.x - 1.8, last.y - 1.8, 3.6, 3.6)).fill();
+    }
+}
+
+/// 发丝刻度尺：n 个刻度，到 `frac` 为止的用数据色；每 `major` 个一个长刻度。
+pub fn ruler(r: NSRect, frac: f32, n: usize, major: usize, p: &Palette, on: Tok) {
+    let st = r.size.width / (n - 1) as f64;
+    for i in 0..n {
+        let x = (r.origin.x + i as f64 * st).round() + 0.5;
+        let lit = i as f64 / (n - 1) as f64 <= f64::from(frac) + 1e-6;
+        let tall = i % major == 0;
+        let y0 = r.origin.y + if tall { 0.0 } else { 3.0 };
+        vline(x - 0.5, y0, r.origin.y + 8.0 - y0, if lit { on } else { p.inka(0.28) });
+    }
+}
+
+// ================= 星芒 ✻ =================
+
+/// 八道光芒的星芒（原创图形：四长四短，圆头），中心在 (cx, cy)，外半径 r。
+pub fn star_path(cx: f64, cy: f64, r: f64) -> Retained<NSBezierPath> {
+    let p = NSBezierPath::bezierPath();
+    for i in 0..8 {
+        let a = (i as f64) * std::f64::consts::FRAC_PI_4;
+        let len = if i % 2 == 0 { r } else { r * 0.82 };
+        let r0 = r * 0.21;
+        p.moveToPoint(NSPoint::new(cx + r0 * a.sin(), cy - r0 * a.cos()));
+        p.lineToPoint(NSPoint::new(cx + len * a.sin(), cy - len * a.cos()));
+    }
+    p.setLineCapStyle(objc2_app_kit::NSLineCapStyle::Round);
+    p
+}
+
+
+/// 星芒图层：形状层，中心锚点，可以做“思考”动画（呼吸 + 转 45°，一次）。
+pub struct Star {
+    pub layer: Layer,
+    r: f64,
+}
+
+impl Star {
+    pub fn new(parent: &Layer, scale: f64, r: f64) -> Option<Star> {
+        let layer = ca::shape(scale)?;
+        ca::add(parent, &layer);
+        Some(Star { layer, r })
+    }
+    pub fn place(&self, cx: f64, cy: f64, t: Tok) {
+        let d = self.r * 2.0 + 4.0;
+        ca::no_actions(|| {
+            ca::set_bounds(&self.layer, rect(0.0, 0.0, d, d));
+            ca::set_position(&self.layer, NSPoint::new(cx, cy));
+            ca::set_path(&self.layer, &star_path(d / 2.0, d / 2.0, self.r));
+            ca::set_stroke(&self.layer, Some(&t.color()), self.r * 0.22);
+            ca::set_fill(&self.layer, None);
+        });
+    }
+    /// 思考：吸气放大、呼气还原，同时转 45°、透明度轻微起伏，约 1.2 秒，然后静止（UI Moments Breath Orb + Claude 星芒）。
+    pub fn think(&self) {
+        ca::animate_at(&self.layer, "transform.rotation.z", 0.0, std::f64::consts::FRAC_PI_4, 1.2, 0.0, false);
+        ca::animate_at(&self.layer, "transform.scale", 1.0, 1.22, 0.5, 0.0, false);
+        ca::animate_at(&self.layer, "transform.scale", 1.22, 1.0, 0.7, 0.5, false);
+        ca::animate_at(&self.layer, "opacity", 0.72, 1.0, 1.2, 0.0, false);
+    }
+    pub fn stop(&self) {
+        ca::remove_all_animations(&self.layer);
+    }
+}
+
+// ================= 摘要的“声音”：一层富文本 + 从左到右渐显的遮罩（流式出现） =================
+
+pub struct Voice {
+    pub text: Layer,
+    mask: Layer,
+    last_key: Option<u64>,
+    /// 当前文字图像（AppKit 排版，中英文换行都正确；CATextLayer 不给中文换行）。
+    image: Option<Retained<NSBitmapImageRep>>,
+    last: Option<(String, (u64, u64))>,
+}
+
+/// 把多行富文本画成一张位图（翻转坐标，左上开始），用作图层内容。
+fn text_bitmap(a: &NSAttributedString, w: f64, h: f64, scale: f64) -> Option<(Retained<NSBitmapImageRep>, *const std::ffi::c_void)> {
+    // SAFETY: 标准 RGBA 位图初始化，planes 为空让 AppKit 分配。
+    let rep = unsafe {
+        NSBitmapImageRep::initWithBitmapDataPlanes_pixelsWide_pixelsHigh_bitsPerSample_samplesPerPixel_hasAlpha_isPlanar_colorSpaceName_bytesPerRow_bitsPerPixel(
+            NSBitmapImageRep::alloc(),
+            std::ptr::null_mut(),
+            ((w * scale).ceil() as isize).max(1),
+            ((h * scale).ceil() as isize).max(1),
+            8,
+            4,
+            true,
+            false,
+            objc2_app_kit::NSDeviceRGBColorSpace,
+            0,
+            0,
+        )
+    }?;
+    rep.setSize(NSSize::new(w, h));
+    let ctx = NSGraphicsContext::graphicsContextWithBitmapImageRep(&rep)?;
+    // SAFETY: CGContext 在 ctx 存活期间有效；翻转后用翻转的 NSGraphicsContext 画字。
+    let flipped = unsafe {
+        let cg: *mut std::ffi::c_void = msg_send![&*ctx, CGContext];
+        unsafe extern "C" {
+            fn CGContextTranslateCTM(c: *mut std::ffi::c_void, tx: f64, ty: f64);
+            fn CGContextScaleCTM(c: *mut std::ffi::c_void, sx: f64, sy: f64);
+        }
+        CGContextTranslateCTM(cg, 0.0, h);
+        CGContextScaleCTM(cg, 1.0, -1.0);
+        let cls = objc2::runtime::AnyClass::get(c"NSGraphicsContext")?;
+        let f: Option<Retained<NSGraphicsContext>> = msg_send![cls, graphicsContextWithCGContext: cg, flipped: true];
+        f
+    }?;
+    NSGraphicsContext::saveGraphicsState_class();
+    NSGraphicsContext::setCurrentContext(Some(&flipped));
+    text_box(a, rect(0.0, 0.0, w, h));
+    NSGraphicsContext::restoreGraphicsState_class();
+    // SAFETY: CGImage 由 rep 持有；rep 由调用方保活。
+    let cg: *const std::ffi::c_void = unsafe { msg_send![&*rep, CGImage] };
+    if cg.is_null() { None } else { Some((rep, cg)) }
+}
+
+impl Voice {
+    pub fn new(parent: &Layer, scale: f64) -> Option<Voice> {
+        let text = ca::plain(scale)?;
+        let mask = ca::gradient(scale)?;
+        ca::add(parent, &text);
+        Some(Voice { text, mask, last_key: None, image: None, last: None })
+    }
+    /// 换文字（只有文字或位置变了才重新排版成图）；返回措辞是否变了（星芒“思考”用）。
+    pub fn set(&mut self, a: &NSAttributedString, r: NSRect, key: u64) -> bool {
+        let sig = (a.string().to_string(), (r.size.width.to_bits(), r.size.height.to_bits()));
+        ca::no_actions(|| ca::set_frame(&self.text, r));
+        if self.last.as_ref() != Some(&sig) {
+            // SAFETY: contentsScale 读取。
+            let scale: f64 = unsafe { msg_send![&*self.text, contentsScale] };
+            if let Some((rep, cg)) = text_bitmap(a, r.size.width, r.size.height, scale.max(1.0)) {
+                ca::no_actions(|| ca::set_contents(&self.text, cg));
+                self.image = Some(rep);
+            }
+            self.last = Some(sig);
+        }
+        let changed = self.last_key.is_some_and(|k| k != key);
+        self.last_key = Some(key);
+        changed
+    }
+    /// 流式出现：遮罩是 2 倍宽的渐变（左半全黑、右半渐隐），从文字左边外面平移到覆盖整段，约 500 ms，只在打开时播放一次。
+    pub fn stream(&self) {
+        let black = NSColor::blackColor();
+        let clear = NSColor::clearColor();
+        // SAFETY: bounds 属性读取。
+        let b: NSRect = unsafe { msg_send![&*self.text, bounds] };
+        let w = b.size.width.max(1.0);
+        ca::no_actions(|| {
+            ca::set_frame(&self.mask, rect(0.0, 0.0, 2.0 * w, b.size.height));
+            ca::set_gradient(&self.mask, &[&black, &black, &clear], (0.0, 0.5), (1.0, 0.5), false);
+            ca::set_mask(&self.text, &self.mask);
+        });
+        ca::animate_at(&self.mask, "position.x", -w, w, 0.5, 0.0, false);
+    }
+    pub fn stop(&self) {
+        ca::remove_all_animations(&self.mask);
+    }
+}
+
+// ================= 里程表数字（UI Moments Odometer Stepper） =================
+// 每一位一个“条带”：0–9 竖排的一张位图（同字体同颜色的所有条带共用一张），外面套一个裁剪容器；
+// 数值变化时条带的 position.y 用回弹动画滚到新数字，约 280 ms。非数字字符用单字位图。
+
+struct GlyphImage {
+    _rep: Retained<NSBitmapImageRep>,
+    cg: *const std::ffi::c_void,
+    w: f64,
+    h: f64,
+}
+
+thread_local! {
+    static GLYPHS: RefCell<HashMap<(String, u32, u32, u32), GlyphImage>> = RefCell::new(HashMap::new());
+}
+
+/// 渲染一段竖排文字（每个字符一行）成位图，缓存。返回 (CGImage, 单字宽, 单行高)。
+fn glyph_image(chars: &str, f: &NSFont, t: Tok, scale: f64) -> Option<(*const std::ffi::c_void, f64, f64)> {
+    let key = (chars.to_string(), (f.pointSize() * 10.0) as u32 ^ ((f.fontName().hash_code() as u32) << 8), t.0 ^ ((t.1 * 255.0) as u32) << 24, (scale * 10.0) as u32);
+    if let Some(r) = GLYPHS.with(|g| g.borrow().get(&key).map(|i| (i.cg, i.w, i.h))) {
+        return Some(r);
+    }
+    let cw = chars.chars().map(|c| text_w(&c.to_string(), f)).fold(0.0, f64::max).ceil();
+    let lh = (f.ascender() - f.descender()).ceil();
+    let n = chars.chars().count() as f64;
+    let (pw, ph) = ((cw * scale) as isize, (lh * n * scale) as isize);
+    // SAFETY: 标准 RGBA 位图初始化，planes 为空让 AppKit 分配。
+    let rep = unsafe {
+        NSBitmapImageRep::initWithBitmapDataPlanes_pixelsWide_pixelsHigh_bitsPerSample_samplesPerPixel_hasAlpha_isPlanar_colorSpaceName_bytesPerRow_bitsPerPixel(
+            NSBitmapImageRep::alloc(),
+            std::ptr::null_mut(),
+            pw.max(1),
+            ph.max(1),
+            8,
+            4,
+            true,
+            false,
+            objc2_app_kit::NSDeviceRGBColorSpace,
+            0,
+            0,
+        )
+    }?;
+    rep.setSize(NSSize::new(cw, lh * n));
+    let ctx = NSGraphicsContext::graphicsContextWithBitmapImageRep(&rep)?;
+    NSGraphicsContext::saveGraphicsState_class();
+    NSGraphicsContext::setCurrentContext(Some(&ctx));
+    // 位图上下文原点在左下：第 0 个字符画在最上面。
+    for (i, c) in chars.chars().enumerate() {
+        let a = astr(&c.to_string(), f, t);
+        let x = (cw - a.size().width) / 2.0;
+        a.drawAtPoint(NSPoint::new(x, lh * (n - 1.0 - i as f64) - f.descender().min(0.0) * 0.0));
+    }
+    NSGraphicsContext::restoreGraphicsState_class();
+    // SAFETY: NSBitmapImageRep.CGImage 返回由 rep 持有的 CGImageRef；rep 存进缓存保活。
+    let cg: *const std::ffi::c_void = unsafe { msg_send![&*rep, CGImage] };
+    if cg.is_null() {
+        return None;
+    }
+    GLYPHS.with(|g| g.borrow_mut().insert(key, GlyphImage { _rep: rep, cg, w: cw, h: lh }));
+    Some((cg, cw, lh))
+}
+
+trait HashCode {
+    fn hash_code(&self) -> u64;
+}
+impl HashCode for Retained<NSString> {
+    fn hash_code(&self) -> u64 {
+        self.to_string().bytes().fold(1469598103934665603u64, |h, b| (h ^ u64::from(b)).wrapping_mul(1099511628211))
+    }
+}
+
+struct Col {
+    clip: Layer,
+    strip: Layer,
+    ch: char,
+}
+
+/// 一串里程表数字（左上角对齐）。
+pub struct Odo {
+    root: Layer,
+    cols: Vec<Col>,
+    font: Retained<NSFont>,
+    color: Tok,
+    scale: f64,
+    text: String,
+}
+
+impl Odo {
+    pub fn new(parent: &Layer, scale: f64, font: Retained<NSFont>, color: Tok) -> Option<Odo> {
+        let root = ca::plain(scale)?;
+        ca::add(parent, &root);
+        Some(Odo { root, cols: vec![], font, color, scale, text: String::new() })
+    }
+
+    /// 文字的宽度（排版用）。
+    pub fn width(&self, s: &str) -> f64 {
+        let digit_w = glyph_image("0123456789", &self.font, self.color, self.scale).map_or(10.0, |g| g.1);
+        s.chars().map(|c| if c.is_ascii_digit() { digit_w } else { text_w(&c.to_string(), &self.font).ceil() }).sum()
+    }
+
+    /// 放到 (x, y)（左上角）并显示 `s`；`animate` 时只让变了的数字位滚动。颜色变了整体重建。
+    pub fn set(&mut self, s: &str, x: f64, y: f64, color: Tok, animate: bool) {
+        let rebuild = color != self.color
+            || s.chars().count() != self.cols.len()
+            || s.chars().zip(self.cols.iter()).any(|(a, c)| a.is_ascii_digit() != c.ch.is_ascii_digit() || (!a.is_ascii_digit() && a != c.ch));
+        self.color = color;
+        let Some((dimg, dw, lh)) = glyph_image("0123456789", &self.font, color, self.scale) else { return };
+        if rebuild {
+            for c in self.cols.drain(..) {
+                ca::remove(&c.clip);
+            }
+            let mut cx = 0.0;
+            for ch in s.chars() {
+                let (Some(clip), Some(strip)) = (ca::plain(self.scale), ca::plain(self.scale)) else { return };
+                let (img, w, n) = if ch.is_ascii_digit() {
+                    (dimg, dw, 10.0)
+                } else {
+                    match glyph_image(&ch.to_string(), &self.font, color, self.scale) {
+                        Some((i, w, _)) => (i, w, 1.0),
+                        None => continue,
+                    }
+                };
+                ca::no_actions(|| {
+                    ca::set_frame(&clip, rect(cx, 0.0, w, lh));
+                    ca::set_masks_to_bounds(&clip, true);
+                    ca::set_contents(&strip, img);
+                    let idx = ch.to_digit(10).map_or(0.0, f64::from);
+                    ca::set_frame(&strip, rect(0.0, -idx * lh, w, lh * n));
+                });
+                ca::add(&clip, &strip);
+                ca::add(&self.root, &clip);
+                self.cols.push(Col { clip, strip, ch });
+                cx += w;
+            }
+        } else {
+            for (c, ch) in self.cols.iter_mut().zip(s.chars()) {
+                if ch == c.ch || !ch.is_ascii_digit() {
+                    continue;
+                }
+                let (from, to) = (c.ch.to_digit(10).map_or(0.0, f64::from), f64::from(ch.to_digit(10).unwrap_or(0)));
+                let (w, h) = (dw, lh * 10.0);
+                ca::no_actions(|| ca::set_frame(&c.strip, rect(0.0, -to * lh, w, h)));
+                if animate {
+                    // 位置是锚点（中心）：y = -idx*lh + h/2
+                    ca::animate_at(&c.strip, "position.y", -from * lh + h / 2.0, -to * lh + h / 2.0, 0.28, 0.0, true);
+                }
+                c.ch = ch;
+            }
+        }
+        let total: f64 = self.width(s);
+        ca::no_actions(|| ca::set_frame(&self.root, rect(x, y, total, lh)));
+        self.text = s.to_string();
+    }
+
+    pub fn hide(&self, h: bool) {
+        ca::no_actions(|| ca::set_hidden(&self.root, h));
+    }
+}
+
+// ================= 悬停短线 + 按压高亮（宿主管理，三套风格通用） =================
+
+pub struct Touch {
+    pub mark: Layer,
+    pub press: Layer,
+}
+
+impl Touch {
+    pub fn new(parent: &Layer, scale: f64) -> Option<Touch> {
+        let mark = ca::plain(scale)?;
+        let press = ca::plain(scale)?;
+        ca::set_opacity(&mark, 0.0);
+        ca::set_opacity(&press, 0.0);
+        ca::set_corner_radius(&press, 10.0);
+        ca::add(parent, &press);
+        ca::add(parent, &mark);
+        Some(Touch { mark, press })
+    }
+    pub fn colors(&self, p: &Palette) {
+        ca::no_actions(|| {
+            ca::set_background(&self.mark, &p.clay.color());
+            ca::set_background(&self.press, &p.inka(if p.dark { 0.07 } else { 0.05 }).color());
+        });
+    }
+    /// 悬停：标题下淡出一条 18 pt 的陶土橙短线。
+    pub fn hover(&self, at: Option<NSPoint>, motion: bool) {
+        match at {
+            Some(pt) => {
+                ca::no_actions(|| ca::set_frame(&self.mark, rect(pt.x, pt.y, 18.0, 1.5)));
+                if motion {
+                    ca::animate_at(&self.mark, "opacity", 0.0, 1.0, 0.18, 0.0, false);
+                }
+                ca::no_actions(|| ca::set_opacity(&self.mark, 1.0));
+            }
+            None => ca::no_actions(|| ca::set_opacity(&self.mark, 0.0)),
+        }
+    }
+    /// 按压：45 ms 内压暗（UI Moments：透明度降到 0.78 的观感），松开时回弹淡出。
+    pub fn press(&self, r: Option<NSRect>, motion: bool) {
+        match r {
+            Some(r) => {
+                ca::no_actions(|| {
+                    ca::set_frame(&self.press, r);
+                    ca::set_opacity(&self.press, 1.0);
+                });
+                if motion {
+                    ca::animate_at(&self.press, "opacity", 0.0, 1.0, 0.045, 0.0, false);
+                }
+            }
+            None => {
+                if motion {
+                    ca::animate_at(&self.press, "opacity", 1.0, 0.0, 0.3, 0.0, true);
+                }
+                ca::no_actions(|| ca::set_opacity(&self.press, 0.0));
+            }
+        }
+    }
+}
+
+// ================= 菜单栏文字（纯文字、固定宽度、不做动画） =================
+
+/// 菜单栏的一段：文字、字体、颜色（None = 系统菜单栏文字色）。
+pub struct MenuSeg {
+    pub text: String,
+    pub face: Face,
+    pub size_delta: f64,
+    pub weight: W,
+    pub color: Option<Tok>,
+}
+
+pub fn menu_segments(style: Style, v: &crate::view::MenuVals, alert: Level, p: &Palette) -> Vec<MenuSeg> {
+    let warn = match alert {
+        Level::Warn => Some(p.amber),
+        Level::Crit => Some(p.brick),
+        _ => None,
+    };
+    let seg = |t: String, face, d, w, c| MenuSeg { text: t, face, size_delta: d, weight: w, color: c };
+    let dash = crate::format::DASH;
+    let mut out = vec![seg("✻ ".into(), Face::Sans, 0.0, W::Regular, Some(p.clay))];
+    let show_cpu = v.items.cpu || !v.items.temp;
+    let show_temp = v.items.temp || !v.items.cpu;
+    match style {
+        Style::Instrument => {
+            if show_cpu {
+                out.push(seg(v.cpu.map_or(format!("{dash}{dash}{dash}%"), |c| format!("{c:03}%")), Face::Mono, -1.0, W::Medium, warn));
+            }
+            if show_cpu && show_temp {
+                out.push(seg(" | ".into(), Face::Mono, -1.0, W::Regular, Some(p.ink3)));
+            }
+            if show_temp {
+                out.push(seg(v.temp.map_or(format!(" {dash}°"), |t| format!("{t:>3}°")), Face::Mono, -1.0, W::Medium, warn));
+            }
+        }
+        Style::Field => {
+            if show_cpu {
+                let bars = ['⣀', '⣄', '⣤', '⣦', '⣶', '⣷', '⣿'];
+                let b = v.cpu.map_or(' ', |c| bars[((c.clamp(0, 100) as usize) * 7 / 101).min(6)]);
+                out.push(seg(format!("{b} "), Face::Sans, 0.0, W::Regular, Some(warn.unwrap_or(p.clay))));
+                out.push(seg(v.cpu.map_or(format!("{dash}%"), |c| format!("{c:>3}%")), Face::Digits, 0.0, W::Medium, warn));
+            }
+            if show_cpu && show_temp {
+                out.push(seg("  ".into(), Face::Digits, 0.0, W::Regular, None));
+            }
+            if show_temp {
+                out.push(seg(v.temp.map_or(format!("{dash}°"), |t| format!("{t:>3}°")), Face::Digits, 0.0, W::Medium, warn));
+            }
+        }
+        Style::Correspondence => {
+            if show_cpu {
+                out.push(seg(v.cpu.map_or(format!("{dash}%"), |c| format!("{c:>3}%")), Face::Digits, 0.0, W::Medium, warn));
+            }
+            if show_cpu && show_temp {
+                out.push(seg(" · ".into(), Face::Sans, 0.0, W::Regular, Some(p.ink3)));
+            }
+            if show_temp {
+                out.push(seg(v.temp.map_or(format!("{dash}°"), |t| format!("{t:>3}°")), Face::Digits, 0.0, W::Medium, warn));
+            }
+        }
+    }
+    out
+}
+
+/// 测宽用的最宽值。
+pub fn menu_widest(items: crate::format::MenuItems) -> crate::view::MenuVals {
+    crate::view::MenuVals { cpu: Some(100), temp: Some(100), items }
+}
+
+// ================= 共用：卡片明细（两列“名称 值”） =================
+
+pub fn detail_rows(rows: &[(String, String)], c: &Ctx, x: f64, y: f64, w: f64, row_h: f64, gap: f64) {
+    let p = c.p;
+    let colw = (w - gap) / 2.0;
+    let k = font(Face::Sans, 11.0, W::Regular);
+    let v = font(Face::Mono, 11.0, W::Regular);
+    for (i, (name, val)) in rows.iter().enumerate() {
+        let cx = x + (i % 2) as f64 * (colw + gap);
+        let ry = y + (i / 2) as f64 * row_h;
+        text(name, &k, p.ink2, cx, ry);
+        text_r(val, &v, p.ink, cx + colw, ry);
+    }
+}
+
+/// 明细上面一行衬线体的小结（语气接着摘要）。
+pub fn detail_summary(id: CardId, m: &DashModel) -> String {
+    let zh = m.lang == Lang::Zh;
+    let card = |i: usize| &m.cards[i];
+    match id {
+        CardId::Cpu => {
+            let p = m.cpu.groups.first().map_or(0.0, |g| g.cores.iter().map(|c| f64::from(*c)).sum::<f64>() / g.cores.len().max(1) as f64);
+            let e = m.cpu.groups.get(1).map_or(0.0, |g| g.cores.iter().map(|c| f64::from(*c)).sum::<f64>() / g.cores.len().max(1) as f64);
+            match (zh, p > e + 5.0) {
+                (true, true) => "性能核在干大部分的活，能效核还很空。".into(),
+                (true, false) => "负载分得比较均匀。".into(),
+                (false, true) => "The P-cores are carrying the load; the E-cores have room to spare.".into(),
+                (false, false) => "The load is spread fairly evenly.".into(),
+            }
+        }
+        CardId::Memory => match (zh, card(0).level >= Level::Warn) {
+            (true, true) => "内存吃紧，压缩和交换都在工作。".into(),
+            (true, false) => "内存还有余量。".into(),
+            (false, true) => "Memory is tight; compression and swap are both working.".into(),
+            (false, false) => "There's headroom to spare.".into(),
+        },
+        CardId::Temp => match (zh, card(1).level >= Level::Warn) {
+            (true, true) => "有点热，留意一下散热。".into(),
+            (true, false) => "各处温度都在舒适区间。".into(),
+            (false, true) => "It's warm — keep an eye on it.".into(),
+            (false, false) => "Everything is within a comfortable range.".into(),
+        },
+        CardId::Net => if zh { "网络的情况。" } else { "Here's the network." }.into(),
+        CardId::Disk => match (zh, card(3).level >= Level::Warn) {
+            (true, true) => "空间不多了。".into(),
+            (true, false) => "空间充足。".into(),
+            (false, true) => "Space is running low.".into(),
+            (false, false) => "Plenty of space.".into(),
+        },
+        CardId::Battery => if zh { "电池的状况。" } else { "How the battery is doing." }.into(),
+        CardId::Gpu => match (zh, card(5).level >= Level::Busy) {
+            (true, true) => "GPU 正在忙。".into(),
+            (true, false) => "GPU 基本闲着。".into(),
+            (false, true) => "The GPU is busy.".into(),
+            (false, false) => "The GPU is mostly idle.".into(),
+        },
+        CardId::Procs => if zh { "占用最多的几个进程。" } else { "The busiest processes." }.into(),
+    }
+}
+
+/// 有没有数据（没有时显示骨架）。
+pub fn loading(m: &DashModel) -> bool {
+    m.cpu.value == crate::format::DASH && m.cards.iter().all(|c| c.value == crate::format::DASH)
+}
+
+/// 骨架条（墨色）。
+pub fn skel(r: NSRect, p: &Palette) {
+    fill(r, 3.0, p.inka(if p.dark { 0.10 } else { 0.07 }));
+}
