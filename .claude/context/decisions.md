@@ -306,3 +306,9 @@ UI Moments 的动效语汇（里程表、刻度盘、点阵、潮汐、纸张展
 - D（桌面窗口静态预模糊）：首版峰值 207 MB；改为 ImageIO 缩略图 + Core Image 软件渲染后，用户当前的 6K HEIC 壁纸（无内嵌缩略图）
   仍被整张解码，峰值 118 MB，超预算，不选。HEIF 解码器不理会 kCGImageSourceSubsampleFactor。子进程解码要写临时文件，留给用户决定。
 - 测量时发现材质测量和 Core Image 测试期间试过一次 `osascript … System Events`（查壁纸），它卡在权限确认上，已立即结束，没有再用。
+
+## D-041 2026-12-01 材质方案定为 A
+用户确认现在无法保持亮屏解锁，跳过亮屏材质测量。面板和桌面窗口三套风格默认都用方案 A（数据区半透明色调 + 渐变描边，零额外模糊）；
+B、C、D 保留为可切换选项（NSUserDefaults 键 Material 或环境变量 MACMON_MATERIAL）；E（只重绘变化区域）保持默认开启。
+理由：A 是唯一不增加合成工作的方案，而面板打开峰值已超预算；B/C 的 WindowServer/GPU 代价没有亮屏数据；D 在用户当前 HEIC 壁纸下解码峰值 118 MB。
+亮屏复测命令保留在 material-bench.md 第 5 节。
