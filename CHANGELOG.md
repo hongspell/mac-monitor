@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.1.1] — 2026-12-01
+
+### Fixed
+- Clicking the menu bar item did not show the detail panel: the panel hid itself because the app is never activated (`hidesOnDeactivate`). Found on real hardware (D-042).
+- Settings menu titles are now in one language only (no more “风格 / Style”); language options are named in the current UI language.
+
 ## [0.1.0] — 2026-12-01
 
 First public release. Developed and measured on a MacBook Air M4 (macOS 27.2.1).
@@ -31,4 +37,5 @@ First public release. Developed and measured on a MacBook Air M4 (macOS 27.2.1).
 ### Known issues
 - Panel-open memory peak 29–34 MB exceeds the 30 MB budget; panel-closed CPU sits at the 0.5% budget. WindowServer/GPU cost on a lit screen is unverified. See the README.
 
+[0.1.1]: https://github.com/hongspell/mac-monitor/releases/tag/v0.1.1
 [0.1.0]: https://github.com/hongspell/mac-monitor/releases/tag/v0.1.0

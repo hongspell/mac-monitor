@@ -141,6 +141,8 @@ keys! {
     StyleField => "场", "Field";
     StyleLetter => "来信", "Correspondence";
     Language => "语言", "Language";
+    LangZh => "简体中文", "Simplified Chinese";
+    LangEn => "英文", "English";
     FollowSystem => "跟随系统", "Follow System";
     Appearance => "外观", "Appearance";
     Light => "浅色", "Light";

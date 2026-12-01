@@ -314,3 +314,10 @@ B、C、D 保留为可切换选项（NSUserDefaults 键 Material 或环境变量
 亮屏复测命令保留在 material-bench.md 第 5 节。
 - 补充（D-039）：又试了一轮低风险优化——面板后备图层 drawsAsynchronously：峰值 29.2 / 31.2 MB，对照 30.0 / 30.7 MB，差别在噪声内，未采用。
   摘要位图约 0.2–0.3 MB，按需释放收益太小。面板打开峰值超 30 MB 如实记录，不降标准；根因（每次重绘时第二块后备缓冲被弄脏）需要把所有每秒变化的文字移到图层，改动大，未做。
+
+## D-042 2026-12-01 点菜单栏项面板不出现；设置菜单标题单语
+- 现象：左键点菜单栏项，日志显示 `panel open`、`isVisible = true`，但 CGWindowList 里面板窗口不在屏幕上。
+- 根因：面板是 NSPanel，默认 `hidesOnDeactivate = YES`。D-034 去掉 NonactivatingPanel 后，本程序（accessory，从不激活）一直处于非活动状态，窗口服务器不显示面板。之前的测量都用 `--ui-open-panel`，没有走真实点击，所以没发现。
+- 修正：`setHidesOnDeactivate(false)`。用户在实机上确认点击后面板出现。
+- 设置菜单的“风格 / Style”“语言 / Language”改成只用当前界面语言；语言子菜单的选项也按当前语言写（英文：Simplified Chinese / English；中文：简体中文 / 英文）。
+- `MACMON_TRACE=1` 时记录菜单栏项点击、面板打开位置和关闭原因。
