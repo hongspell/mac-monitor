@@ -2,6 +2,23 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- **Menu bar metrics are configurable**: CPU, Memory, Temperature, GPU, Network (down/up), Battery, System power, Disk free — any combination in a fixed order; with none selected only the ✻ remains. Every value now says which module it belongs to.
+- **Menu bar styles**: Stacked (label over value, hairline dividers that are geometrically centred), Glyph (drawn monochrome icons), Minimal (`C 10% · T 48°`). The item is drawn as an image, redrawn only when a value changes, with a fixed width per module set.
+- **Desktop widget layouts**: Card, Strip, Column, Grid, for all three styles, via one shared layout engine; **Widget Shows** chooses its modules.
+- **Panel Opacity / Widget Opacity** sliders (background tint only; text and graphics stay opaque; disabled under Reduce Transparency).
+- Modules are sampled only when something shows them (GPU, power, network, battery, disk).
+
+### Fixed
+- Panel: NET and the process list showed “—” for 2–5 s after opening (first sample is only a baseline). A one-off follow-up sample 0.8 s later fills them in.
+- Menu bar: the text “|” separator was not centred between the two values; replaced by a drawn hairline.
+- Odometer digits are re-pinned to their final position when a roll finishes, so a widget that stops compositing mid-animation can't keep a half-rolled digit.
+
+### Known issues
+- With all 8 modules in the menu bar, panel-closed CPU is about 0.73 % (budget 0.5 %); the default set measures 0.44 %.
+
 ## [0.1.1] — 2026-12-01
 
 ### Fixed

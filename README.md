@@ -59,8 +59,12 @@ Left-click the menu bar item for the panel; right-click it (or click **⋯** in 
 | Style | Instrument (default) · Field · Correspondence |
 | Language | Follow System · 简体中文 · English |
 | Appearance | Follow System · Light · Dark |
-| Menu Bar Shows | CPU usage · CPU temperature (at least one) |
-| Show Desktop Widget / Edit Widget Position | drag the widget while editing; position is saved |
+| Menu Bar Shows | any of CPU · Memory · CPU temperature · GPU · Network (down/up) · Battery · System power · Disk free, in that fixed order (default CPU + temperature; with none, only the ✻ remains) |
+| Menu Bar Style | **Stacked** (default: small uppercase label over each value, hairline dividers) · **Glyph** (a drawn monochrome icon per module) · **Minimal** (`C 10% · T 48°`) |
+| Show Desktop Widget / Edit Widget Position | drag the widget while editing; position is saved (and kept on screen when the layout changes) |
+| Widget Layout | **Card** (default: big readout + a row of cells) · **Strip** (one row) · **Column** (a list) · **Grid** (2 columns) — every style supports every layout |
+| Widget Shows | the same 8 modules (at least one; default CPU, Memory, Temperature, Network, Battery) |
+| Panel Opacity / Widget Opacity | sliders, 0–100 % (default 50 % = the original look). They change only the background tint over the system blur — text, numbers and graphics stay fully opaque. Disabled when *Reduce Transparency* is on |
 | Refresh Interval (panel closed) | 3 s (default) · 5 s · 10 s — the open panel always refreshes every 2 s |
 | Launch at Login | via `SMAppService` (falls back to a LaunchAgent) |
 
