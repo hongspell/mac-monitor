@@ -6,6 +6,7 @@ mod desktop;
 mod material;
 mod panel;
 pub mod preview;
+mod slider;
 pub mod theme;
 
 pub use app::{bench, post_update, run};

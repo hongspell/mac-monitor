@@ -61,9 +61,8 @@ struct MenuRefs {
     desk_mods: Vec<(u8, Retained<NSMenuItem>)>,
     /// “菜单栏显示”子菜单底部的提示：项目多到刘海屏上可能放不下时才显示。
     crowded: Retained<NSMenuItem>,
-    /// 不透明度档位（面板、桌面窗口各一个子菜单）。
-    panel_ops: Vec<(u8, Retained<NSMenuItem>)>,
-    desk_ops: Vec<(u8, Retained<NSMenuItem>)>,
+    panel_slider: Retained<super::slider::MenuSlider>,
+    desk_slider: Retained<super::slider::MenuSlider>,
     desktop: Retained<NSMenuItem>,
     edit: Retained<NSMenuItem>,
     refresh: Vec<(u8, Retained<NSMenuItem>)>,
@@ -96,6 +95,8 @@ pub struct Ivars {
     panel_effect: OnceCell<Retained<NSVisualEffectView>>,
     desktop_visible: Cell<bool>,
     editing: Cell<bool>,
+    /// 拖滑块时只在停下 0.4 秒后写一次设置（去抖）。
+    save_gen: Cell<u64>,
     /// 热状态通知的观察者令牌，保活到进程结束。
     thermal_observer: OnceCell<Retained<ProtocolObject<dyn NSObjectProtocol>>>,
 }
@@ -218,21 +219,6 @@ define_class!(
             self.change_settings(s);
         }
 
-        /// 不透明度档位：tag = 档位值（0–100），桌面窗口的再加 1000。
-        #[unsafe(method(setOpacity:))]
-        fn set_opacity_action(&self, sender: Option<&AnyObject>) {
-            let Some(item) = sender.and_then(|s| s.downcast_ref::<NSMenuItem>()) else { return };
-            let tag = item.tag();
-            let v = u8::try_from(tag % 1000).unwrap_or(config::OPACITY_DEFAULT).min(100);
-            let mut s = self.ivars().settings.get();
-            if tag < 1000 {
-                s.panel_opacity = v;
-            } else {
-                s.desk_opacity = v;
-            }
-            self.change_settings(s);
-        }
-
         #[unsafe(method(toggleDesktop:))]
         fn toggle_desktop(&self, _sender: Option<&AnyObject>) {
             let mut s = self.ivars().settings.get();
@@ -344,9 +330,6 @@ fn is_me(app: &objc2_app_kit::NSRunningApplication) -> bool {
     u32::try_from(pid).ok() == Some(std::process::id())
 }
 
-/// 不透明度档位。70 是默认（拐点，见 theme::OPACITY_KNEE）；前半段变化最明显，档位密一些。
-const OPACITY_STEPS: [u8; 9] = [0, 10, 20, 35, 50, 70, 80, 90, 100];
-
 fn on_off(b: bool) -> isize {
     if b {
         NSControlStateValueOn
@@ -377,6 +360,7 @@ impl AppDelegate {
             panel_effect: OnceCell::new(),
             desktop_visible: Cell::new(false),
             editing: Cell::new(false),
+            save_gen: Cell::new(0),
             thermal_observer: OnceCell::new(),
         });
         // SAFETY: NSObject 的 init 签名正确。
@@ -497,40 +481,8 @@ impl AppDelegate {
         let (wshow, desk_mods) = mod_checks(t(l, Key::WidgetShows), sel!(toggleWidgetModule:));
         menu.addItem(&wshow);
         menu.addItem(&NSMenuItem::separatorItem(mtm));
-        // 不透明度：子菜单里的档位。原来是嵌在菜单里的滑块，用户两次反馈“拖不动”，复现不了也没法脚本化验证，换成普通菜单项（D-053）。
-        let op_opts = |base: isize| -> Vec<(u8, String, isize)> {
-            OPACITY_STEPS
-                .iter()
-                .map(|v| {
-                    let name = match *v {
-                        0 => format!("0% · {}", t(l, Key::OpacityClear)),
-                        100 => format!("100% · {}", t(l, Key::OpacitySolid)),
-                        x if x == config::OPACITY_DEFAULT => {
-                            format!("{x}% · {}", t(l, Key::OpacityDefault))
-                        }
-                        x => format!("{x}%"),
-                    };
-                    (*v, name, base + isize::from(*v))
-                })
-                .collect()
-        };
-        let op_menu = |title: &str, base: isize| {
-            let head = menu_item(mtm, title, None, None);
-            let sub = NSMenu::new(mtm);
-            let mut v = vec![];
-            for (val, name, tag) in op_opts(base) {
-                let it = menu_item(mtm, &name, Some(sel!(setOpacity:)), Some(target));
-                it.setTag(tag);
-                sub.addItem(&it);
-                v.push((val, it));
-            }
-            head.setSubmenu(Some(&sub));
-            (head, v)
-        };
-        let (panel_op_head, panel_ops) = op_menu(t(l, Key::PanelOpacity), 0);
-        let (desk_op_head, desk_ops) = op_menu(t(l, Key::WidgetOpacity), 1000);
-        menu.addItem(&panel_op_head);
-        menu.addItem(&desk_op_head);
+        let panel_slider = self.slider_item(&menu, t(l, Key::PanelOpacity), 0);
+        let desk_slider = self.slider_item(&menu, t(l, Key::WidgetOpacity), 1);
         menu.addItem(&NSMenuItem::separatorItem(mtm));
         let opts: Vec<(u8, String)> = crate::scheduler::REFRESH_CHOICES
             .iter()
@@ -579,8 +531,8 @@ impl AppDelegate {
             menu_styles,
             layouts,
             desk_mods,
-            panel_ops,
-            desk_ops,
+            panel_slider,
+            desk_slider,
             desktop: desk,
             edit,
             refresh,
@@ -662,6 +614,135 @@ impl AppDelegate {
                 *self.ivars().spoken.borrow_mut() = spoken;
             }
         }
+    }
+
+    /// 透明度滑块所在的菜单项：一行标题 + 一行滑块（自定义视图）。`tag` 0 面板、1 桌面窗口。
+    fn slider_item(
+        &self,
+        menu: &NSMenu,
+        title: &str,
+        which: isize,
+    ) -> Retained<super::slider::MenuSlider> {
+        let mtm = self.mtm();
+        let head = menu_item(mtm, title, None, None);
+        head.setEnabled(false);
+        menu.addItem(&head);
+        let slider = super::slider::MenuSlider::new(mtm, which);
+        let it = menu_item(mtm, "", None, None);
+        it.setView(Some(&slider));
+        menu.addItem(&it);
+        slider
+    }
+
+    /// 滑块的值变了（拖动中每次变化都来）：实时生效，停下 0.4 秒后才写设置。
+    fn opacity_changed(&self, which: isize, v: u8) {
+        let mut s = self.ivars().settings.get();
+        if which == 0 {
+            s.panel_opacity = v;
+        } else {
+            s.desk_opacity = v;
+        }
+        self.change_settings_volatile(s);
+        self.save_later();
+    }
+
+    /// 停下 0.4 秒后保存（拖滑块时去抖）。
+    fn save_later(&self) {
+        let g = self.ivars().save_gen.get().wrapping_add(1);
+        self.ivars().save_gen.set(g);
+        let when = dispatch2::DispatchTime::try_from(std::time::Duration::from_millis(400));
+        let _ = dispatch2::DispatchQueue::main().after(
+            when.unwrap_or(dispatch2::DispatchTime::NOW),
+            move || {
+                APP.with(|a| {
+                    if let Some(d) = a.get()
+                        && d.ivars().save_gen.get() == g
+                    {
+                        config::save(&d.ivars().settings.get());
+                    }
+                });
+            },
+        );
+    }
+
+    /// 见 MACMON_SLIDER_CHECK。
+    fn slider_check(&self, png: &std::path::Path) {
+        use super::slider::{HEIGHT, MenuSlider, WIDTH, knob_x};
+        let mtm = self.mtm();
+        let slider = MenuSlider::new(mtm, 0);
+        let win = NSPanel::initWithContentRect_styleMask_backing_defer(
+            NSPanel::alloc(mtm),
+            NSRect::new(NSPoint::new(100.0, 100.0), NSSize::new(WIDTH, HEIGHT)),
+            NSWindowStyleMask::Borderless,
+            NSBackingStoreType::Buffered,
+            false,
+        );
+        // SAFETY: 窗口由本函数持有到结束。
+        unsafe { win.setReleasedWhenClosed(false) };
+        win.setContentView(Some(&slider));
+        slider.setWantsLayer(true);
+        let ev = |ty: NSEventType, x: f64| {
+            NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+                ty,
+                slider.convertPoint_toView(NSPoint::new(x, HEIGHT / 2.0), None),
+                NSEventModifierFlags::empty(),
+                0.0,
+                win.windowNumber(),
+                None,
+                0,
+                1,
+                1.0,
+            )
+        };
+        let step = |what: &str, ty: NSEventType, x: f64| {
+            if let Some(e) = ev(ty, x) {
+                // SAFETY: NSResponder 的标准鼠标方法，参数是 NSEvent。
+                unsafe {
+                    match ty {
+                        NSEventType::LeftMouseDown => {
+                            let _: () = msg_send![&*slider, mouseDown: &*e];
+                        }
+                        NSEventType::LeftMouseDragged => {
+                            let _: () = msg_send![&*slider, mouseDragged: &*e];
+                        }
+                        _ => {
+                            let _: () = msg_send![&*slider, mouseUp: &*e];
+                        }
+                    }
+                }
+            }
+            crate::log::trace(&format!(
+                "SLIDERCHECK {what}: slider={} setting={}",
+                slider.value(),
+                self.ivars().settings.get().panel_opacity
+            ));
+        };
+        step("press at 60%", NSEventType::LeftMouseDown, knob_x(60));
+        step(
+            "drag far past the left edge",
+            NSEventType::LeftMouseDragged,
+            -300.0,
+        );
+        // 这里故意不发抬起事件：模拟拖出菜单再松手。
+        step(
+            "press again at 40% (no mouse-up before)",
+            NSEventType::LeftMouseDown,
+            knob_x(40),
+        );
+        step(
+            "drag far past the right edge",
+            NSEventType::LeftMouseDragged,
+            900.0,
+        );
+        step(
+            "press again at 25% (no mouse-up before)",
+            NSEventType::LeftMouseDown,
+            knob_x(25),
+        );
+        step("release at 25%", NSEventType::LeftMouseUp, knob_x(25));
+        let r = super::preview::snapshot_layer(&slider, png);
+        crate::log::trace(&format!("SLIDERCHECK png: {r:?}"));
+        win.orderOut(None);
     }
 
     fn apply_appearance(&self) {
@@ -931,6 +1012,16 @@ impl AppDelegate {
         {
             v.set_opacity(new.desk_opacity);
         }
+        // 只动了不透明度（拖滑块，每个鼠标事件来一次）：到此为止。后面的 refresh_menu_state 会把滑块的值写回去
+        // （拖动中改它的值会和拖动打架），还会查一次登录项状态。
+        let only_opacity = Settings {
+            panel_opacity: old.panel_opacity,
+            desk_opacity: old.desk_opacity,
+            ..new
+        } == old;
+        if only_opacity {
+            return;
+        }
         if old.appearance != new.appearance {
             self.apply_appearance();
         }
@@ -1034,24 +1125,10 @@ impl AppDelegate {
             menubar::width(self.menu_style(), s.menu),
             self.right_of_notch(),
         ));
-        // 存着的值不在档位里（旧版滑块留下的）时勾最近的一档。
-        let near = |v: u8| {
-            OPACITY_STEPS
-                .iter()
-                .copied()
-                .min_by_key(|x| x.abs_diff(v))
-                .unwrap_or(config::OPACITY_DEFAULT)
-        };
-        // 档位始终可选（桌面窗口关着时除外）。“降低透明度”打开时选了没有可见效果，但不再因此把它们禁用：
-        // 用户截图里旧滑块是灰的、拖不动，而当时系统并没有开“降低透明度”，原因没查清（D-053）。
-        for (val, it) in &m.panel_ops {
-            it.setState(on_off(*val == near(s.panel_opacity)));
-            it.setEnabled(true);
-        }
-        for (val, it) in &m.desk_ops {
-            it.setState(on_off(*val == near(s.desk_opacity)));
-            it.setEnabled(s.desktop);
-        }
+        m.panel_slider.set_value(s.panel_opacity);
+        m.desk_slider.set_value(s.desk_opacity);
+        m.panel_slider.set_enabled(true);
+        m.desk_slider.set_enabled(s.desktop);
         m.desktop.setState(on_off(s.desktop));
         m.edit.setState(on_off(self.ivars().editing.get()));
         m.edit.setEnabled(s.desktop);
@@ -1419,6 +1496,15 @@ impl AppDelegate {
     }
 }
 
+/// 设置菜单里的滑块（ui::slider）值变了。`which`：0 面板、1 桌面窗口。
+pub(super) fn opacity_slider_changed(which: isize, v: u8) {
+    APP.with(|a| {
+        if let Some(d) = a.get() {
+            d.opacity_changed(which, v);
+        }
+    });
+}
+
 /// 面板内容高度变了（展开/收起卡片）：窗口重新定位，顶边不动。
 pub(super) fn panel_resized() {
     APP.with(|a| {
@@ -1562,30 +1648,16 @@ pub fn run(runtime_factory: impl FnOnce() -> Runtime, open_panel: bool, force_de
     });
     // 开发用：MACMON_OPEN_PANEL=1 在正常模式（不是测量模式）下启动后自动打开面板，用来脚本化地检查关闭逻辑。
     let open_panel = open_panel || std::env::var("MACMON_OPEN_PANEL").is_ok_and(|v| v == "1");
-    // 开发用：MACMON_PICK_OPACITY=panel:20（或 widget:35）启动 2 秒后像点菜单一样触发那一档（走菜单项自己的 target/action）。
-    if let Ok(spec) = std::env::var("MACMON_PICK_OPACITY") {
-        let when = dispatch2::DispatchTime::try_from(std::time::Duration::from_secs(2));
+    // 开发用：MACMON_SLIDER_CHECK=<png 路径> 启动 1.5 秒后在一个离屏窗口里直接调滑块的鼠标处理方法，
+    // 走一遍“拖到最左、不给抬起事件、再按下去”的顺序，把每一步的值记进 trace，最后把滑块画成 PNG。
+    if let Ok(png) = std::env::var("MACMON_SLIDER_CHECK") {
+        let when = dispatch2::DispatchTime::try_from(std::time::Duration::from_millis(1500));
         let _ = dispatch2::DispatchQueue::main().after(
             when.unwrap_or(dispatch2::DispatchTime::NOW),
             move || {
-                let Some((which, val)) = spec.split_once(':') else {
-                    return;
-                };
-                let Ok(val) = val.parse::<u8>() else { return };
                 APP.with(|a| {
-                    let Some(d) = a.get() else { return };
-                    let items = d.ivars().items.borrow();
-                    let Some(m) = items.as_ref() else { return };
-                    let list = if which == "panel" {
-                        &m.panel_ops
-                    } else {
-                        &m.desk_ops
-                    };
-                    if let Some((_, it)) = list.iter().find(|(v, _)| *v == val) {
-                        // SAFETY: 菜单项的 menu 是它所在的子菜单，由菜单项保活。
-                        if let Some(menu) = unsafe { it.menu() } {
-                            menu.performActionForItemAtIndex(menu.indexOfItem(it));
-                        }
+                    if let Some(d) = a.get() {
+                        d.slider_check(std::path::Path::new(&png));
                     }
                 });
             },
@@ -1644,17 +1716,4 @@ pub fn run(runtime_factory: impl FnOnce() -> Runtime, open_panel: bool, force_de
         );
     }
     app.run();
-}
-
-#[cfg(test)]
-mod tests {
-    use super::OPACITY_STEPS;
-
-    #[test]
-    fn opacity_steps_cover_the_ends_and_the_default() {
-        assert_eq!(OPACITY_STEPS.first(), Some(&0));
-        assert_eq!(OPACITY_STEPS.last(), Some(&100));
-        assert!(OPACITY_STEPS.contains(&crate::config::OPACITY_DEFAULT));
-        assert!(OPACITY_STEPS.windows(2).all(|w| w[0] < w[1]));
-    }
 }
