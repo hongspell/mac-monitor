@@ -50,6 +50,7 @@ open ~/Applications/MacMonitor.app
 | `--dump-once` | 采一轮，输出快照 JSON |
 | `--selftest N` | 无界面运行全部采集器 N 秒，输出耗时和失败次数 |
 | `--login-item status\|on\|off` | 查询或设置登录时启动 |
+| `--render-preview <dir>` | 开发用：屏幕外把新版面板（深/浅色）和桌面窗口画成 PNG |
 | `--ui-open-panel` / `--ui-desktop-visible` / `--ui-all` | 资源测量用：自动打开面板 / 把桌面窗口当作一直可见 / 两者 |
 
 环境变量：`MACMON_TRACE=1` 在日志里记录桌面窗口重绘、可见性和系统事件；`MACMON_PANEL_DELAY=秒` 设置测量模式下自动打开面板的延迟。

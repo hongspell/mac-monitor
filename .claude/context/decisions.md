@@ -219,3 +219,13 @@ ps 自己约 20–30 ms CPU，算在 ps 进程上，不在本进程。读输出�
 前台应用失去激活状态；面板由用户点击菜单栏项打开，可以接受。桌面窗口本来就是普通 NSWindow，不受影响，“不抢焦点”不变。
 修复后（屏幕亮着，面板打开 60 秒，单视图面板）：峰值 27.1 / 23.4 MB，常驻 21–22 MB；分区子视图版本峰值 29.0 MB，所以保留单视图。
 锁屏/解锁循环 3 次：每次之后 footprint 都是 18 MB、峰值 20.2 MB，不随循环增长。
+
+## D-035 2026-12-01 界面改版第一段：设计规范和 `--render-preview`
+- 用户要求重新设计（“过时、太密”），编排方放宽原方案的“不用动画/毛玻璃”为受控动效：只用 Core Animation、只在可见时运行、
+  菜单栏不动、桌面窗口无循环动画、减少动态效果时全关；毛玻璃只可用在面板且要实测达标。资源预算不变。
+- 规范：`docs/design/spec.md`；调研：`docs/design/research.md`；预览：`docs/design/preview/*.png`。
+- 新增纯逻辑模块 `src/insight.rs`（智能摘要规则，本地、无模型）和 `src/dash.rs`（新版显示模型 + 预览用典型快照），都有单元测试。
+- `src/ui/theme.rs`（色板、字体、尺寸）、`src/ui/dash_draw.rs`（静态绘制）、`src/ui/preview.rs`（屏幕外渲染）。
+  `--render-preview <dir>`：不建窗口，`cacheDisplayInRect:toBitmapImageRep:` 画到 2x 位图再存 PNG，不需要屏幕录制权限。
+- objc2-app-kit 多开特性 NSGradient、NSShadow、NSBitmapImageRep、NSImageRep、NSAffineTransform；objc2-foundation 多开 NSData、NSAffineTransform。没加新 crate。
+- 第一段不改实时界面（app.rs、panel.rs、desktop.rs 未动），等用户审核规范后第二段再接入。
