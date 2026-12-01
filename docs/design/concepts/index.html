@@ -1,0 +1,810 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mac-monitor 概念稿</title>
+<!--
+  mac-monitor 界面概念稿（HTML 高保真原型，只用于选方向；原生实现用 objc2 + Core Animation 重写）。
+  单文件、无外部资源。三个概念：1 来信 Correspondence、2 仪器 Instrument、3 场 Field。
+  动效全部是一次性动画（骨架屏除外，只在没有数据时出现），都能对应到 Core Animation：见同目录 README.md 的“动效对照”。
+  按压反馈参数（按下 45 ms 透明度到 0.78，松开 cubic-bezier(.2,.9,.34,1.16) 回弹）来自
+  UI Moments（https://github.com/guanmo-ai/ui-moments，MIT 许可）的交互参数，经派发方转述。
+-->
+<style>
+:root {
+  --serif: "New York", ui-serif, "Songti SC", "STSong", Georgia, serif;
+  --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+  --mono: "SF Mono", ui-monospace, Menlo, monospace;
+  --spring: cubic-bezier(.2,.9,.34,1.16);
+  --ease: cubic-bezier(.25,.1,.25,1);
+}
+/* 色板：Claude 暖色 + 墨（结构）与陶（数据和智能体的声音） */
+.light {
+  --paper: #FAF9F5; --card: #FFFFFF; --line: #E8E4DA;
+  --ink: #1F1E1D; --ink2: #6B6A63; --ink3: #A3A099; --track: #EFEBE3;
+  --clay: #D97757; --amber: #C98A2B; --brick: #B5452E; --sage: #7D9A6B;
+  --ink-a: 31,30,29;
+  --mat: rgba(250,249,245,.70); --mat-solid: #F4F2EC; --mat-edge: rgba(255,255,255,.65);
+  --shadow: 0 24px 60px -18px rgba(60,40,20,.35), 0 2px 6px rgba(60,40,20,.08);
+}
+.dark {
+  --paper: #1F1E1D; --card: #2A2927; --line: #3A3935;
+  --ink: #ECEAE4; --ink2: #A3A099; --ink3: #6B6A63; --track: #34332F;
+  --clay: #E08A6B; --amber: #E0A24A; --brick: #D0644B; --sage: #93AE80;
+  --ink-a: 236,234,228;
+  --mat: rgba(31,30,29,.62); --mat-solid: #24231F; --mat-edge: rgba(255,255,255,.08);
+  --shadow: 0 28px 70px -20px rgba(0,0,0,.7), 0 2px 8px rgba(0,0,0,.35);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { font-family: var(--sans); background: #111; color: #eee; -webkit-font-smoothing: antialiased; }
+
+/* ---------- 控制条 ---------- */
+.bar { position: fixed; z-index: 50; left: 18px; bottom: 18px; width: 300px;
+  display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center;
+  padding: 12px 14px; border-radius: 14px; max-width: calc(100vw - 36px);
+  background: rgba(20,19,18,.78); -webkit-backdrop-filter: blur(20px) saturate(1.4); backdrop-filter: blur(20px) saturate(1.4);
+  border: 1px solid rgba(255,255,255,.08); font-size: 12px; color: #d8d5cc; }
+.seg { display: inline-flex; background: rgba(255,255,255,.06); border-radius: 8px; padding: 2px; }
+.seg button { all: unset; cursor: pointer; padding: 4px 9px; border-radius: 6px; color: #b9b5ab; white-space: nowrap; }
+.seg button[aria-pressed="true"] { background: rgba(255,255,255,.14); color: #fff; }
+.seg button:focus-visible { outline: 2px solid #E08A6B; }
+.tog { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; white-space: nowrap; }
+.tog input { accent-color: #E08A6B; }
+.bar .lbl { color: #8d897f; }
+.bar.min > *:not(#barmin) { display: none !important; }
+#barmin { all: unset; cursor: pointer; position: absolute; right: 10px; top: 6px; color: #8d897f; font-size: 13px; }
+.bar.min { width: auto; padding: 8px 30px 8px 12px; }
+.bar.min::before { content: "控制 / Controls"; color: #b9b5ab; }
+
+/* ---------- 舞台：假壁纸 + 假菜单栏 ---------- */
+.stage { position: fixed; inset: 0; overflow: hidden; }
+.wall { position: absolute; inset: 0;
+  background:
+    radial-gradient(60% 70% at 18% 22%, #f2a65a 0%, transparent 60%),
+    radial-gradient(55% 60% at 82% 18%, #5b8dd6 0%, transparent 62%),
+    radial-gradient(70% 70% at 70% 85%, #3f7f6e 0%, transparent 60%),
+    radial-gradient(60% 60% at 15% 90%, #b5476b 0%, transparent 60%),
+    linear-gradient(135deg, #2b2440, #1d3047); }
+.light .wall { filter: saturate(1.05) brightness(1.12); }
+.menubar { position: absolute; top: 0; left: 0; right: 0; height: 28px; display: flex; align-items: center;
+  padding: 0 14px; gap: 18px; font: 13px/1 var(--sans); color: var(--ink);
+  background: color-mix(in srgb, var(--paper) 55%, transparent); -webkit-backdrop-filter: blur(24px) saturate(1.8); backdrop-filter: blur(24px) saturate(1.8); }
+.menubar .app { font-weight: 600; }
+.menubar .sp { flex: 1; }
+.menubar .ico { width: 16px; height: 10px; border: 1.4px solid var(--ink); border-radius: 3px; opacity: .8; }
+.menubar .item { padding: 3px 7px; border-radius: 5px; display: inline-flex; align-items: center; gap: 5px; cursor: pointer; white-space: nowrap; }
+.menubar .item.on { background: rgba(var(--ink-a), .14); }
+.rt .menubar, .rt .mat { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+.rt .menubar { background: var(--mat-solid); }
+
+/* 材质：半透明 + 模糊，模拟 NSVisualEffectView；“降低透明度”时换成不透明纯色 */
+.mat { background: var(--mat); -webkit-backdrop-filter: blur(30px) saturate(1.7); backdrop-filter: blur(30px) saturate(1.7);
+  border: .5px solid var(--mat-edge); box-shadow: var(--shadow); }
+.rt .mat { background: var(--mat-solid); }
+
+.panel { position: absolute; top: 34px; right: 168px; width: 340px; border-radius: 16px; color: var(--ink);
+  transform-origin: 85% 0; overflow: hidden; }
+.panel.opening { animation: open .22s var(--ease) both; }
+@keyframes open { from { opacity: 0; transform: scale(.97) translateY(-4px); } }
+.desk { position: absolute; top: 64px; right: 44px; color: var(--ink); border-radius: 18px; overflow: hidden; }
+
+/* 通用小件 */
+.star { display: inline-block; width: 1em; height: 1em; color: var(--clay); vertical-align: -0.12em; }
+.star svg { width: 100%; height: 100%; display: block; overflow: visible; }
+.star.think svg { animation: think 1.2s var(--ease) 1; }
+@keyframes think { 0% { transform: rotate(0) scale(1); opacity: 1; } 40% { transform: rotate(25deg) scale(1.22); opacity: .72; }
+  100% { transform: rotate(45deg) scale(1); opacity: 1; } }
+.press { cursor: pointer; transition: opacity .32s var(--spring), transform .32s var(--spring); -webkit-tap-highlight-color: transparent; }
+.press:active { opacity: .78; transform: scale(.985); transition: opacity 45ms linear, transform 45ms linear; }
+.odo { display: inline-flex; font-variant-numeric: tabular-nums; }
+.odo .col { display: inline-block; height: 1em; overflow: hidden; line-height: 1em; position: relative; }
+.odo .col > span { display: flex; flex-direction: column; transition: transform .28s var(--spring); }
+.odo .col > span > i { font-style: normal; height: 1em; display: block; text-align: center; }
+.stream .ch { opacity: 0; animation: chin .26s var(--ease) forwards; }
+@keyframes chin { from { opacity: 0; filter: blur(2px); } to { opacity: 1; filter: none; } }
+.skel { display: block; border-radius: 4px; background: linear-gradient(90deg, rgba(var(--ink-a),.07) 0%, rgba(var(--ink-a),.16) 50%, rgba(var(--ink-a),.07) 100%);
+  background-size: 220% 100%; animation: shimmer 1.4s linear infinite; }
+@keyframes shimmer { from { background-position: 120% 0; } to { background-position: -120% 0; } }
+.fold { transform-origin: top; animation: fold .22s var(--ease) both; }
+@keyframes fold { from { transform: perspective(600px) rotateX(-70deg) scaleY(.6); opacity: 0; box-shadow: 0 -12px 18px -12px rgba(0,0,0,.35) inset; } }
+.warn { color: var(--amber) !important; } .crit { color: var(--brick) !important; }
+
+/* ================= 概念 1：来信 ================= */
+.c1 .sheet { padding: 18px 22px 14px; }
+.c1 .head { display: flex; align-items: center; gap: 8px; font: 500 11px/1 var(--sans); letter-spacing: .04em; color: var(--ink3); }
+.c1 .head .star { font-size: 18px; }
+.c1 .head .sp { flex: 1; }
+.c1 .head .more { font: 600 15px/1 var(--sans); color: var(--ink2); padding: 2px 4px; }
+.c1 .letter { margin: 12px 0 0; font: 400 16px/1.58 var(--serif); color: var(--ink); letter-spacing: .005em; text-wrap: pretty; }
+.c1 .letter .n { font-family: var(--sans); font-variant-numeric: tabular-nums; font-weight: 600; color: var(--clay); }
+.c1 .letter .wg { display: inline-block; vertical-align: -0.08em; margin: 0 .2em 0 .15em; }
+.c1 .basis { margin-top: 8px; font: 11px/1.5 var(--mono); color: var(--ink3); }
+.c1 .rule { height: 1px; background: rgba(var(--ink-a),.14); margin: 14px 0 2px; }
+.c1 .row { display: grid; grid-template-columns: 70px 1fr auto; align-items: baseline; gap: 0 10px; padding: 6px 0 5px; border-bottom: 1px dotted rgba(var(--ink-a),.12); }
+.c1 .row:last-of-type { border-bottom: 0; }
+.c1 .row .k { font: 500 11px/1.2 var(--sans); color: var(--ink2); letter-spacing: .06em; text-transform: uppercase; }
+.c1 .row .v { font: 300 21px/1 var(--mono); color: var(--ink); white-space: nowrap; }
+.c1 .row .v small { font: 400 12px/1 var(--sans); color: var(--ink2); margin-left: 3px; }
+.c1 .row .g { align-self: center; }
+.c1 .row .note { grid-column: 2 / 4; margin-top: 3px; font: italic 400 12px/1.35 var(--serif); color: var(--ink2); }
+.c1 .row .more-d { grid-column: 1 / 4; margin-top: 8px; font: 400 13px/1.55 var(--serif); color: var(--ink); background: rgba(var(--ink-a),.035); border-radius: 8px; padding: 9px 11px; }
+.c1 .ps { margin-top: 8px; font: italic 400 13.5px/1.5 var(--serif); color: var(--ink2); }
+.c1 .ps b { font-style: normal; font-weight: 600; color: var(--ink); }
+.c1 .sign { margin-top: 6px; text-align: right; font: italic 400 13px/1 var(--serif); color: var(--ink3); }
+.c1 .row:hover .k { color: var(--clay); }
+.c1 .row .k::after { content: ""; display: block; width: 0; height: 1px; background: var(--clay); transition: width .2s var(--ease); margin-top: 3px; }
+.c1 .row:hover .k::after { width: 18px; }
+.c1d { width: 290px; padding: 15px 18px 14px; }
+.c1d .l { font: 400 16px/1.3 var(--serif); }
+.c1d .l .n { font-family: var(--sans); font-weight: 600; color: var(--clay); font-variant-numeric: tabular-nums; }
+.c1d .cpu { display: flex; align-items: flex-end; gap: 10px; margin-top: 10px; }
+.c1d .cpu .k { font: 500 11px/1 var(--sans); color: var(--ink2); letter-spacing: .06em; padding-bottom: 5px; }
+.c1d .cpu .v { font: 300 30px/1 var(--mono); }
+.c1d .cpu .v small { font: 12px var(--sans); color: var(--ink2); margin-left: 2px; }
+.c1d .cpu .sp { margin-left: auto; }
+.c1d .foot { margin-top: 12px; padding-top: 10px; border-top: 1px dotted rgba(var(--ink-a),.18); display: grid; grid-template-columns: repeat(4, 1fr); font: 11px/1 var(--sans); color: var(--ink2); }
+.c1d .foot b { display: block; margin: 5px 0 0 0 !important; }
+.c1d .foot b { font: 500 13px/1 var(--mono); color: var(--ink); margin-left: 4px; }
+
+/* ================= 概念 2：仪器 ================= */
+.c2 { --hair: rgba(var(--ink-a), .16); }
+.c2 .plate { position: relative; }
+.c2 .cell { position: relative; padding: 12px 14px 12px; border-right: 1px solid var(--hair); border-bottom: 1px solid var(--hair); }
+.c2 .cell:last-child { border-right: 0; }
+.c2 .grid { display: grid; grid-template-columns: 1fr 1fr; }
+.c2 .grid .cell:nth-child(2n) { border-right: 0; }
+.c2 .tag { font: 500 9.5px/1 var(--mono); letter-spacing: .12em; color: var(--ink3); text-transform: uppercase; display: flex; justify-content: space-between; }
+.c2 .tag b { font-weight: 500; color: var(--ink2); }
+.c2 .big { margin-top: 8px; font: 300 40px/1 var(--mono); letter-spacing: -.02em; color: var(--ink); display: flex; align-items: baseline; }
+.c2 .big small { font: 400 12px/1 var(--mono); color: var(--ink2); margin-left: 4px; }
+.c2 .mid { margin-top: 8px; font: 300 24px/1 var(--mono); color: var(--ink); display: flex; align-items: baseline; white-space: nowrap; }
+.c2 .mid small { font: 400 10.5px/1 var(--mono); color: var(--ink2); margin-left: 3px; }
+.c2 .sub { margin-top: 6px; font: 400 10.5px/1.3 var(--mono); color: var(--ink2); letter-spacing: .02em; white-space: nowrap; }
+.c2 .display { margin: 12px; padding: 11px 13px 12px; border-radius: 9px; background: rgba(var(--ink-a), .05); box-shadow: inset 0 1px 2px rgba(0,0,0,.12), inset 0 0 0 1px rgba(var(--ink-a),.08); }
+.c2 .display .t { display: flex; align-items: center; gap: 7px; font: 500 9.5px/1 var(--mono); letter-spacing: .12em; color: var(--ink3); }
+.c2 .display .t .star { font-size: 13px; }
+.c2 .display .t .lamp { margin-left: auto; width: 6px; height: 6px; border-radius: 50%; background: var(--sage); box-shadow: 0 0 0 2px rgba(var(--ink-a),.06); }
+.c2 .display p { margin: 8px 0 0; font: 400 14.5px/1.5 var(--serif); color: var(--ink); }
+.c2 .display .basis { margin-top: 6px; font: 10px/1.4 var(--mono); color: var(--ink3); }
+.c2 .grid .cell:nth-child(2n+1)::after { content: ""; position: absolute; right: -5px; bottom: -5px; width: 9px; height: 9px; z-index: 1;
+  background: linear-gradient(rgba(var(--ink-a),.55), rgba(var(--ink-a),.55)) center / 1px 9px no-repeat, linear-gradient(rgba(var(--ink-a),.55), rgba(var(--ink-a),.55)) center / 9px 1px no-repeat; }
+.c2 .cross { position: absolute; width: 9px; height: 9px; pointer-events: none; }
+.c2 .cross::before, .c2 .cross::after { content: ""; position: absolute; background: rgba(var(--ink-a), .45); }
+.c2 .cross::before { left: 4px; top: 0; width: 1px; height: 9px; } .c2 .cross::after { top: 4px; left: 0; height: 1px; width: 9px; }
+.c2 .foot { display: flex; align-items: center; gap: 10px; padding: 10px 14px; font: 400 11px/1 var(--mono); color: var(--ink2); }
+.c2 .foot b { color: var(--ink); font-weight: 500; }
+.c2 .foot .more { margin-left: auto; font: 600 14px/1 var(--sans); color: var(--ink2); }
+.c2 .leds { display: grid; grid-template-columns: repeat(10, 1fr); gap: 4px; margin-top: 10px; }
+.c2 .led { height: 14px; border-radius: 2px; background: rgba(var(--ink-a), .08); position: relative; overflow: hidden; }
+.c2 .led i { position: absolute; left: 0; right: 0; bottom: 0; background: var(--clay); transition: height .28s var(--spring), opacity .28s; }
+.c2 .ledk { display: flex; justify-content: space-between; margin-top: 4px; font: 9px/1 var(--mono); color: var(--ink3); letter-spacing: .1em; }
+.c2 .cell:hover .tag b { color: var(--clay); }
+.c2 .detail { padding: 10px 14px 12px; border-bottom: 1px solid var(--hair); font: 400 11px/1.7 var(--mono); color: var(--ink2); display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
+.c2 .detail span b { float: right; color: var(--ink); font-weight: 400; }
+.c2 .detail .sum { grid-column: 1/3; font: italic 13px/1.5 var(--serif); color: var(--ink); margin-bottom: 4px; }
+.c2d { width: 284px; }
+.c2d .row4 { display: grid; grid-template-columns: repeat(4, 1fr); border-top: 1px solid var(--hair); }
+.c2d .row4 > div { padding: 9px 10px 10px 12px; border-right: 1px solid var(--hair); }
+.c2d .row4 > div:last-child { border-right: 0; }
+.c2d .row4 .v { margin-top: 6px; font: 400 14px/1 var(--mono); white-space: nowrap; }
+
+/* ================= 概念 3：场 ================= */
+.c3 { position: relative; }
+.c3 canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.c3 .layer { position: relative; padding: 16px; }
+.c3 .mind { display: flex; gap: 11px; align-items: flex-start; padding: 4px 4px 14px; }
+.c3 .mind .star { font-size: 22px; margin-top: 2px; flex: none; }
+.c3 .mind p { margin: 0; font: 400 15px/1.5 var(--serif); color: var(--ink); text-shadow: 0 0 12px var(--paper); }
+.c3 .mind .basis { margin-top: 6px; font: 10.5px/1.4 var(--mono); color: var(--ink3); }
+.c3 .chips { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; }
+.c3 .chip .k, .c3 .chip .s { text-shadow: 0 0 6px var(--paper); }
+.c3 .chip { padding: 8px 6px 10px; border-radius: 10px; min-height: 78px; position: relative; }
+.c3 .chip::before { content: ""; position: absolute; inset: 0; border-radius: 10px; background: rgba(var(--ink-a), .05); opacity: 0; transition: opacity .2s; }
+.c3 .chip:hover::before { opacity: 1; }
+.c3 .hero { position: relative; height: 150px; margin: 0 0 8px; border-radius: 12px; cursor: pointer; }
+.c3 .hero .txt { position: absolute; left: 8px; top: 6px; }
+.c3 .hero .k { font: 500 10.5px/1 var(--sans); color: var(--ink2); letter-spacing: .06em; }
+.c3 .hero .v { margin-top: 7px; font: 300 34px/1 var(--mono); color: var(--ink); text-shadow: 0 0 10px var(--paper); }
+.c3 .hero .v small { font: 400 12px/1 var(--sans); color: var(--ink2); margin-left: 3px; }
+.c3 .hero .s { margin-top: 6px; font: 11px/1 var(--sans); color: var(--ink2); }
+.c3 .hero .cores { position: absolute; left: 8px; right: 8px; bottom: 2px; height: 18px; }
+.c3 .hero .cl { position: absolute; bottom: -12px; font: 9px/1 var(--mono); color: var(--ink3); letter-spacing: .1em; }
+.c3 .hero:hover .k { color: var(--clay); }
+.c3 .chip .k { font: 500 10.5px/1 var(--sans); color: var(--ink2); letter-spacing: .06em; display: flex; justify-content: space-between; }
+.c3 .chip .k em { font-style: normal; color: var(--ink3); font-family: var(--mono); letter-spacing: 0; }
+.c3 .chip .v { margin-top: 8px; font: 300 28px/1 var(--mono); text-shadow: 0 0 10px var(--paper), 0 0 2px var(--paper); color: var(--ink); white-space: nowrap; }
+.c3 .chip .v small { font: 400 11px/1 var(--sans); color: var(--ink2); margin-left: 3px; }
+.c3 .chip .s { margin-top: 7px; font: 400 11px/1.2 var(--sans); color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.c3 .chip:hover .k { color: var(--clay); }
+.c3 .foot { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; padding: 0 4px; font: 400 12px/1 var(--sans); color: var(--ink2); }
+.c3 .foot b { color: var(--ink); font-weight: 500; }
+.c3 .detail { grid-column: 1/3; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--paper) 78%, transparent); font: 12px/1.7 var(--sans); color: var(--ink2); display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
+.c3 .detail b { float: right; color: var(--ink); font: 400 11.5px/1.7 var(--mono); }
+.c3 .detail .sum { grid-column: 1/3; font: italic 13px/1.5 var(--serif); color: var(--ink); }
+.c3d { width: 290px; height: 134px; position: relative; }
+.c3d .over { position: absolute; inset: 0; padding: 14px 16px; display: flex; flex-direction: column; justify-content: space-between; }
+.c3d .top { display: flex; align-items: baseline; gap: 8px; }
+.c3d .top .star { font-size: 15px; }
+.c3d .top .v { font: 300 32px/1 var(--mono); }
+.c3d .top .v small { font: 12px var(--sans); color: var(--ink2); }
+.c3d .top .k { font: 500 11px/1 var(--sans); color: var(--ink2); }
+.c3d .four { display: grid; grid-template-columns: repeat(4, 1fr); font: 11px/1 var(--sans); color: var(--ink2); }
+.c3d .four b { display: block; margin-top: 5px; font: 400 13px/1 var(--mono); color: var(--ink); white-space: nowrap; }
+
+/* 菜单栏视图 */
+.mbview { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; }
+.mbstrip { transform: scale(2); transform-origin: center; display: flex; gap: 14px; align-items: center; padding: 6px 12px; border-radius: 8px; color: var(--ink);
+  background: color-mix(in srgb, var(--paper) 55%, transparent); -webkit-backdrop-filter: blur(24px) saturate(1.8); backdrop-filter: blur(24px) saturate(1.8); font: 13px/1 var(--sans); }
+.rt .mbstrip { background: var(--mat-solid); -webkit-backdrop-filter: none; backdrop-filter: none; }
+.mbcap { margin-top: 18px; font: 12px/1.5 var(--sans); color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.5); text-align: center; max-width: 520px; }
+.mi1 .n, .mi2 .n, .mi3 .n { font-variant-numeric: tabular-nums; }
+.mi2 { font-family: var(--mono); font-size: 12px; letter-spacing: .02em; }
+.mi3 .dotg { display: inline-grid; grid-template-columns: repeat(5, 3px); gap: 1.5px; vertical-align: 1px; margin-right: 3px; }
+.mi3 .dotg i { width: 3px; height: 3px; border-radius: 50%; background: currentColor; opacity: .3; }
+.mi3 .dotg i.on { opacity: 1; background: var(--clay); }
+
+/* 说明卡 */
+.about { position: fixed; z-index: 40; left: 18px; top: 46px; width: 300px; max-height: calc(100vh - 360px); overflow: auto; padding: 14px 16px; border-radius: 14px; font: 12.5px/1.55 var(--sans);
+  color: #e9e6de; background: rgba(20,19,18,.72); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); border: 1px solid rgba(255,255,255,.08); }
+.about h2 { margin: 0 0 6px; font: 400 19px/1.2 var(--serif); color: #fff; }
+.about h2 span { color: #E08A6B; }
+.about p { margin: 6px 0; color: #c9c5bb; }
+.about ul { margin: 6px 0 0; padding-left: 16px; color: #aaa59a; font-size: 11.5px; }
+.about .hide { position: absolute; right: 10px; top: 8px; cursor: pointer; color: #8d897f; }
+@media (max-width: 1100px) { .about { display: none; } }
+@media (max-width: 980px) { .panel { right: 50%; transform: translateX(50%); } .panel.opening { animation: none; } .bar { bottom: 10px; left: 10px; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+.rm *, .rm *::before, .rm *::after { animation: none !important; transition: none !important; }
+</style>
+</head>
+<body>
+<div class="stage" id="stage"></div>
+<aside class="about" id="about"></aside>
+<nav class="bar" id="bar" aria-label="概念稿控制"></nav>
+
+<script>
+"use strict";
+/* =====================================================================
+   数据：沿用 dash::typical_snapshot（M4 Air 一次空闲使用），模拟器按场景随机游走
+   ===================================================================== */
+const NCORES = { p: 4, e: 6 };
+function baseHistory() {
+  const h = [];
+  for (let i = 0; i < 60; i++) {
+    const base = 8 + 4 * Math.sin(i * .35) + 2 * Math.cos(i * 1.3);
+    const spike = (i >= 34 && i < 42) ? Math.max(0, 38 - 4 * Math.abs(i - 37.5)) : 0;
+    h.push(Math.max(1, base + spike));
+  }
+  return h;
+}
+function netHistory() { const h = []; for (let i = 0; i < 60; i++) h.push(40e3 + 30e3 * Math.abs(Math.sin(i * .5)) + ((i >= 20 && i < 26) ? 900e3 : 0)); return h; }
+const SCEN = {
+  calm:  { cpu: 10, p: [22,14,9,31], e: [6,4,3,8,2,5], mem: .62, press: 0, swap: 0, temp: 48, therm: 0, rx: 1.24e6, tx: 86e3, gpu: 6, pw: 6.2, bat: 74, top: ["Xcode", 23.4, 1.79e9] },
+  busy:  { cpu: 78, p: [96,91,88,94], e: [71,64,69,58,75,62], mem: .71, press: 0, swap: 0, temp: 86, therm: 1, rx: 3.1e6, tx: 410e3, gpu: 32, pw: 21.5, bat: 71, top: ["Xcode", 612, 3.4e9] },
+  tight: { cpu: 24, p: [41,30,22,35], e: [18,12,9,21,8,14], mem: .93, press: 1, swap: 3.2e9, temp: 55, therm: 0, rx: 220e3, tx: 40e3, gpu: 9, pw: 8.1, bat: 66, top: ["Google Chrome", 38.1, 4.6e9] },
+  hot:   { cpu: 64, p: [90,84,77,88], e: [44,39,51,47,36,42], mem: .70, press: 0, swap: 0, temp: 97, therm: 2, rx: 160e3, tx: 30e3, gpu: 71, pw: 27.8, bat: 58, top: ["Blender", 402, 2.9e9] },
+};
+const jitter = (v, a, lo, hi) => Math.min(hi, Math.max(lo, v + (Math.random() * 2 - 1) * a));
+function makeSnap(sc, prev) {
+  const s = SCEN[sc];
+  const j = !!prev;
+  const cpu = j ? jitter(s.cpu, s.cpu * .35 + 2, 1, 100) : s.cpu;
+  const hist = prev ? prev.hist.slice(1).concat([cpu]) : baseHistory();
+  const rx = j ? jitter(s.rx, s.rx * .6, 2e3, 9e7) : s.rx;
+  const nh = prev ? prev.nhist.slice(1).concat([rx]) : netHistory();
+  const memTotal = 16 * 2 ** 30, used = memTotal * (j ? jitter(s.mem, .01, .2, .99) : s.mem);
+  const procs = [
+    [s.top[0], j ? jitter(s.top[1], s.top[1] * .15, .5, 1000) : s.top[1], s.top[2]],
+    ["WindowServer", j ? jitter(8.1, 2, 1, 30) : 8.1, 310 * 2 ** 20],
+    ["Safari", j ? jitter(4.6, 2, .3, 30) : 4.6, 690 * 2 ** 20],
+    ["Music", 2.2, 120 * 2 ** 20],
+    ["mac-monitor", 1.0, 18 * 2 ** 20],
+  ];
+  return {
+    cpu, user: cpu * .7, sys: cpu * .3, load: [2.14, 2.31, 2.48].map(x => x * (s.cpu / 10) ** .5),
+    p: s.p.map(v => j ? jitter(v, 12, 0, 100) : v), e: s.e.map(v => j ? jitter(v, 8, 0, 100) : v),
+    hist, nhist: nh, rx, tx: j ? jitter(s.tx, s.tx * .5, 1e3, 5e7) : s.tx,
+    memTotal, used, app: used * .58, wired: used * .23, comp: used * .19, cached: 4.4e9, press: s.press, swap: s.swap,
+    temp: j ? jitter(s.temp, 1.6, 20, 108) : s.temp, tavg: s.temp - 4.3, tgpu: s.temp - 9, tssd: 36.2, tbat: 30.1, therm: s.therm,
+    diskTotal: 494.38e9, diskAvail: 312.6e9, rd: 210e3, wr: 1.45e6,
+    bat: j ? Math.max(1, s.bat - Math.random() * .4) : s.bat, batMin: 602, cycles: 227, health: 92, volts: 12.09, batW: -4.5,
+    gpu: j ? jitter(s.gpu, 4, 0, 100) : s.gpu, pw: j ? jitter(s.pw, 1.2, .5, 60) : s.pw, procs,
+  };
+}
+
+/* ---------- 格式化（与 format.rs 同口径） ---------- */
+const pct = v => Math.round(Math.min(100, Math.max(0, v)));
+function scaled(v, base, units) { let x = Math.max(0, v), i = 0; while (x >= base * .9995 && i + 1 < units.length) { x /= base; i++; }
+  if (i === 0) return Math.round(x) + " " + units[0];
+  if (x < 10) return x.toFixed(i >= 3 ? 2 : 1) + " " + units[i];
+  if (x < 100) return x.toFixed(1) + " " + units[i];
+  return Math.round(x) + " " + units[i]; }
+const mem = v => scaled(v, 1024, ["B", "KB", "MB", "GB", "TB"]);
+const disk = v => scaled(v, 1000, ["B", "KB", "MB", "GB", "TB"]);
+function rateC(v) { let x = Math.max(0, v), i = 0; const u = ["B/s", "K/s", "M/s", "G/s"]; while (i + 1 < u.length && x >= 999.5) { x /= 1000; i++; }
+  return [(i > 0 && x < 9.95) ? x.toFixed(1) : String(Math.round(x)), u[i]]; }
+const hm = m => Math.floor(m / 60) + ":" + String(m % 60).padStart(2, "0");
+
+/* =====================================================================
+   文案：中文 / English（原生实现对应 src/i18n.rs 的 Key 表）
+   ===================================================================== */
+const T = {
+  zh: {
+    cpu: "CPU", mem: "内存", temp: "温度", net: "网络", disk: "存储", bat: "电池", gpu: "GPU", proc: "进程",
+    perf: "性能核", eff: "能效核", used: "已用", free: "可用", of: "共", thermal: "热状态", thermN: ["正常", "偏高", "严重（降频）", "危急"],
+    pressN: ["正常", "警告", "严重"], up: "上传", down: "下载", left: m => `剩余 ${m}`, charging: "充电中", power: "整机",
+    fromMac: "来自你的 Mac", now: "刚刚", sign: "— 你的 MacBook Air", ps: "附言", basis: "依据", tapBasis: "点一下看依据",
+    readsTitle: "读数", app: "App", wired: "联动", comp: "被压缩", cached: "已缓存", swap: "交换", pressure: "压力", unused: "未使用",
+    avg: "平均", load: "负载", user: "用户", sys: "系统", read: "读取", write: "写入", health: "健康", cycles: "循环", watts: "功率", volts: "电压",
+    status: "状态", reading: "正在读取…",
+    head: ["一切平稳。", "CPU 有点忙。", "需要留意。", "需要处理。"],
+  },
+  en: {
+    cpu: "CPU", mem: "Memory", temp: "Temp", net: "Network", disk: "Storage", bat: "Battery", gpu: "GPU", proc: "Processes",
+    perf: "P-cores", eff: "E-cores", used: "used", free: "free", of: "of", thermal: "Thermal", thermN: ["nominal", "fair", "serious (throttling)", "critical"],
+    pressN: ["normal", "warning", "critical"], up: "up", down: "down", left: m => `${m} left`, charging: "Charging", power: "System",
+    fromMac: "From your Mac", now: "just now", sign: "— your MacBook Air", ps: "P.S.", basis: "Basis", tapBasis: "tap for the numbers",
+    readsTitle: "Readings", app: "App", wired: "Wired", comp: "Compressed", cached: "Cached", swap: "Swap", pressure: "Pressure", unused: "unused",
+    avg: "avg", load: "Load", user: "User", sys: "System", read: "Read", write: "Write", health: "Health", cycles: "Cycles", watts: "Power", volts: "Voltage",
+    status: "Status", reading: "Reading…",
+    head: ["All calm.", "The CPU is fairly busy.", "Worth a look.", "Needs attention."],
+  },
+};
+
+/* =====================================================================
+   智能摘要：沿用 insight.rs 的规则（片段、阈值、排序），换成对话口吻的模板
+   返回 tokens：字符串或 {num, unit, g}（g 是概念 1 用的“词语大小的图形”）
+   ===================================================================== */
+function insight(d, L) {
+  const zh = L === "zh";
+  const recent = d.hist.slice(-3).reduce((a, b) => a + b, 0) / 3;
+  const lv = []; const lead = [];
+  // 异常片段（只在出现时）
+  if (d.press === 2) { lv.push(3); lead.push(zh ? ["内存严重不足，系统正在大量换页。"] : ["Memory is critically low; macOS is swapping hard."]); }
+  else if (d.press === 1) {
+    lv.push(2);
+    const sw = mem(d.swap);
+    lead.push(zh ? ["内存有点紧张，已经用到交换区 ", { num: sw.split(" ")[0], unit: " " + sw.split(" ")[1], g: "bar", v: d.used / d.memTotal }, "。"]
+                 : ["Memory is getting tight — ", { num: sw.split(" ")[0], unit: " " + sw.split(" ")[1], g: "bar", v: d.used / d.memTotal }, " is already in swap."]);
+  }
+  if (d.therm >= 3) { lv.push(3); lead.push(zh ? ["温度到了危急水平。"] : ["Temperatures are critical."]); }
+  else if (d.therm === 2) { lv.push(2); lead.push(zh ? ["机器有点热，系统已经开始降频，CPU ", { num: pct(d.temp), unit: "°", g: "temp", v: d.temp }, "。"]
+                                                  : ["It's running hot and macOS has started throttling — the CPU is at ", { num: pct(d.temp), unit: "°", g: "temp", v: d.temp }, "."]); }
+  else if (d.temp >= 95) { lv.push(3); lead.push(zh ? ["CPU 到了 ", { num: pct(d.temp), unit: "°", g: "temp", v: d.temp }, "，有点烫。"] : ["The CPU hit ", { num: pct(d.temp), unit: "°", g: "temp", v: d.temp }, " — that's hot."]); }
+  else if (d.temp >= 85) { lv.push(2); lead.push(zh ? ["温度偏高，", { num: pct(d.temp), unit: "°", g: "temp", v: d.temp }, "。"] : ["Temperatures are up at ", { num: pct(d.temp), unit: "°", g: "temp", v: d.temp }, "."]); }
+  const freeFrac = d.diskAvail / d.diskTotal;
+  if (freeFrac < .1) { lv.push(freeFrac < .05 ? 3 : 2); lead.push(zh ? [`启动磁盘只剩 ${disk(d.diskAvail)}。`] : [`Only ${disk(d.diskAvail)} left on the startup disk.`]); }
+  // CPU
+  const cpuTok = { num: pct(d.cpu), unit: "%", g: "spark", v: d.hist };
+  let cpuLv = recent < 50 ? 0 : recent < 85 ? 1 : 2;
+  lv.push(cpuLv);
+  const worst = Math.max(...lv);
+  const top = d.procs[0]; const share = top[1] / (NCORES.p + NCORES.e);
+  const most = share >= recent * .5;
+  const tempOk = d.therm < 2 && d.temp < 85;
+  let out = [];
+  if (lead.length) { for (const l of lead.slice(0, 2)) out = out.concat(l); out.push(" "); }
+  else if (cpuLv === 0) out.push(zh ? "一切平稳。" : "All calm. ");
+  // CPU 句
+  if (cpuLv === 0) {
+    if (top[1] >= 10) out = out.concat(zh ? [`${top[0]} ${most ? "占了大部分 CPU" : "用得最多"}，CPU 只用了 `, cpuTok] : [`${top[0]} ${most ? "is using most of the CPU" : "is the busiest app"}, with the CPU at just `, cpuTok]);
+    else out = out.concat(zh ? ["CPU 只用了 ", cpuTok] : ["The CPU is at just ", cpuTok]);
+  } else {
+    out = out.concat(zh ? [cpuLv === 2 ? "CPU 正在满负荷运转，" : "CPU 有点忙，", cpuTok, `，主要是 ${top[0]}`]
+                        : [cpuLv === 2 ? "The CPU is running flat out at " : "The CPU is fairly busy at ", cpuTok, `, mostly ${top[0]}`]);
+  }
+  if (tempOk) out = out.concat(zh ? ["，温度 ", { num: pct(d.temp), unit: "°", g: "temp", v: d.temp }] : [", and it's ", { num: pct(d.temp), unit: "°", g: "temp", v: d.temp }]);
+  // 收尾
+  if (worst === 0) out.push(zh ? "，不用担心。" : " — nothing to worry about.");
+  else if (worst === 1) out.push(zh ? "，暂时没问题。" : " — fine for now.");
+  else if (d.press >= 1) { const big = d.procs.slice().sort((a, b) => b[2] - a[2])[0];
+    out.push(zh ? `。可以看看 ${big[0]} 是不是开得太多了（${mem(big[2])}）。` : `. You might check whether ${big[0]} has too much open (${mem(big[2])}).`); }
+  else out.push(zh ? "。" : ".");
+  const basis = zh
+    ? `CPU 6 秒平均 ${pct(recent)}% · 最高 ${pct(d.temp)} °C · 热状态 ${T.zh.thermN[d.therm]} · ${top[0]} ${top[1].toFixed(1)}% · 内存压力 ${T.zh.pressN[d.press]}`
+    : `CPU 6 s avg ${pct(recent)}% · max ${pct(d.temp)} °C · thermal ${T.en.thermN[d.therm]} · ${top[0]} ${top[1].toFixed(1)}% · memory ${T.en.pressN[d.press]}`;
+  return { level: worst, tokens: out, basis, key: JSON.stringify([worst, lead.length, cpuLv, tempOk, top[0], most]) };
+}
+
+/* =====================================================================
+   小图形（SVG 字符串）
+   ===================================================================== */
+const STAR = `<svg viewBox="-12 -12 24 24" aria-hidden="true"><g stroke="currentColor" stroke-width="2.3" stroke-linecap="round">
+  ${[0, 45, 90, 135, 180, 225, 270, 315].map(a => { const r = a * Math.PI / 180, l = (a % 90 === 0) ? 10.5 : 8.6;
+    return `<line x1="${(2.2 * Math.sin(r)).toFixed(2)}" y1="${(-2.2 * Math.cos(r)).toFixed(2)}" x2="${(l * Math.sin(r)).toFixed(2)}" y2="${(-l * Math.cos(r)).toFixed(2)}"/>`; }).join("")}
+  </g></svg>`;
+const star = (cls = "") => `<span class="star ${cls}">${STAR}</span>`;
+function sparkPath(v, w, h, max) { const m = max ?? Math.max(...v, 1); const st = w / 59, x0 = w - st * (v.length - 1);
+  return v.map((y, i) => `${i ? "L" : "M"}${(x0 + st * i).toFixed(1)},${(h - 1 - (h - 2) * Math.min(1, y / m)).toFixed(1)}`).join(""); }
+function spark(v, w, h, opt = {}) { const d = sparkPath(v, w, h, opt.max); const last = d.split(/[ML]/).pop().split(",");
+  const area = opt.area ? `<path d="${d}L${w},${h}L${(w - w / 59 * (v.length - 1)).toFixed(1)},${h}Z" fill="var(--clay)" opacity=".13"/>` : "";
+  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" style="overflow:visible">${area}<path d="${d}" fill="none" stroke="${opt.color || "var(--clay)"}" stroke-width="${opt.sw || 1.3}" stroke-linejoin="round" stroke-linecap="round"/>${opt.dot === false ? "" : `<circle cx="${last[0]}" cy="${last[1]}" r="${opt.r || 1.8}" fill="var(--clay)"/>`}</svg>`; }
+// 发丝刻度尺：n 个刻度，已达到的用陶土橙；带指针
+function ruler(frac, w, n = 24, color = "var(--clay)") { const st = w / (n - 1); let s = "";
+  for (let i = 0; i < n; i++) { const on = i / (n - 1) <= frac + 1e-6; const tall = i % 6 === 0;
+    s += `<line x1="${(i * st).toFixed(1)}" x2="${(i * st).toFixed(1)}" y1="${tall ? 1 : 4}" y2="9" stroke="${on ? color : "rgba(var(--ink-a),.28)"}" stroke-width="1" style="transition:stroke .2s ${(i * 15)}ms"/>`; }
+  const px = (frac * w).toFixed(1);
+  return `<svg width="${w}" height="16" viewBox="0 -1 ${w} 17" style="overflow:visible">${s}<path d="M${px},11 l3.5,5 h-7z" fill="${color}" style="transition:transform .28s var(--spring)"/></svg>`; }
+// 刻度盘（Detent Dial）：一圈短刻度，已达到的点亮；告警换色。from→to 逐格错开 15 ms
+function dial(frac, prevFrac, size, n, color, needle) { const c = size / 2, r1 = c - 2, r2 = c - (size > 60 ? 9 : 7); let s = "";
+  const start = -225, span = 270;
+  for (let i = 0; i < n; i++) { const f = i / (n - 1); const a = (start + span * f) * Math.PI / 180; const on = f <= frac + 1e-6;
+    const delay = Math.abs(f - prevFrac) < 1e-6 ? 0 : Math.max(0, Math.round(((f - Math.min(frac, prevFrac)) / (Math.abs(frac - prevFrac) || 1)) * (n * Math.abs(frac - prevFrac)) * 15));
+    const ord = frac >= prevFrac ? delay : Math.max(0, Math.round((Math.max(frac, prevFrac) - f) * n * 15));
+    s += `<line x1="${(c + r1 * Math.cos(a)).toFixed(2)}" y1="${(c + r1 * Math.sin(a)).toFixed(2)}" x2="${(c + r2 * Math.cos(a)).toFixed(2)}" y2="${(c + r2 * Math.sin(a)).toFixed(2)}"
+      stroke="${on ? color : "rgba(var(--ink-a),.26)"}" stroke-width="${i % 5 === 0 ? 1.6 : 1.1}" stroke-linecap="round" style="transition:stroke 60ms ${on !== (f <= prevFrac + 1e-6) ? ord : 0}ms"/>`; }
+  if (needle) { const a = (start + span * frac) * Math.PI / 180; s += `<line x1="${c}" y1="${c}" x2="${(c + (r2 - 4) * Math.cos(a)).toFixed(2)}" y2="${(c + (r2 - 4) * Math.sin(a)).toFixed(2)}" stroke="${color}" stroke-width="1.6" stroke-linecap="round"/><circle cx="${c}" cy="${c}" r="2.6" fill="${color}"/>`; }
+  return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">${s}</svg>`; }
+function ringSolid(frac, size, w, color) { const r = (size - w) / 2, C = 2 * Math.PI * r;
+  return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" style="transform:rotate(-90deg)"><circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="rgba(var(--ink-a),.12)" stroke-width="${w}"/>
+    <circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="${color}" stroke-width="${w}" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - frac)}" style="transition:stroke-dashoffset .28s var(--spring)"/></svg>`; }
+// 潮汐进度（Tide）：前沿一次小幅波浪
+function tide(frac, w, h, color, wave) { const fx = Math.max(h, w * frac);
+  const edge = wave ? `<path d="M${fx - 6},0 q3,${h / 2} 0,${h} h6 v-${h}z" fill="${color}"><animate attributeName="d" dur=".6s" repeatCount="1" fill="freeze"
+    values="M${fx - 6},0 q8,${h / 2} 0,${h} h6 v-${h}z;M${fx - 6},0 q-3,${h / 2} 0,${h} h6 v-${h}z;M${fx - 6},0 q2,${h / 2} 0,${h} h6 v-${h}z;M${fx - 6},0 q0,${h / 2} 0,${h} h6 v-${h}z"/></path>` : "";
+  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><rect width="${w}" height="${h}" rx="${h / 2}" fill="rgba(var(--ink-a),.10)"/>
+    <rect width="${fx}" height="${h}" rx="${h / 2}" fill="${color}" style="transition:width .6s var(--spring)"/>${edge}</svg>`; }
+function segBar(frac, w, n, color) { const g = 2, sw = (w - g * (n - 1)) / n; let s = "";
+  for (let i = 0; i < n; i++) s += `<rect x="${(i * (sw + g)).toFixed(1)}" width="${sw.toFixed(1)}" height="8" rx="1" fill="${(i + .5) / n <= frac ? color : "rgba(var(--ink-a),.12)"}"/>`;
+  return `<svg width="${w}" height="8" viewBox="0 0 ${w} 8">${s}</svg>`; }
+// 词语大小的图形（Tufte word-sized graphics）
+function wordGraphic(t) {
+  if (t.g === "spark") return `<span class="wg">${spark(t.v.slice(-24), 34, 11, { max: Math.max(30, ...t.v.slice(-24)), r: 1.4, sw: 1.2 })}</span>`;
+  if (t.g === "temp") { const f = Math.min(1, t.v / 105); let s = ""; for (let i = 0; i < 5; i++) s += `<rect x="${i * 4}" y="${9 - (i + 1) * 1.7}" width="2.6" height="${(i + 1) * 1.7}" rx=".6" fill="${(i + .5) / 5 <= f ? "var(--clay)" : "rgba(var(--ink-a),.22)"}"/>`;
+    return `<span class="wg"><svg width="19" height="10" viewBox="0 0 19 10">${s}</svg></span>`; }
+  if (t.g === "bar") return `<span class="wg"><svg width="26" height="8" viewBox="0 0 26 8"><rect width="26" height="5" y="2" rx="2.5" fill="rgba(var(--ink-a),.14)"/><rect width="${26 * t.v}" height="5" y="2" rx="2.5" fill="var(--clay)"/></svg></span>`;
+  return "";
+}
+const levelCls = l => l >= 3 ? "crit" : l === 2 ? "warn" : "";
+const levelColor = l => l >= 3 ? "var(--brick)" : l === 2 ? "var(--amber)" : "var(--clay)";
+const tempLevel = t => t >= 95 ? 3 : t >= 85 ? 2 : 0;
+
+/* 里程表数字：变化的位上下滚动到新值（Odometer Stepper） */
+function odoHTML(text) { return `<span class="odo" data-odo="${text}">${[...String(text)].map(ch => /\d/.test(ch)
+  ? `<span class="col"><span style="transform:translateY(-${ch}em)">${[0,1,2,3,4,5,6,7,8,9].map(n => `<i>${n}</i>`).join("")}</span></span>` : `<span>${ch}</span>`).join("")}</span>`; }
+function setOdo(el, text) { if (!el) return; text = String(text); const cur = el.getAttribute("data-odo");
+  if (cur === text) return;
+  if (!cur || cur.length !== text.length || cur.replace(/\d/g, "0") !== text.replace(/\d/g, "0")) { el.outerHTML = odoHTML(text); return; }
+  el.setAttribute("data-odo", text); const cols = el.querySelectorAll(".col > span"); let k = 0;
+  [...text].forEach(ch => { if (/\d/.test(ch)) { cols[k].style.transform = `translateY(-${ch}em)`; k++; } }); }
+
+/* 文本流式出现：逐字淡入，总长约 500 ms（只在打开和内容变化时） */
+function streamHTML(tokens, wg) { let html = ""; let n = 0; const total = tokens.reduce((a, t) => a + (typeof t === "string" ? t.length : String(t.num).length + 1), 0);
+  const step = Math.max(6, Math.min(18, 520 / Math.max(1, total)));
+  const ch = c => `<span class="ch" style="animation-delay:${Math.round(n++ * step)}ms">${c === " " ? " " : c}</span>`;
+  for (const t of tokens) { if (typeof t === "string") { for (const c of t) html += ch(c); }
+    else { html += `<span class="n">${[...String(t.num) + t.unit].map(ch).join("")}</span>`; if (wg) html += `<span class="ch" style="animation-delay:${Math.round(n * step)}ms">${wordGraphic(t)}</span>`; } }
+  return html; }
+function plainHTML(tokens, wg) { return tokens.map(t => typeof t === "string" ? t : `<span class="n">${t.num}${t.unit}</span>${wg ? wordGraphic(t) : ""}`).join(""); }
+
+/* =====================================================================
+   状态
+   ===================================================================== */
+const S = { concept: 1, theme: matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark", lang: "zh", view: "panel", rt: false, rm: false,
+  sim: false, scen: "calm", d: null, prev: null, loading: true, expanded: null, basis: false, insightKey: "", timer: null };
+const L = () => T[S.lang];
+
+/* =====================================================================
+   概念 1 「来信」：面板是你的 Mac 写给你的一封短信
+   ===================================================================== */
+const C1 = {
+  name: { zh: "来信", en: "Correspondence" },
+  panel(d) { const t = L(), zh = S.lang === "zh";
+    if (S.loading) return `<div class="c1"><div class="sheet"><div class="head">${star()} <span>${t.fromMac.toUpperCase()}</span></div>
+      <div style="margin-top:16px"><span class="skel" style="height:14px;width:92%"></span><span class="skel" style="height:14px;width:80%;margin-top:9px"></span><span class="skel" style="height:14px;width:56%;margin-top:9px"></span></div>
+      <div class="rule"></div>${[1,2,3,4,5,6,7].map(() => `<div class="row"><span class="skel" style="height:9px;width:44px"></span><span class="skel" style="height:20px;width:90px"></span><span class="skel" style="height:9px;width:84px"></span></div>`).join("")}</div></div>`;
+    const ins = insight(d, S.lang);
+    const rows = this.rows(d).map(r => `<div class="row press" data-x="${r.id}"><span class="k">${r.k}</span><span class="v" data-v="${r.id}">${odoHTML(r.v)}<small>${r.u}</small></span><span class="g" data-g="${r.id}">${r.g}</span><span class="note" data-n="${r.id}">${r.note}</span>${S.expanded === r.id ? `<div class="more-d fold">${r.more}</div>` : ""}</div>`).join("");
+    const top = d.procs[0];
+    return `<div class="c1"><div class="sheet">
+      <div class="head">${star("s-main")} <span>${t.fromMac.toUpperCase()} · ${t.now.toUpperCase()}</span><span class="sp"></span><span class="more press" title="设置">⋯</span></div>
+      <p class="letter stream press" data-letter>${streamHTML(ins.tokens, true)}</p>
+      ${S.basis ? `<div class="basis fold">${t.basis} · ${ins.basis}</div>` : ""}
+      <div class="rule"></div>${rows}
+      <div class="ps press" data-x="proc">${t.ps} ${zh ? `<b>${top[0]}</b> 用得最多：${top[1].toFixed(1)}% CPU，${mem(top[2])} 内存。` : `<b>${top[0]}</b> is busiest: ${top[1].toFixed(1)}% CPU, ${mem(top[2])}.`}</div>
+      ${S.expanded === "proc" ? `<div class="c1-procs fold" style="margin-top:8px;font:11.5px/1.75 var(--mono);color:var(--ink2)">${d.procs.map(p => `<div style="display:flex;justify-content:space-between"><span>${p[0]}</span><span>${p[1].toFixed(1)}%  ${mem(p[2]).padStart(8)}</span></div>`).join("")}</div>` : ""}
+      <div class="sign">${t.sign}</div></div></div>`; },
+  rows(d) { const t = L(), zh = S.lang === "zh"; const memF = d.used / d.memTotal; const tl = tempLevel(d.temp);
+    const [rx, ru] = rateC(d.rx), [tx, tu] = rateC(d.tx);
+    const pa = d.p.reduce((a, b) => a + b) / d.p.length, ea = d.e.reduce((a, b) => a + b) / d.e.length;
+    return [
+      { id: "cpu", k: t.cpu, v: pct(d.cpu), u: "%", g: spark(d.hist, 96, 18, { max: 100 }), note: `${t.perf} ${pct(pa)}% · ${t.eff} ${pct(ea)}%`,
+        more: zh ? `用户 ${pct(d.user)}%，系统 ${pct(d.sys)}%，负载 ${d.load.map(x => x.toFixed(2)).join(" / ")}。性能核比能效核忙，这是正常的分工。` : `User ${pct(d.user)}%, system ${pct(d.sys)}%, load ${d.load.map(x => x.toFixed(2)).join(" / ")}. The P-cores are doing the heavy lifting, as they should.` },
+      { id: "mem", k: t.mem, v: pct(memF * 100), u: "%", g: ruler(memF, 96, 25, d.press ? levelColor(d.press + 1) : "var(--clay)"), note: `${t.used} ${mem(d.used)} · ${t.pressure} ${t.pressN[d.press]}`,
+        more: zh ? `App ${mem(d.app)}，联动 ${mem(d.wired)}，被压缩 ${mem(d.comp)}，已缓存 ${mem(d.cached)}，交换 ${d.swap ? mem(d.swap) : "未使用"}。` : `App ${mem(d.app)}, wired ${mem(d.wired)}, compressed ${mem(d.comp)}, cached ${mem(d.cached)}, swap ${d.swap ? mem(d.swap) : "unused"}.` },
+      { id: "temp", k: t.temp, v: pct(d.temp), u: "°C", g: ruler(Math.min(1, d.temp / 110), 96, 25, levelColor(tl)), note: `${t.thermal} ${t.thermN[d.therm]}`,
+        more: zh ? `CPU 平均 ${pct(d.tavg)} °C，GPU ${pct(d.tgpu)} °C，SSD ${pct(d.tssd)} °C，电池 ${pct(d.tbat)} °C。` : `CPU average ${pct(d.tavg)} °C, GPU ${pct(d.tgpu)} °C, SSD ${pct(d.tssd)} °C, battery ${pct(d.tbat)} °C.` },
+      { id: "net", k: t.net, v: rx, u: ru, g: spark(d.nhist, 96, 18, { max: Math.max(50e3, ...d.nhist) }), note: `↑ ${tx} ${tu}`,
+        more: zh ? `下载 ${rx} ${ru}，上传 ${tx} ${tu}，走的是 en0。` : `Down ${rx} ${ru}, up ${tx} ${tu}, over en0.` },
+      { id: "disk", k: t.disk, v: disk(d.diskAvail).split(" ")[0], u: "GB", g: ruler(1 - d.diskAvail / d.diskTotal, 96, 25), note: `${t.free} · ${t.of} ${disk(d.diskTotal)}`,
+        more: zh ? `Macintosh HD 还有 ${disk(d.diskAvail)}。现在读 ${rateC(d.rd).join(" ")}，写 ${rateC(d.wr).join(" ")}。` : `Macintosh HD has ${disk(d.diskAvail)} free. Reading ${rateC(d.rd).join(" ")}, writing ${rateC(d.wr).join(" ")}.` },
+      { id: "bat", k: t.bat, v: pct(d.bat), u: "%", g: tide(d.bat / 100, 96, 5, "var(--clay)", false), note: t.left(hm(d.batMin)),
+        more: zh ? `健康 ${d.health}%，循环 ${d.cycles} 次，电压 ${d.volts} V，功率 ${d.batW} W。` : `Health ${d.health}%, ${d.cycles} cycles, ${d.volts} V, ${d.batW} W.` },
+      { id: "gpu", k: t.gpu, v: pct(d.gpu), u: "%", g: ruler(d.gpu / 100, 96, 25), note: `${t.power} ${d.pw.toFixed(1)} W`, more: zh ? `GPU 占用 ${pct(d.gpu)}%，整机功耗 ${d.pw.toFixed(1)} W。` : `GPU at ${pct(d.gpu)}%, drawing ${d.pw.toFixed(1)} W system-wide.` },
+    ]; },
+  update(d, prev) { const ins = insight(d, S.lang); const root = document.querySelector(".c1"); if (!root) return;
+    this.rows(d).forEach(r => { setOdo(root.querySelector(`[data-v="${r.id}"] .odo`), r.v); const g = root.querySelector(`[data-g="${r.id}"]`); if (g) g.innerHTML = r.id === "bat" ? tide(d.bat / 100, 96, 5, "var(--clay)", true) : r.g; const n = root.querySelector(`[data-n="${r.id}"]`); if (n) n.textContent = r.note; });
+    const letter = root.querySelector("[data-letter]");
+    if (ins.key !== S.insightKey) { letter.innerHTML = streamHTML(ins.tokens, true); think(); } else letter.innerHTML = plainHTML(ins.tokens, true);
+    S.insightKey = ins.key; },
+  desk(d) { const t = L(), zh = S.lang === "zh"; const [rx, ru] = rateC(d.rx);
+    if (S.loading) return `<div class="c1d"><span class="skel" style="height:13px;width:90%"></span><span class="skel" style="height:13px;width:60%;margin-top:8px"></span><div class="foot"><span class="skel" style="height:9px;width:100%;margin-top:6px"></span></div></div>`;
+    const ins = insight(d, S.lang); const lv = ins.level;
+    return `<div class="c1d"><div class="l">${star("s-main")} ${T[S.lang].head[lv]}</div>
+      <div class="cpu"><span class="k">CPU</span><span class="v" data-v="cpu">${odoHTML(pct(d.cpu))}<small>%</small></span><span class="sp">${spark(d.hist, 120, 26, { max: Math.max(30, ...d.hist), area: true })}</span></div>
+      <div class="foot"><span>${t.mem}<b>${pct(d.used / d.memTotal * 100)}%</b></span><span>${t.temp}<b class="${levelCls(tempLevel(d.temp))}">${pct(d.temp)}°</b></span><span>${t.down}<b>${rx}${ru}</b></span><span>${t.bat}<b>${pct(d.bat)}%</b></span></div></div>`; },
+  menubar() { return [`<span class="mi1">${star()} <span class="n">10%</span> · <span class="n">48°</span></span>`, `<span class="mi1">${star()} <span class="n warn">86%</span> · <span class="n warn">88°</span></span>`]; },
+};
+
+/* =====================================================================
+   概念 2 「仪器」：一台精密仪表，模块是表头
+   ===================================================================== */
+const C2 = {
+  name: { zh: "仪器", en: "Instrument" },
+  cells(d) { const t = L(); const memF = d.used / d.memTotal; const tl = tempLevel(d.temp); const [rx, ru] = rateC(d.rx), [tx, tu] = rateC(d.tx);
+    const en = S.lang === "en";
+    return [
+      { id: "mem", tag: ["MEM", "02"], v: pct(memF * 100), u: "%", viz: `<div style="position:absolute;right:14px;top:30px">${ringSolid(memF, 40, 3, d.press ? levelColor(d.press + 1) : "var(--clay)")}</div>`, sub: `${t.used} ${mem(d.used)}`,
+        more: [[t.app, mem(d.app)], [t.wired, mem(d.wired)], [t.comp, mem(d.comp)], [t.cached, mem(d.cached)], [t.swap, d.swap ? mem(d.swap) : t.unused], [t.pressure, t.pressN[d.press]]] },
+      { id: "temp", tag: ["TEMP", "03"], v: pct(d.temp), u: "°C", viz: `<div style="position:absolute;right:10px;top:22px" data-dial>${dial(Math.min(1, d.temp / 110), Math.min(1, d.temp / 110), 58, 31, levelColor(tl), true)}</div>`, sub: en ? t.thermN[d.therm].split(/[（ ]/)[0] : `${t.thermal} ${t.thermN[d.therm].split(/[（ ]/)[0]}`,
+        more: [[`CPU ${t.avg}`, pct(d.tavg) + " °C"], ["GPU", pct(d.tgpu) + " °C"], ["SSD", pct(d.tssd) + " °C"], [t.bat, pct(d.tbat) + " °C"]] },
+      { id: "net", tag: ["NET", "04"], v: rx, u: ru, viz: `<div style="margin-top:8px;height:26px;border-radius:4px;background:repeating-linear-gradient(90deg,rgba(var(--ink-a),.06) 0 1px,transparent 1px 12px),repeating-linear-gradient(0deg,rgba(var(--ink-a),.06) 0 1px,transparent 1px 9px);padding:2px 0" data-scope>${spark(d.nhist, 132, 22, { max: Math.max(50e3, ...d.nhist), sw: 1.1 })}</div>`, sub: `↑ ${tx} ${tu}`,
+        more: [[t.down, `${rx} ${ru}`], [t.up, `${tx} ${tu}`], ["IF", "en0"]] },
+      { id: "disk", tag: ["DISK", "05"], v: disk(d.diskAvail).split(" ")[0], u: "GB", viz: `<div style="margin-top:9px">${segBar(1 - d.diskAvail / d.diskTotal, 132, 20, "var(--ink2)")}</div>`, sub: `${t.free} / ${disk(d.diskTotal)}`,
+        more: [["Macintosh HD", disk(d.diskAvail)], [t.read, rateC(d.rd).join(" ")], [t.write, rateC(d.wr).join(" ")]] },
+      { id: "bat", tag: ["BAT", "06"], v: pct(d.bat), u: "%", viz: `<div style="margin-top:9px" data-tide>${tide(d.bat / 100, 132, 6, "var(--clay)", false)}</div>`, sub: t.left(hm(d.batMin)),
+        more: [[t.health, d.health + "%"], [t.cycles, d.cycles], [t.watts, d.batW + " W"], [t.volts, d.volts + " V"]] },
+      { id: "gpu", tag: ["GPU", "07"], v: pct(d.gpu), u: "%", viz: `<div style="margin-top:9px">${ruler(d.gpu / 100, 132, 34)}</div>`, sub: `${t.power} ${d.pw.toFixed(1)} W`, more: [[t.watts, d.pw.toFixed(1) + " W"]] },
+    ]; },
+  panel(d) { const t = L();
+    if (S.loading) return `<div class="c2"><div class="display"><div class="t">${star()} STATUS / 00</div><span class="skel" style="height:13px;width:90%;margin-top:10px"></span><span class="skel" style="height:13px;width:62%;margin-top:7px"></span></div>
+      <div class="cell" style="border-right:0;border-top:1px solid var(--hair)"><div class="tag">CPU <b>01</b></div><span class="skel" style="height:36px;width:120px;margin-top:10px"></span></div>
+      <div class="grid">${[1,2,3,4,5,6].map(() => `<div class="cell"><div class="tag"><span class="skel" style="height:8px;width:50px"></span></div><span class="skel" style="height:22px;width:70px;margin-top:10px"></span></div>`).join("")}</div></div>`;
+    const ins = insight(d, S.lang); const pa = d.p.reduce((a, b) => a + b) / 4, ea = d.e.reduce((a, b) => a + b) / 6;
+    const cells = this.cells(d);
+    let grid = "";
+    for (let i = 0; i < cells.length; i += 2) { grid += cells.slice(i, i + 2).map(c => `<div class="cell press" data-x="${c.id}"><div class="tag">${c.tag[0]} <b>${c.tag[1]}</b></div><div class="mid" data-v="${c.id}">${odoHTML(c.v)}<small>${c.u}</small></div>${c.viz}<div class="sub" data-s="${c.id}">${c.sub}</div></div>`).join("");
+      const ex = cells.slice(i, i + 2).find(c => c.id === S.expanded); if (ex) grid += `<div class="detail fold" style="grid-column:1/3">${this.sum(ex.id, d)}${ex.more.map(m => `<span>${m[0]}<b>${m[1]}</b></span>`).join("")}</div>`; }
+    const top = d.procs[0];
+    return `<div class="c2"><div class="plate">
+      <div class="display press" data-letter-wrap><div class="t">${star("s-main")} STATUS / 00 <span class="lamp" style="background:${["var(--sage)", "var(--clay)", "var(--amber)", "var(--brick)"][ins.level]}"></span></div>
+        <p class="stream" data-letter>${streamHTML(ins.tokens, false)}</p>${S.basis ? `<div class="basis fold">${ins.basis}</div>` : ""}</div>
+      <div class="cell press" data-x="cpu" style="border-right:0;border-top:1px solid var(--hair)"><div class="tag">CPU <b>01</b></div>
+        <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:12px">
+          <div class="big" data-v="cpu">${odoHTML(String(pct(d.cpu)).padStart(3, "0"))}<small>%</small></div>
+          <div style="flex:1;max-width:170px"><div class="leds" data-leds>${this.leds(d)}</div><div class="ledk"><span>P ${pct(pa)}</span><span>E ${pct(ea)}</span></div></div></div>
+        <div style="margin-top:12px" data-rul>${ruler(d.cpu / 100, 310, 51)}</div>
+        <div class="ledk" style="margin-top:2px"><span>0</span><span>25</span><span>50</span><span>75</span><span>100</span></div></div>
+      ${S.expanded === "cpu" ? `<div class="detail fold">${this.sum("cpu", d)}<span>${t.user}<b>${pct(d.user)}%</b></span><span>${t.sys}<b>${pct(d.sys)}%</b></span><span>${t.load}<b>${d.load.map(x => x.toFixed(2)).join(" ")}</b></span></div>` : ""}
+      <div class="grid" style="border-top:1px solid var(--hair)">${grid}</div>
+      <div class="foot press" data-x="proc"><span style="letter-spacing:.12em;color:var(--ink3)">PROC / 08</span><b>${top[0].toUpperCase()}</b><span data-pc>${top[1].toFixed(1)}%</span><span>${mem(top[2])}</span><span class="more">⋯</span></div>
+      ${S.expanded === "proc" ? `<div class="detail fold" style="grid-template-columns:1fr;border-top:1px solid var(--hair)">${d.procs.map(p => `<span>${p[0]}<b>${p[1].toFixed(1)}%  ${mem(p[2])}</b></span>`).join("")}</div>` : ""}
+    </div></div>`; },
+  sum(id, d) { const zh = S.lang === "zh"; const m = {
+      cpu: zh ? "性能核在干大部分的活，能效核还很空。" : "The P-cores are carrying the load; the E-cores have room to spare.",
+      mem: zh ? (d.press ? "内存吃紧，压缩和交换都在工作。" : "内存还有余量，压缩器没怎么出力。") : (d.press ? "Memory is tight; compression and swap are both working." : "There's headroom; the compressor is barely working."),
+      temp: zh ? "各处温度都在舒适区间。" : "Everything is within a comfortable range.",
+      net: zh ? "网络很安静。" : "The network is quiet.", disk: zh ? "空间充足。" : "Plenty of space.",
+      bat: zh ? "按现在的用法还能撑很久。" : "At this pace it'll last a good while.", gpu: zh ? "GPU 基本闲着。" : "The GPU is mostly idle." };
+    return `<div class="sum">${m[id] || ""}</div>`; },
+  leds(d) { return d.p.concat(d.e).map((v, i) => `<div class="led" title="${i < 4 ? "P" : "E"}${i < 4 ? i : i - 4}"><i style="height:${Math.max(0, v)}%;opacity:${v < 10 ? .25 : 1}"></i></div>`).join(""); },
+  update(d) { const root = document.querySelector(".c2"); if (!root) return; const ins = insight(d, S.lang);
+    setOdo(root.querySelector('[data-v="cpu"] .odo'), String(pct(d.cpu)).padStart(3, "0"));
+    const leds = root.querySelectorAll(".led i"); d.p.concat(d.e).forEach((v, i) => { if (leds[i]) { leds[i].style.height = v + "%"; leds[i].style.opacity = v < 10 ? .25 : 1; } });
+    const rul = root.querySelector("[data-rul]"); if (rul) rul.innerHTML = ruler(d.cpu / 100, 310, 51);
+    for (const c of this.cells(d)) { setOdo(root.querySelector(`[data-v="${c.id}"] .odo`), c.v); const s = root.querySelector(`[data-s="${c.id}"]`); if (s) s.textContent = c.sub; }
+    const dl = root.querySelector("[data-dial]"); if (dl) dl.innerHTML = dial(Math.min(1, d.temp / 110), Math.min(1, S.prev ? S.prev.temp / 110 : d.temp / 110), 58, 31, levelColor(tempLevel(d.temp)), true);
+    const sc = root.querySelector("[data-scope]"); if (sc) sc.innerHTML = spark(d.nhist, 132, 22, { max: Math.max(50e3, ...d.nhist), sw: 1.1 });
+    const td = root.querySelector("[data-tide]"); if (td) td.innerHTML = tide(d.bat / 100, 132, 6, "var(--clay)", true);
+    const memc = root.querySelector('[data-x="mem"] svg circle:last-child'); if (memc) { const r = memc.r.baseVal.value, C = 2 * Math.PI * r; memc.style.strokeDashoffset = C * (1 - d.used / d.memTotal); }
+    const lamp = root.querySelector(".lamp"); if (lamp) lamp.style.background = ["var(--sage)", "var(--clay)", "var(--amber)", "var(--brick)"][ins.level];
+    const letter = root.querySelector("[data-letter]");
+    if (ins.key !== S.insightKey) { letter.innerHTML = streamHTML(ins.tokens, false); think(); } else letter.innerHTML = plainHTML(ins.tokens, false);
+    S.insightKey = ins.key; const pc = root.querySelector("[data-pc]"); if (pc) pc.textContent = d.procs[0][1].toFixed(1) + "%"; },
+  desk(d) { const t = L(); const [rx, ru] = rateC(d.rx);
+    if (S.loading) return `<div class="c2 c2d"><div class="cell" style="border:0"><div class="tag">CPU <b>01</b></div><span class="skel" style="height:30px;width:110px;margin-top:8px"></span></div><div class="row4">${[1,2,3,4].map(() => `<div><span class="skel" style="height:8px;width:30px"></span></div>`).join("")}</div></div>`;
+    return `<div class="c2 c2d"><div class="cell" style="border:0;padding-bottom:8px"><div class="tag"><span>${star()} CPU <b>01</b></span><b>10:42</b></div>
+      <div style="display:flex;align-items:flex-end;gap:12px"><div class="big" style="font-size:34px" data-v="cpu">${odoHTML(String(pct(d.cpu)).padStart(3, "0"))}<small>%</small></div><div style="flex:1;padding-bottom:4px">${ruler(d.cpu / 100, 140, 29)}</div></div></div>
+      <div class="row4"><div><div class="tag">MEM</div><div class="v">${pct(d.used / d.memTotal * 100)}%</div></div><div><div class="tag">TEMP</div><div class="v ${levelCls(tempLevel(d.temp))}">${pct(d.temp)}°</div></div>
+      <div><div class="tag">NET↓</div><div class="v">${rx}${ru.replace("/s", "")}</div></div><div><div class="tag">BAT</div><div class="v">${pct(d.bat)}%</div></div></div></div>`; },
+  menubar() { return [`<span class="mi2">${star()} 010% <span style="opacity:.5">|</span> 48°</span>`, `<span class="mi2">${star()} <span class="warn">086%</span> <span style="opacity:.5">|</span> <span class="warn">88°</span></span>`]; },
+};
+
+/* =====================================================================
+   概念 3 「场」：数据驱动的点阵场，读数浮在上面
+   ===================================================================== */
+const C3 = {
+  name: { zh: "场", en: "Field" },
+  chips(d) { const t = L(); const memF = d.used / d.memTotal; const [rx, ru] = rateC(d.rx), [tx, tu] = rateC(d.tx);
+    const pa = d.p.reduce((a, b) => a + b) / 4, ea = d.e.reduce((a, b) => a + b) / 6;
+    return [
+      { id: "cpu", k: t.cpu, e: `${t.perf} ${pct(pa)} · ${t.eff} ${pct(ea)}`, v: pct(d.cpu), u: "%", s: `${t.perf} ×${d.p.length} · ${t.eff} ×${d.e.length}`, wide: true, load: d.cpu / 100, cores: true,
+        more: [[t.user, pct(d.user) + "%"], [t.sys, pct(d.sys) + "%"], [t.load, d.load.map(x => x.toFixed(2)).join(" ")]] },
+      { id: "mem", k: t.mem, e: t.pressN[d.press], v: pct(memF * 100), u: "%", s: `${t.used} ${mem(d.used)}`, load: Math.max(0, (memF - .5) / .5) * .55 + d.press * .3, lv: d.press ? d.press + 1 : 0,
+        more: [[t.app, mem(d.app)], [t.wired, mem(d.wired)], [t.comp, mem(d.comp)], [t.swap, d.swap ? mem(d.swap) : t.unused]] },
+      { id: "temp", k: t.temp, e: t.thermN[d.therm].split(/[（ ]/)[0], v: pct(d.temp), u: "°C", s: `GPU ${pct(d.tgpu)}° · SSD ${pct(d.tssd)}°`, load: Math.max(0, Math.min(1, (d.temp - 35) / 60)), lv: tempLevel(d.temp),
+        more: [[`CPU ${t.avg}`, pct(d.tavg) + " °C"], ["GPU", pct(d.tgpu) + " °C"], ["SSD", pct(d.tssd) + " °C"], [t.bat, pct(d.tbat) + " °C"]] },
+      { id: "net", k: t.net, e: "en0", v: rx, u: ru, s: `↑ ${tx} ${tu}`, load: Math.min(1, Math.log10(1 + d.rx / 1e3) / 6.5),
+        more: [[t.down, `${rx} ${ru}`], [t.up, `${tx} ${tu}`]] },
+      { id: "disk", k: t.disk, e: "HD", v: disk(d.diskAvail).split(" ")[0], u: "GB", s: `${t.free} · ${t.of} ${disk(d.diskTotal)}`, load: (1 - d.diskAvail / d.diskTotal) * .5,
+        more: [[t.read, rateC(d.rd).join(" ")], [t.write, rateC(d.wr).join(" ")]] },
+      { id: "bat", k: t.bat, e: hm(d.batMin), v: pct(d.bat), u: "%", s: t.left(hm(d.batMin)), load: (1 - d.bat / 100) * .5,
+        more: [[t.health, d.health + "%"], [t.cycles, d.cycles], [t.watts, d.batW + " W"], [t.volts, d.volts + " V"]] },
+      { id: "gpu", k: t.gpu, e: `${d.pw.toFixed(1)} W`, v: pct(d.gpu), u: "%", s: `${t.power} ${d.pw.toFixed(1)} W`, load: d.gpu / 100, more: [[t.watts, d.pw.toFixed(1) + " W"]] },
+    ]; },
+  panel(d) { const t = L();
+    if (S.loading) return `<div class="c3"><canvas data-field></canvas><div class="layer"><div class="mind">${star()}<div style="flex:1"><span class="skel" style="height:13px;width:95%"></span><span class="skel" style="height:13px;width:70%;margin-top:8px"></span></div></div>
+      <div class="chips"><div class="chip wide"><span class="skel" style="height:9px;width:40px"></span><span class="skel" style="height:24px;width:80px;margin-top:10px"></span></div>${[1,2,3,4,5,6].map(() => `<div class="chip"><span class="skel" style="height:9px;width:40px"></span><span class="skel" style="height:22px;width:60px;margin-top:10px"></span></div>`).join("")}</div></div></div>`;
+    const ins = insight(d, S.lang); const top = d.procs[0];
+    const chips = this.chips(d); let html = "";
+    const cpu = chips[0];
+    const hero = `<div class="hero press" data-x="cpu" data-hero><div class="txt"><div class="k">${cpu.k}</div><div class="v" data-v="cpu">${odoHTML(cpu.v)}<small>%</small></div><div class="s" data-s="cpu">${cpu.s}</div></div>
+      <div class="cores" data-cores></div></div>
+      ${S.expanded === "cpu" ? `<div class="detail fold" style="margin:4px 0 10px">${C2.sum("cpu", d).replace(/<\/?div[^>]*>/g, "")}${cpu.more.map(m => `<span>${m[0]}<b>${m[1]}</b></span>`).join("")}</div>` : ""}`;
+    chips.slice(1).forEach((c, j) => { const i = j + 1; html += `<div class="chip press" data-x="${c.id}" data-chip="${c.id}"><div class="k"><span>${c.k}</span><em data-e="${c.id}">${c.e}</em></div><div class="v ${levelCls(c.lv || 0)}" data-v="${c.id}">${odoHTML(c.v)}<small>${c.u}</small></div><div class="s" data-s="${c.id}">${c.s}</div></div>`;
+      const pairEnd = i % 2 === 0; if (pairEnd) { const grp = [chips[i - 1], c]; const ex = grp.find(g => g && g.id === S.expanded);
+        if (ex) html += `<div class="detail fold"><div class="sum">${C2.sum(ex.id, d).replace(/<\/?div[^>]*>/g, "")}</div>${ex.more.map(m => `<span>${m[0]}<b>${m[1]}</b></span>`).join("")}</div>`; } });
+    return `<div class="c3"><canvas data-field></canvas><div class="layer">
+      <div class="mind press" data-letter-wrap>${star("s-main")}<div><p class="stream" data-letter>${streamHTML(ins.tokens, false)}</p>${S.basis ? `<div class="basis fold">${ins.basis}</div>` : ""}</div></div>
+      ${hero}<div class="chips">${html}</div>
+      <div class="foot press" data-x="proc"><span>${t.proc} · <b>${top[0]}</b> <span data-pc>${top[1].toFixed(1)}%</span></span><span style="font:600 14px/1 var(--sans)">⋯</span></div>
+      ${S.expanded === "proc" ? `<div class="detail fold" style="margin-top:8px;grid-template-columns:1fr">${d.procs.map(p => `<span>${p[0]}<b>${p[1].toFixed(1)}%  ${mem(p[2])}</b></span>`).join("")}</div>` : ""}
+    </div></div>`; },
+  update(d) { const root = document.querySelector(".c3:not(.c3d)"); if (!root) return; const ins = insight(d, S.lang);
+    for (const c of this.chips(d)) { setOdo(root.querySelector(`[data-v="${c.id}"] .odo`), c.v); const s = root.querySelector(`[data-s="${c.id}"]`); if (s) s.textContent = c.s; const e = root.querySelector(`[data-e="${c.id}"]`); if (e) e.textContent = c.e; }
+    const letter = root.querySelector("[data-letter]");
+    if (ins.key !== S.insightKey) { letter.innerHTML = streamHTML(ins.tokens, false); think(); } else letter.innerHTML = plainHTML(ins.tokens, false);
+    S.insightKey = ins.key; const pc = root.querySelector("[data-pc]"); if (pc) pc.textContent = d.procs[0][1].toFixed(1) + "%"; },
+  desk(d) { const t = L(); const [rx, ru] = rateC(d.rx);
+    const inner = S.loading ? `<div class="over"><span class="skel" style="height:26px;width:100px"></span><span class="skel" style="height:10px;width:100%"></span></div>`
+      : `<div class="mini" data-hero style="position:absolute;right:10px;top:10px;width:150px;height:56px"></div><div class="over"><div class="top">${star("s-main")}<span class="k">CPU</span><span class="v" data-v="cpu">${odoHTML(pct(d.cpu))}<small>%</small></span></div>
+        <div class="four"><span>${t.mem}<b>${pct(d.used / d.memTotal * 100)}%</b></span><span>${t.temp}<b class="${levelCls(tempLevel(d.temp))}">${pct(d.temp)}°</b></span><span>${t.down}<b>${rx}${ru}</b></span><span>${t.bat}<b>${pct(d.bat)}%</b></span></div></div>`;
+    return `<div class="c3 c3d"><canvas data-field></canvas>${inner}</div>`; },
+  menubar() { const g = n => `<span class="dotg">${[...Array(10)].map((_, i) => `<i class="${i < n ? "on" : ""}"></i>`).join("")}</span>`;
+    return [`<span class="mi3">${star()} ${g(2)}<span class="n">10%</span> <span class="n">48°</span></span>`, `<span class="mi3">${star()} ${g(9)}<span class="n warn">86%</span> <span class="n warn">88°</span></span>`]; },
+};
+
+/* ---------- 点阵场：Canvas 只在“吹风”的 ~700 ms 和尺寸变化时画，平时静止 ---------- */
+const Field = {
+  els: [], wind: 0, windStart: 0, raf: 0,
+  attach() { this.els = [...document.querySelectorAll("canvas[data-field]")]; this.draw(0); },
+  // 每个点归属于离它最近的读数浮层（领地）；点的大小和亮度随该项负载变化；CPU 领地里的点按核分配
+  loadsFor(canvas) { const host = canvas.parentElement; const hr = host.getBoundingClientRect(); const d = S.d; if (!d) return null;
+    const terr = [], holes = [];
+    host.querySelectorAll("[data-chip]").forEach(ch => { const r = ch.getBoundingClientRect(); const id = ch.dataset.chip;
+      const c = C3.chips(d).find(x => x.id === id); terr.push({ id, x: r.left - hr.left + r.width / 2, y: r.top - hr.top + r.height / 2, w: r.width, h: r.height, load: c ? c.load : .2, lv: c && c.lv || 0, cores: c && c.cores }); });
+    host.querySelectorAll(".chip .v, .chip .k span, .chip .k em, .chip .s, .mind p, .mind .basis, .foot, .detail, .hero .txt > *, .over .top, .over .four > span").forEach(e => {
+      const rg = document.createRange(); rg.selectNodeContents(e); const r = rg.getBoundingClientRect(); if (!r.width) return;
+      holes.push([r.left - hr.left - 5, r.top - hr.top - 3, r.width + 10, r.height + 6]); });
+    const he = host.querySelector("[data-hero]"); const hero = he ? (r => [r.left - hr.left, r.top - hr.top, r.width, r.height])(he.getBoundingClientRect()) : null;
+    const ce = host.querySelector("[data-cores]"); const coresR = ce ? (r => [r.left - hr.left, r.top - hr.top, r.width, r.height])(ce.getBoundingClientRect()) : null;
+    const mind = host.querySelector(".mind"); if (mind) { const r = mind.getBoundingClientRect(); terr.push({ id: "mind", x: r.left - hr.left + 24, y: r.top - hr.top + 16, w: r.width, h: r.height, load: .3, lv: 0, mind: true }); }
+    if (!terr.length) terr.push({ id: "cpu", x: hr.width * .5, y: hr.height * .4, w: hr.width, h: hr.height * .6, load: d.cpu / 100, lv: 0, cores: true });
+    return { terr, holes, hero, coresR }; },
+  draw(t) { const d = S.d; const css = getComputedStyle(document.getElementById("stage"));
+    for (const cv of this.els) { const host = cv.parentElement; const w = host.clientWidth, h = host.clientHeight; const dpr = devicePixelRatio || 1;
+      if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+      const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+      if (!d) continue; const { terr, holes, hero, coresR } = this.loadsFor(cv); const ink = css.getPropertyValue("--ink-a").trim();
+      const col = { clay: css.getPropertyValue("--clay").trim(), amber: css.getPropertyValue("--amber").trim(), brick: css.getPropertyValue("--brick").trim() };
+      const pitch = cv.closest(".c3d") ? 10 : 12; const cores = d.p.concat(d.e);
+      const inHero = (x, y) => hero && x > hero[0] && x < hero[0] + hero[2] && y > hero[1] && y < hero[1] + hero[3] - 22;
+      const bump = (x, y) => { if (!(t > 0)) return 0; const front = (x + y) / (w + h); const p = (t - front * .55) / .3; return (p > 0 && p < 1) ? Math.sin(p * Math.PI) : 0; };
+      if (hero) { // CPU 地形：横轴时间（最近的样本在右），纵轴占用；最新一列顶端是陶土橙
+        const hx0 = hero[0] + 6, hy1 = hero[1] + hero[3] - (coresR ? 26 : 4), hy0 = hero[1] + 6; const cols = Math.floor((hero[2] - 12) / pitch), rows = Math.floor((hy1 - hy0) / pitch);
+        for (let c = 0; c < cols; c++) { const top_ = Math.max(25, ...d.hist) * 1.1; const hv = d.hist[d.hist.length - cols + c] ?? 0; const litN = Math.max(1, Math.round(hv / top_ * rows));
+          for (let rr = 0; rr < rows; rr++) { const x = hx0 + pitch / 2 + c * pitch, y = hy1 - pitch / 2 - rr * pitch; const lit = rr < litN;
+            let hole = false; for (const [qx, qy, qw, qh] of holes) if (x > qx && x < qx + qw && y > qy && y < qy + qh) { hole = true; break; }
+            let r = lit ? 1.55 : .8, a = lit ? .3 + .55 * (rr + 1) / litN * (c / cols * .6 + .4) : .2; if (hole) { r = Math.min(r, .7); a *= .3; }
+            const b = bump(x, y); r *= 1 + .6 * b; a = Math.min(1, a + .2 * b);
+            const top = lit && rr === litN - 1 && c === cols - 1;
+            g.fillStyle = top ? col.clay : `rgba(${ink},${a.toFixed(3)})`; g.beginPath(); g.arc(x, y, top ? 2.4 : r, 0, Math.PI * 2); g.fill(); } } }
+      if (coresR) { const n = cores.length; for (let i = 0; i < n; i++) { const L_ = cores[i] / 100; const x = coresR[0] + (i + .5) * coresR[2] / n, y = coresR[1] + coresR[3] / 2;
+        const b = bump(x, y); g.fillStyle = L_ >= .3 ? col.clay : `rgba(${ink},${(.3 + .6 * L_).toFixed(2)})`; g.beginPath(); g.arc(x, y, (2 + 3.2 * L_) * (1 + .4 * b), 0, Math.PI * 2); g.fill(); } }
+      for (let y = pitch / 2; y < h; y += pitch) for (let x = pitch / 2; x < w; x += pitch) {
+        if (inHero(x, y) || (hero && y > hero[1] && y < hero[1] + hero[3])) continue;
+        let best = terr[0], bd = 1e9; for (const T_ of terr) { const dx = (x - T_.x) / (T_.w * .5 + 24), dy = (y - T_.y) / (T_.h * .5 + 24); const dd = dx * dx + dy * dy; if (dd < bd) { bd = dd; best = T_; } }
+        let load = best.load; let lit = false; let colMode = false;
+        if (best.cores) { // CPU 领地右半边：10 列点，每列从下往上点亮到该核的占用（点阵柱）
+          const x0 = best.x - best.w / 2 + Math.min(150, best.w * .42), x1 = best.x + best.w / 2 - 6, y0 = best.y - best.h / 2 + 6, y1 = best.y + best.h / 2 - 4;
+          if (x >= x0 && x <= x1 && y >= y0 && y <= y1) { colMode = true; const ci = Math.min(cores.length - 1, Math.floor((x - x0) / ((x1 - x0) / cores.length)));
+            const fromBottom = (y1 - y) / (y1 - y0); load = cores[ci] / 100; lit = fromBottom <= Math.max(.08, load); }
+          else load = d.cpu / 100 * .6; }
+        if (best.mind) load = .22 + .12 * Math.sin(x * .06 + y * .04);
+        const fall = Math.max(0, 1 - Math.sqrt(bd) * .45);
+        let r = .75 + 1.5 * load * (.55 + .45 * fall); let a = .16 + .5 * load * (.45 + .55 * fall);
+        if (colMode) { r = lit ? 1.75 : .8; a = lit ? .95 : .16; }
+        let hole = false; for (const [hx, hy, hw, hh] of holes) if (x > hx && x < hx + hw && y > hy && y < hy + hh) { hole = true; break; }
+        if (hole) { r = Math.min(r, .7); a *= .25; }
+        { const b = bump(x, y); r *= 1 + .6 * b; a = Math.min(1, a + .22 * b); }
+        const hot = !hole && ((colMode ? lit && load >= .3 : load >= .72) || best.lv >= 2);
+        if (hot) { g.fillStyle = best.lv >= 3 ? col.brick : best.lv === 2 ? col.amber : col.clay; g.globalAlpha = Math.min(1, .3 + a); }
+        else { g.fillStyle = `rgba(${ink},${a.toFixed(3)})`; g.globalAlpha = 1; }
+        g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); }
+      g.globalAlpha = 1; } },
+  // 风：沿对角线扫过一次（约 700 ms），然后停
+  blow() { if (S.rm || matchMedia("(prefers-reduced-motion: reduce)").matches) { this.draw(0); return; }
+    cancelAnimationFrame(this.raf); const t0 = performance.now();
+    const step = now => { const t = (now - t0) / 700; this.draw(Math.min(1.0001, t)); if (t < 1) this.raf = requestAnimationFrame(step); else this.draw(0); };
+    this.raf = requestAnimationFrame(step); },
+};
+
+/* =====================================================================
+   渲染
+   ===================================================================== */
+const CONCEPTS = { 1: C1, 2: C2, 3: C3 };
+function think() { if (S.rm) return; document.querySelectorAll(".s-main").forEach(s => { s.classList.remove("think"); void s.offsetWidth; s.classList.add("think"); }); }
+function stage() {
+  const C = CONCEPTS[S.concept], d = S.d, t = L();
+  const root = document.getElementById("stage");
+  root.className = `stage ${S.theme}${S.rt ? " rt" : ""}${S.rm ? " rm" : ""}`;
+  document.body.className = S.theme;
+  const mbItem = `<span class="item on">${C.menubar()[0]}</span>`;
+  const menubar = `<div class="menubar"><span style="width:14px;height:14px;border-radius:50%;background:var(--ink);opacity:.85"></span><span class="app">Finder</span><span>${S.lang === "zh" ? "文件" : "File"}</span><span>${S.lang === "zh" ? "编辑" : "Edit"}</span><span>${S.lang === "zh" ? "显示" : "View"}</span><span class="sp"></span>
+    <span class="ico"></span>${S.view === "panel" ? mbItem : `<span class="item">${C.menubar()[0]}</span>`}<span>${S.lang === "zh" ? "12月1日 周二 10:42" : "Tue Dec 1  10:42"}</span></div>`;
+  let body = "";
+  if (S.view === "panel") body = `<div class="panel mat opening" id="panel">${C.panel(d)}</div>`;
+  else if (S.view === "desk") body = `<div class="desk mat">${C.desk(d)}</div>`;
+  else body = `<div class="mbview">${C.menubar().map(m => `<div class="mbstrip"><span class="ico"></span><span class="item">${m}</span><span>10:42</span></div>`).join("")}
+    <div class="mbcap">${S.lang === "zh" ? "菜单栏保持纯文字、固定宽度、不做动画（macOS 27 上菜单栏更新走 MenuBarAgent）。上：正常；下：告警时数字变琥珀色。星芒是字符“✻”，静态。" : "The menu bar stays plain text, fixed width, no motion (on macOS 27 updates go through MenuBarAgent). Top: normal; bottom: alert digits turn amber. The star is the static “✻” character."}</div></div>`;
+  root.innerHTML = `<div class="wall"></div>${menubar}${body}`;
+  bind(); Field.attach(); if (!S.loading) { if (S.view !== "menubar") think(); }
+  S.insightKey = d ? insight(d, S.lang).key : "";
+  aboutCard();
+}
+function bind() {
+  document.querySelectorAll("#stage [data-x]").forEach(el => el.addEventListener("click", e => { e.stopPropagation(); const id = el.dataset.x; S.expanded = S.expanded === id ? null : id; rerenderKeep(); }));
+  document.querySelectorAll("#stage [data-letter], #stage [data-letter-wrap]").forEach(el => el.addEventListener("click", e => { e.stopPropagation(); S.basis = !S.basis; rerenderKeep(); }));
+}
+// 展开/依据切换时重画但不重播打开动画和流式文字
+function rerenderKeep() { const C = CONCEPTS[S.concept]; const p = document.getElementById("panel"); if (!p) return; p.classList.remove("opening");
+  p.innerHTML = C.panel(S.d); p.querySelectorAll(".stream .ch").forEach(c => { c.style.animation = "none"; c.style.opacity = 1; }); bind(); Field.attach(); }
+function tick() { S.prev = S.d; S.d = makeSnap(S.scen, S.d); const C = CONCEPTS[S.concept];
+  if (S.view === "panel") C.update(S.d, S.prev); else if (S.view === "desk") { const dk = document.querySelector(".desk"); if (dk) { const odo = dk.querySelector('[data-v="cpu"] .odo'); const cpuTxt = S.concept === 2 ? String(pct(S.d.cpu)).padStart(3, "0") : pct(S.d.cpu); dk.innerHTML = C.desk(S.d); } }
+  Field.els = [...document.querySelectorAll("canvas[data-field]")]; Field.blow(); }
+function boot() { S.loading = true; S.d = null; stage(); setTimeout(() => { S.loading = false; S.d = makeSnap(S.scen, null); stage(); }, 1300); }
+
+/* ---------- 控制条 ---------- */
+function bar() {
+  const zh = S.lang === "zh";
+  const seg = (key, opts) => `<span class="seg">${opts.map(([v, l]) => `<button aria-pressed="${S[key] == v}" data-k="${key}" data-v="${v}">${l}</button>`).join("")}</span>`;
+  document.getElementById("bar").innerHTML =
+    seg("concept", [[1, `1 ${C1.name[S.lang]}`], [2, `2 ${C2.name[S.lang]}`], [3, `3 ${C3.name[S.lang]}`]]) +
+    seg("view", [["panel", zh ? "面板" : "Panel"], ["desk", zh ? "桌面窗口" : "Desktop"], ["menubar", zh ? "菜单栏" : "Menu bar"]]) +
+    seg("theme", [["dark", zh ? "深色" : "Dark"], ["light", zh ? "浅色" : "Light"]]) +
+    seg("lang", [["zh", "中文"], ["en", "English"]]) +
+    `<span class="lbl">${zh ? "场景" : "Scenario"}</span>` + seg("scen", [["calm", zh ? "平静" : "Calm"], ["busy", zh ? "编译中" : "Building"], ["tight", zh ? "内存紧张" : "Low memory"], ["hot", zh ? "过热" : "Hot"]]) +
+    `<label class="tog"><input type="checkbox" id="sim" ${S.sim ? "checked" : ""}> ${zh ? "模拟数据更新（每 2 秒）" : "Simulate updates (2 s)"}</label>` +
+    `<button class="seg" id="once" style="all:unset;cursor:pointer;padding:4px 9px;border-radius:7px;background:rgba(255,255,255,.08)">${zh ? "跳一次" : "Tick once"}</button>` +
+    `<label class="tog"><input type="checkbox" id="rt" ${S.rt ? "checked" : ""}> ${zh ? "降低透明度" : "Reduce transparency"}</label>` +
+    `<label class="tog"><input type="checkbox" id="rm" ${S.rm ? "checked" : ""}> ${zh ? "减少动态效果" : "Reduce motion"}</label>` +
+    `<button id="replay" style="all:unset;cursor:pointer;padding:4px 9px;border-radius:7px;background:rgba(255,255,255,.08)">${zh ? "重播打开" : "Replay open"}</button>` +
+    `<button id="barmin" title="收起 / 展开">${document.getElementById("bar").classList.contains("min") ? "▴" : "▾"}</button>`;
+  document.querySelectorAll("#bar [data-k]").forEach(b => b.onclick = () => { const k = b.dataset.k; const v = b.dataset.v; S[k] = (k === "concept") ? +v : v;
+    if (k === "concept" || k === "view") { S.expanded = null; S.basis = false; boot(); } else if (k === "scen") { S.prev = S.d; S.d = makeSnap(S.scen, null); stage(); } else stage(); bar(); });
+  document.getElementById("sim").onchange = e => { S.sim = e.target.checked; clearInterval(S.timer); if (S.sim) S.timer = setInterval(() => { if (!S.loading) tick(); }, 2000); };
+  document.getElementById("once").onclick = () => { if (!S.loading) tick(); };
+  document.getElementById("rt").onchange = e => { S.rt = e.target.checked; stage(); };
+  document.getElementById("rm").onchange = e => { S.rm = e.target.checked; stage(); };
+  document.getElementById("replay").onclick = () => boot();
+  document.getElementById("barmin").onclick = () => { document.getElementById("bar").classList.toggle("min"); bar(); };
+}
+function aboutCard() {
+  const zh = S.lang === "zh"; const a = document.getElementById("about"); if (a.dataset.hidden) return;
+  const txt = {
+    1: zh ? ["来信", "面板是你的 Mac 写给你的一封短信：星芒、衬线体的对话，数据直接写进句子里，配词语大小的迷你图。下面是排版驱动的“账目”，没有卡片框，结尾有附言和署名。", ["记忆点：一封带署名的信", "流式出现的文字、星芒“思考”", "点任意一行：明细像回信一样展开", "点信的正文：展开“依据”"]]
+          : ["Correspondence", "The panel is a short letter from your Mac: the star, a serif note with numbers and word-sized graphics woven into the sentences, then a typeset ledger — no cards — ending with a P.S. and a signature.", ["Signature: a signed letter", "Streaming text, a thinking star", "Click a line: details unfold like a reply", "Click the letter: show the basis"]],
+    2: zh ? ["仪器", "一块精密仪表面板：墨色发丝线把模块分成表头，编号标注 CPU / 01，里程表数字、刻度盘、示波器小窗，陶土橙只用在指针和点亮的刻度上。", ["记忆点：编号表头 + 橙色指针", "数值变化：里程表滚动、刻度逐格点亮", "电池：潮汐前沿", "点表头：明细从下沿展开"]]
+          : ["Instrument", "A precision faceplate: ink hairlines divide numbered gauge heads (CPU / 01); odometer digits, a detent dial and a tiny scope. Clay appears only on the needle and lit detents.", ["Signature: numbered heads, a clay needle", "Updates: odometer roll, detents light up", "Battery: a tide at the leading edge", "Click a head: details unfold below"]],
+    3: zh ? ["场", "面板背景是由数据驱动的点阵场：每个点属于一项读数的“领地”，大小和亮度随负载变化，CPU 领地里的点按核心分配。每次更新有一阵风沿对角线吹过。星芒和摘要是这片场的“意识”。", ["记忆点：会呼吸的数据场（只在更新时动）", "读数浮在半透明的小片上", "超过 60% 的点变成陶土橙", "点浮层：明细展开"]]
+          : ["Field", "The panel background is a data-driven dot field: each dot belongs to a reading's territory, sized and lit by its load; CPU dots map to cores. Each update sends one gust along the diagonal. The star and summary are the field's mind.", ["Signature: a living data field (moves only on updates)", "Readings float on translucent chips", "Dots above 60% turn clay", "Click a chip: details unfold"]],
+  }[S.concept];
+  a.innerHTML = `<span class="hide" onclick="this.parentElement.dataset.hidden=1;this.parentElement.style.display='none'">×</span><h2><span>✻</span> ${txt[0]}</h2><p>${txt[1]}</p><ul>${txt[2].map(x => `<li>${x}</li>`).join("")}</ul>`;
+}
+bar(); boot();
+addEventListener("resize", () => Field.attach());
+</script>
+</body>
+</html>
