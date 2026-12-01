@@ -6,8 +6,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Changed
 - Menu bar: CPU, GPU and temperature only redraw when they move by 2 or more (power: 0.3 W) from what is shown, so the displayed number can lag by 1. Alert colours, memory, battery, network and disk still update immediately. Roughly halves menu bar redraws and takes about 0.1 percentage point off idle CPU (D-050).
-- Panel/Widget Opacity are now submenus with fixed steps (0–100 %) instead of sliders embedded in the menu, which could become unresponsive (D-053). Opacity also fades the system blur: 0 is fully see-through (like terminal transparency), 70 (the new default) is the previous look, 100 is solid. Before, only a tint over a full-strength blur changed, which was barely visible (D-051).
+- Panel/Widget Opacity sliders are now a custom control: the system slider could get stuck after being dragged to either end (D-056). Opacity also fades the system blur: 0 is fully see-through (like terminal transparency), 70 (the new default) is the previous look, 100 is solid. Before, only a tint over a full-strength blur changed, which was barely visible (D-051).
 - The panel closes when another app comes to the front or the Space changes; Esc closes it: opening the panel now brings the app to the front, and closing it with Esc or the menu bar item returns focus to the previous app. Right-clicking the menu bar item no longer closes an open panel.
+- The desktop widget keeps updating while the panel is open.
 - Storage card reads as used % (like Memory), with free/total on the sub line; the menu bar still shows free GB.
 - Rates are written out as MB/s and KB/s in the panel and widget.
 - Network and CPU charts show their time span, and the network chart its peak.
@@ -15,6 +16,10 @@ All notable changes to this project are documented here. The format follows [Kee
 - Sparklines use a uniform time axis (2 s per step, last 2 minutes) and restart after sleep or lock instead of joining old and new samples (D-048).
 
 ### Added
+- **Temperature Alert** setting: 75 / 85 (default) / 95 °C; the critical line is 10 °C above it.
+- The menu bar ✻ turns amber or red on any alert, even for modules not shown in the menu bar.
+- The summary mentions a temperature change of 8 °C or more over the last two minutes.
+- Instrument and Field: the footer lists further processes when they fit.
 - Accessibility: the menu bar item has a spoken label and a tooltip; the panel and the desktop widget expose their contents as text.
 - "Menu Bar Shows" warns when the item is wide enough that macOS may hide it beside the notch.
 
@@ -28,6 +33,8 @@ All notable changes to this project are documented here. The format follows [Kee
 - Process list was empty under comma-decimal locales.
 - English detail summaries ran off the panel; long volume names overlapped their values.
 - Quitting while editing the widget position lost the new position.
+- External exFAT/FAT/NTFS volumes showed as 100 % used.
+- A stuck `ps` could stall all sampling; debug builds crashed on the first bitmap.
 - Field style: the expanded process list did not refresh. Instrument style: a cell without a value drew a dash on top of its placeholder.
 
 ## [0.2.1] — 2026-12-01

@@ -352,7 +352,19 @@ impl PanelRenderer for Panel {
                 ty - 1.5,
             ) + 8.0;
             x += text(cpu, &mono, p.clay, x, ty - 1.5) + 8.0;
-            text(mem, &mono, p.ink2, x, ty - 1.5);
+            x += text(mem, &mono, p.ink2, x, ty - 1.5);
+            // 后面的名次放得下几个就接着列几个（名字 + CPU，到“⋯”之前为止）。
+            let limit = W_PANEL - PAD - 26.0;
+            for (name, cpu, _) in m.procs.iter().skip(1) {
+                let n = short(&name.to_uppercase(), 12);
+                let need = 14.0 + text_w(&n, &mono) + 6.0 + text_w(cpu, &mono);
+                if x + need > limit {
+                    break;
+                }
+                x += 14.0;
+                x += text(&n, &mono, p.ink2, x, ty - 1.5) + 6.0;
+                x += text(cpu, &mono, p.ink3, x, ty - 1.5);
+            }
         } else {
             text(DASH, &mono, p.ink2, PAD + w0 + 10.0, ty - 1.5);
         }
