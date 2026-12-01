@@ -310,6 +310,9 @@ impl Engine {
             self.cpu.reset();
             self.net.reset();
             self.disk_io.reset();
+            // 暂停前启动的那次 ps 是旧数据：结束它，进程列表等新的一轮。
+            self.procs.reset();
+            self.snap.processes = None;
             self.snap.cpu = None;
             self.snap.network = None;
             self.snap.disk_io = None;

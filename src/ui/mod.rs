@@ -208,11 +208,7 @@ impl Buf {
             CGContextScaleCTM(cg, scale, scale);
             CGContextTranslateCTM(cg, 0.0, h);
             CGContextScaleCTM(cg, 1.0, -1.0);
-            let gc = objc2::runtime::AnyClass::get(c"NSGraphicsContext");
-            let ctx: Option<Retained<objc2_app_kit::NSGraphicsContext>> = match gc {
-                Some(gc) => objc2::msg_send![gc, graphicsContextWithCGContext: cg, flipped: true],
-                None => None,
-            };
+            let ctx = ca::flipped_graphics_context(cg);
             let Some(ctx) = ctx else {
                 CGContextRelease(cg);
                 return None;

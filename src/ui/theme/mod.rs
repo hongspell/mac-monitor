@@ -872,26 +872,24 @@ pub fn bitmap(
     }?;
     rep.setSize(NSSize::new(w, h));
     let ctx = NSGraphicsContext::graphicsContextWithBitmapImageRep(&rep)?;
-    // SAFETY: CGContext 在 ctx 存活期间有效；翻转后用翻转的 NSGraphicsContext 画。
-    let flipped = unsafe {
-        let cg: *mut std::ffi::c_void = msg_send![&*ctx, CGContext];
+    // CGContext 在 ctx 存活期间有效；翻转后用翻转的 NSGraphicsContext 画。
+    let cg = ca::cg_context_of(&ctx);
+    // SAFETY: cg 是 ctx 持有的有效 CGContextRef。
+    unsafe {
         unsafe extern "C" {
             fn CGContextTranslateCTM(c: *mut std::ffi::c_void, tx: f64, ty: f64);
             fn CGContextScaleCTM(c: *mut std::ffi::c_void, sx: f64, sy: f64);
         }
         CGContextTranslateCTM(cg, 0.0, h);
         CGContextScaleCTM(cg, 1.0, -1.0);
-        let cls = objc2::runtime::AnyClass::get(c"NSGraphicsContext")?;
-        let f: Option<Retained<NSGraphicsContext>> =
-            msg_send![cls, graphicsContextWithCGContext: cg, flipped: true];
-        f
-    }?;
+    }
+    let flipped = ca::flipped_graphics_context(cg)?;
     NSGraphicsContext::saveGraphicsState_class();
     NSGraphicsContext::setCurrentContext(Some(&flipped));
     draw();
     NSGraphicsContext::restoreGraphicsState_class();
     // SAFETY: CGImage 由 rep 持有；rep 由调用方保活。
-    let cg: *const std::ffi::c_void = unsafe { msg_send![&*rep, CGImage] };
+    let cg = ca::cg_image_of(&rep);
     if cg.is_null() { None } else { Some((rep, cg)) }
 }
 
@@ -1035,7 +1033,7 @@ fn glyph_image(chars: &str, f: &NSFont, scale: f64) -> Option<(*const std::ffi::
     }
     NSGraphicsContext::restoreGraphicsState_class();
     // SAFETY: NSBitmapImageRep.CGImage 返回由 rep 持有的 CGImageRef；rep 存进缓存保活。
-    let cg: *const std::ffi::c_void = unsafe { msg_send![&*rep, CGImage] };
+    let cg = ca::cg_image_of(&rep);
     if cg.is_null() {
         return None;
     }
