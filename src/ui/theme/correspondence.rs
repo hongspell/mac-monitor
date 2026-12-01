@@ -288,11 +288,7 @@ impl PanelRenderer for Panel {
             if i < 6 {
                 // 细点线分隔
                 let y = r.origin.y + ROW_H - 0.5;
-                let mut x = r.origin.x;
-                while x < r.origin.x + r.size.width {
-                    fill(rect(x, y, 1.0, 1.0), 0.0, p.inka(0.16));
-                    x += 3.0;
-                }
+                dots(r.origin.x, r.origin.x + r.size.width, y, 3.0, p.inka(0.16));
             }
         }
         if let Some((i, r)) = l.detail {
@@ -390,17 +386,19 @@ impl PanelRenderer for Panel {
             v.push(rect(0.0, l.basis_y, W_PANEL, 14.0));
         }
         for (i, ord) in ORDER.iter().enumerate() {
-            let changed = match *ord {
-                None => a.cpu != b.cpu,
-                Some(k) => a.cards[k] != b.cards[k],
+            // 行里只画“面”（数值、副信息、图形）；明细只在展开时画（D-049）。
+            let (face, any) = match *ord {
+                None => (!a.cpu.same_face(&b.cpu, true), a.cpu != b.cpu),
+                Some(k) => (!a.cards[k].same_face(&b.cards[k]), a.cards[k] != b.cards[k]),
             };
-            if changed {
+            if face {
                 v.push(l.rows[i]);
-                if let Some((di, r)) = l.detail
-                    && di == i
-                {
-                    v.push(r);
-                }
+            }
+            if let Some((di, r)) = l.detail
+                && di == i
+                && any
+            {
+                v.push(r);
             }
         }
         if a.procs != b.procs {

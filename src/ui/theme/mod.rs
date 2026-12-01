@@ -468,6 +468,22 @@ pub fn stroke(r: NSRect, radius: f64, width: f64, t: Tok) {
     p.stroke();
 }
 
+/// 点线：从 `x0` 起每 `step` 一个 1×1 的点，到 `x1` 之前为止。一条路径、一次填充
+/// （逐点 `fillRect` 的话每个点都要新建一个 NSColor，“来信”一次重绘约 600 个）。
+pub fn dots(x0: f64, x1: f64, y: f64, step: f64, t: Tok) {
+    if step <= 0.0 || x0 >= x1 {
+        return;
+    }
+    let path = NSBezierPath::bezierPath();
+    let mut x = x0;
+    while x < x1 {
+        path.appendBezierPathWithRect(rect(x, y, 1.0, 1.0));
+        x += step;
+    }
+    t.color().setFill();
+    path.fill();
+}
+
 pub fn hline(x: f64, y: f64, w: f64, t: Tok) {
     fill(rect(x, y, w, 1.0), 0.0, t);
 }

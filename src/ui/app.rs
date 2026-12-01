@@ -813,6 +813,16 @@ impl AppDelegate {
         {
             v.set_opacity(new.desk_opacity);
         }
+        // 只动了透明度（拖滑块，每个鼠标事件来一次）：到此为止。
+        // 菜单栏图不受影响，勾选状态也没变；后面的 refresh_menu_state 还会查一次登录项状态（SMAppService）。
+        let only_opacity = Settings {
+            panel_opacity: old.panel_opacity,
+            desk_opacity: old.desk_opacity,
+            ..new
+        } == old;
+        if only_opacity {
+            return;
+        }
         if old.appearance != new.appearance {
             self.apply_appearance();
         }
@@ -852,7 +862,9 @@ impl AppDelegate {
             }
             v.refresh_all();
         }
-        self.refresh_title();
+        if (old.menu, old.menu_style) != (new.menu, new.menu_style) {
+            self.refresh_title();
+        }
         if old.refresh != new.refresh {
             rt.set_refresh(new.refresh);
         }

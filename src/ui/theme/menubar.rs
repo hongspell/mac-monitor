@@ -272,6 +272,23 @@ fn group_w(style: MenuStyle, m: Module, value: &[Run], f: &Fonts) -> f64 {
 
 /// 固定宽度：每个模块按最宽值测。
 pub fn width(style: MenuStyle, mods: Mods) -> f64 {
+    // 每次换菜单栏图都会问一次宽度，而它只跟样式、模块和系统菜单栏字号有关：记住上一次的结果。
+    thread_local! {
+        static LAST: std::cell::Cell<Option<(u8, Mods, f64, f64)>> =
+            const { std::cell::Cell::new(None) };
+    }
+    let base = NSFont::menuBarFontOfSize(0.0).pointSize();
+    if let Some((s, m, b, w)) = LAST.with(|l| l.get())
+        && (s, m, b) == (style.to_u8(), mods, base)
+    {
+        return w;
+    }
+    let w = measure_width(style, mods);
+    LAST.with(|l| l.set(Some((style.to_u8(), mods, base, w))));
+    w
+}
+
+fn measure_width(style: MenuStyle, mods: Mods) -> f64 {
     let f = fonts(style);
     let widest = MenuVals {
         mods,

@@ -418,20 +418,24 @@ impl PanelRenderer for Panel {
         if a.insight.level != b.insight.level || a.insight.basis != b.insight.basis {
             v.push(l.display);
         }
-        if a.cpu != b.cpu {
+        // 只比较画出来的：这套风格不画 CPU 曲线；明细只在展开时画（D-049）。
+        if !a.cpu.same_face(&b.cpu, false) {
             v.push(l.cpu);
-            if let Some(r) = l.cpu_detail {
-                v.push(r);
-            }
+        }
+        if let Some(r) = l.cpu_detail
+            && (a.cpu.detail != b.cpu.detail || !a.cpu.same_face(&b.cpu, false))
+        {
+            v.push(r);
         }
         for i in 0..6 {
-            if a.cards[i] != b.cards[i] {
+            if !a.cards[i].same_face(&b.cards[i]) {
                 v.push(l.cells[i]);
-                if let Some((di, r)) = l.detail
-                    && di == i
-                {
-                    v.push(r);
-                }
+            }
+            if let Some((di, r)) = l.detail
+                && di == i
+                && a.cards[i] != b.cards[i]
+            {
+                v.push(r);
             }
         }
         if a.procs != b.procs {
