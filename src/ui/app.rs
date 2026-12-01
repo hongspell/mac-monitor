@@ -107,10 +107,14 @@ define_class!(
         fn status_item_clicked(&self, _sender: Option<&AnyObject>) {
             let mtm = self.mtm();
             let ev = NSApplication::sharedApplication(mtm).currentEvent();
-            let secondary = ev.is_some_and(|e| {
+            let secondary = ev.as_ref().is_some_and(|e| {
                 e.r#type() == NSEventType::RightMouseUp
                     || e.modifierFlags().contains(NSEventModifierFlags::Control)
             });
+            crate::log::trace(&format!(
+                "status item clicked: event={:?} secondary={secondary}",
+                ev.as_ref().map(|e| e.r#type())
+            ));
             if secondary { self.show_menu_from_item() } else { self.toggle_panel() }
         }
 
@@ -341,18 +345,14 @@ impl AppDelegate {
             .iter()
             .map(|s| (s.to_u8(), t(l, s.key()).to_string()))
             .collect();
-        let (style_head, styles) = sub_choices(
-            &format!("{} / Style", t(Lang::Zh, Key::Style)),
-            sel!(setStyle:),
-            &style_opts,
-        );
+        let (style_head, styles) = sub_choices(t(l, Key::Style), sel!(setStyle:), &style_opts);
         let (lang_head, langs) = sub_choices(
-            &format!("{} / Language", t(Lang::Zh, Key::Language)),
+            t(l, Key::Language),
             sel!(setLanguage:),
             &[
                 (0, t(l, Key::FollowSystem).to_string()),
-                (1, "简体中文".to_string()),
-                (2, "English".to_string()),
+                (1, t(l, Key::LangZh).to_string()),
+                (2, t(l, Key::LangEn).to_string()),
             ],
         );
         let (look_head, looks) = sub_choices(
@@ -532,6 +532,9 @@ impl AppDelegate {
         // 8 位色深的后备缓冲（D-026）。
         window.setDepthLimit(objc2_app_kit::NSWindowDepth::TwentyfourBitRGB);
         window.setLevel(NSPopUpMenuWindowLevel);
+        // NSPanel 默认 hidesOnDeactivate = YES；本程序是 accessory，从不激活，去掉 NonactivatingPanel 后（D-034）
+        // 面板 orderFront 后 isVisible 为真但窗口服务器不显示，点菜单栏项“没反应”（D-042）。
+        window.setHidesOnDeactivate(false);
         window.setCollectionBehavior(
             NSWindowCollectionBehavior::MoveToActiveSpace
                 | NSWindowCollectionBehavior::Transient
@@ -946,6 +949,12 @@ impl AppDelegate {
             v.did_open();
         }
         w.orderFrontRegardless();
+        crate::log::trace(&format!(
+            "panel open: anchor={:?} frame={:?} visible={}",
+            self.ivars().anchor.get(),
+            w.frame(),
+            w.isVisible()
+        ));
         snapshot_if_requested();
         // 点其他应用（包括桌面和菜单栏）时关闭；点菜单栏项本身由它的动作处理。
         let block = RcBlock::new(|_e: NonNull<NSEvent>| {
@@ -958,6 +967,7 @@ impl AppDelegate {
                         && p.y >= r.origin.y
                         && p.y <= r.origin.y + r.size.height;
                     if !inside {
+                        crate::log::trace(&format!("panel close: outside click at {p:?}"));
                         d.close_panel();
                     }
                 }
@@ -979,6 +989,7 @@ impl AppDelegate {
     }
 
     fn close_panel(&self) {
+        crate::log::trace("panel close requested");
         self.remove_monitor();
         if let Some(w) = self.ivars().window.get()
             && w.isVisible()
