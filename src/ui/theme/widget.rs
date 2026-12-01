@@ -555,11 +555,7 @@ impl Widget {
                 }
                 // 点线分隔（和 0.1 一样）
                 let y = r.origin.y + r.size.height + 2.0;
-                let mut x = 18.0;
-                while x < self.plan.size.width - 18.0 {
-                    fill(rect(x, y, 1.0, 1.0), 0.0, p.inka(0.18));
-                    x += 3.0;
-                }
+                dots(18.0, self.plan.size.width - 18.0, y, 3.0, p.inka(0.18));
             }
         }
     }
@@ -740,11 +736,13 @@ impl Widget {
                 let right = r.origin.x + r.size.width - 18.0;
                 text_bl_r(&v, &vf, p.value(m.level), right, mid + 4.0);
                 // 点线引导（目录式），从标签走到数值。
-                let mut x = (r.origin.x + 18.0 + lw + 6.0).ceil();
-                while x < right - vw - 6.0 {
-                    fill(rect(x, mid + 3.0, 1.0, 1.0), 0.0, p.inka(0.22));
-                    x += 3.0;
-                }
+                dots(
+                    (r.origin.x + 18.0 + lw + 6.0).ceil(),
+                    right - vw - 6.0,
+                    mid + 3.0,
+                    3.0,
+                    p.inka(0.22),
+                );
             }
         }
     }

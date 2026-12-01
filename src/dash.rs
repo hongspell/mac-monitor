@@ -70,6 +70,18 @@ impl Card {
             _ => 0.0,
         }
     }
+
+    /// 折叠时画出来的部分是否相同（不看 `detail`：明细几乎每次采样都变，而它只在展开时才画）。
+    /// 渲染器算脏矩形用；展开着的那张卡另外比较 `detail`。
+    pub fn same_face(&self, o: &Card) -> bool {
+        self.id == o.id
+            && self.title == o.title
+            && self.value == o.value
+            && self.unit == o.unit
+            && self.sub == o.sub
+            && self.viz == o.viz
+            && self.level == o.level
+    }
 }
 
 /// 一组核（性能核或能效核）：平均值 + 每核占用（0–100，按 5 量化）。核数在运行时从采集结果读取。
@@ -89,6 +101,18 @@ pub struct CpuCard {
     pub history: Vec<f32>,
     pub groups: Vec<CoreGroup>,
     pub detail: Vec<(String, String)>,
+}
+
+impl CpuCard {
+    /// 折叠时画出来的部分是否相同。`history`：这套风格画不画 CPU 曲线
+    /// （历史每次采样都变，不画它的风格不该因此重画）。
+    pub fn same_face(&self, o: &CpuCard, history: bool) -> bool {
+        self.value == o.value
+            && self.level == o.level
+            && self.total == o.total
+            && self.groups == o.groups
+            && (!history || self.history == o.history)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -801,6 +825,30 @@ pub fn typical_snapshot() -> Snapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn same_face_ignores_what_is_not_drawn_when_collapsed() {
+        let a = dash(&typical_snapshot(), Lang::En);
+        let mut b = a.clone();
+        b.cards[0].detail[0].1 = "changed".into();
+        b.cpu.detail[0].1 = "changed".into();
+        b.cpu.history.push(0.5);
+        assert!(a.cards[0].same_face(&b.cards[0]));
+        assert!(a.cpu.same_face(&b.cpu, false));
+        assert!(!a.cpu.same_face(&b.cpu, true), "画曲线的风格要看历史");
+        // 画出来的每一项变了都要算变。
+        let mut c = a.clone();
+        c.cards[0].sub = "x".into();
+        c.cards[1].value = "49".into();
+        c.cards[2].viz = Viz::Hist(vec![0.1]);
+        c.cards[3].level = Level::Warn;
+        for i in 0..4 {
+            assert!(!a.cards[i].same_face(&c.cards[i]), "{i}");
+        }
+        let mut d = a.clone();
+        d.cpu.groups[0].cores[0] = 95;
+        assert!(!a.cpu.same_face(&d.cpu, false));
+    }
 
     #[test]
     fn typical_snapshot_model_both_languages() {
