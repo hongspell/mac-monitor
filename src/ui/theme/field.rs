@@ -462,15 +462,24 @@ impl PanelRenderer for Panel {
                 PAD,
                 f.origin.y + 8.0,
             );
-        if let Some((name, cpu, _)) = m.procs.first() {
+        // 第一名之后，放得下几个就接着列几个（到“⋯”之前为止）：一眼能看到是谁在用，不用先点开。
+        let nf = font(Face::Sans, 12.0, W::Medium);
+        let limit = W_PANEL - PAD - 26.0;
+        for (k, (name, cpu, _)) in m.procs.iter().enumerate() {
+            let sep = if k == 0 { "" } else { "  ·  " };
+            let need = text_w(sep, &sf) + text_w(name, &nf) + 6.0 + text_w(cpu, &sf);
+            if k > 0 && x + need > limit {
+                break;
+            }
+            x += text(sep, &sf, p.ink3, x, f.origin.y + 8.0);
             x += text(
                 name,
-                &font(Face::Sans, 12.0, W::Medium),
-                p.ink,
+                &nf,
+                if k == 0 { p.ink } else { p.ink2 },
                 x,
                 f.origin.y + 8.0,
             ) + 6.0;
-            text(cpu, &sf, p.ink2, x, f.origin.y + 8.0);
+            x += text(cpu, &sf, p.ink2, x, f.origin.y + 8.0);
         }
         text_r(
             "⋯",

@@ -46,7 +46,7 @@ Collection pauses on display sleep, screen lock, user switch and system sleep (t
 | `MACMON_MENU_DEADBAND=0` | update the menu bar image on any change (comparison for the ±2 deadband) |
 | `MACMON_OPEN_PANEL=1` | open the panel after launch in normal (non-measurement) mode, for scripted checks of the close logic |
 | `MACMON_OPEN_MENU=N` | pop up the settings menu N times after launch (for screenshots of menu contents) |
-| `MACMON_PICK_OPACITY=panel:50` | trigger an opacity step through its menu item 2 s after launch (`widget:35` for the widget) |
+| `MACMON_SLIDER_CHECK=<png>` | drive the opacity slider's mouse handlers in an off-screen window (including a lost mouse-up), trace each step and render it to a PNG |
 | `MACMON_STYLE_CYCLE=<n>` | switch style every 2 s, n times (memory checks) |
 | `MACMON_APPEARANCE=light\|dark` | force appearance |
 | `MACMON_SNAPSHOT=<png>`, `MACMON_SNAPSHOT_DELAY_MS` | save the open panel's layer tree as a PNG |
