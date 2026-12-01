@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Changed
 - Menu bar: CPU, GPU and temperature only redraw when they move by 2 or more (power: 0.3 W) from what is shown, so the displayed number can lag by 1. Alert colours, memory, battery, network and disk still update immediately. Roughly halves menu bar redraws and takes about 0.1 percentage point off idle CPU (D-050).
-- Opacity sliders now also fade the system blur: 0 is fully see-through (like terminal transparency), 70 (the new default) is the previous look, 100 is solid. Before, only a tint over a full-strength blur changed, which was barely visible (D-051).
+- Panel/Widget Opacity are now submenus with fixed steps (0–100 %) instead of sliders embedded in the menu, which could become unresponsive (D-053). Opacity also fades the system blur: 0 is fully see-through (like terminal transparency), 70 (the new default) is the previous look, 100 is solid. Before, only a tint over a full-strength blur changed, which was barely visible (D-051).
 - The panel closes when another app comes to the front or the Space changes; Esc closes it: opening the panel now brings the app to the front, and closing it with Esc or the menu bar item returns focus to the previous app. Right-clicking the menu bar item no longer closes an open panel.
 - Sparklines use a uniform time axis (2 s per step, last 2 minutes) and restart after sleep or lock instead of joining old and new samples (D-048).
 
