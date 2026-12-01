@@ -10,6 +10,9 @@ const K_MENU_CPU: &str = "MenuShowCPU";
 const K_MENU_TEMP: &str = "MenuShowTemp";
 const K_DESKTOP: &str = "DesktopEnabled";
 const K_REFRESH: &str = "RefreshSeconds";
+const K_STYLE: &str = "Style";
+const K_LANG: &str = "Language";
+const K_APPEARANCE: &str = "Appearance";
 const K_DESKTOP_X: &str = "DesktopWindowX";
 const K_DESKTOP_Y: &str = "DesktopWindowY";
 
@@ -18,11 +21,17 @@ pub struct Settings {
     pub menu: MenuItems,
     pub desktop: bool,
     pub refresh: u8,
+    /// 界面风格：0 仪器、1 场、2 来信（ui::theme::Style）。
+    pub style: u8,
+    /// 语言：0 跟随系统、1 简体中文、2 English（i18n::LangPref）。
+    pub lang: u8,
+    /// 外观：0 跟随系统、1 浅色、2 深色。
+    pub appearance: u8,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { menu: MenuItems::default(), desktop: true, refresh: REFRESH_DEFAULT }
+        Settings { menu: MenuItems::default(), desktop: true, refresh: REFRESH_DEFAULT, style: 0, lang: 0, appearance: 0 }
     }
 }
 
@@ -33,6 +42,11 @@ impl Settings {
             self.menu = MenuItems::default();
         }
         self.refresh = sanitize_refresh(i64::from(self.refresh));
+        for v in [&mut self.style, &mut self.lang, &mut self.appearance] {
+            if *v > 2 {
+                *v = 0;
+            }
+        }
         self
     }
 }
@@ -43,6 +57,10 @@ fn has(d: &NSUserDefaults, k: &str) -> bool {
 
 fn get_bool(d: &NSUserDefaults, k: &str, default: bool) -> bool {
     if has(d, k) { d.boolForKey(&NSString::from_str(k)) } else { default }
+}
+
+fn get_small(d: &NSUserDefaults, k: &str) -> u8 {
+    if has(d, k) { u8::try_from(d.integerForKey(&NSString::from_str(k)).clamp(0, 2)).unwrap_or(0) } else { 0 }
 }
 
 pub fn load_from(d: &NSUserDefaults) -> Settings {
@@ -56,6 +74,9 @@ pub fn load_from(d: &NSUserDefaults) -> Settings {
         menu: MenuItems { cpu: get_bool(d, K_MENU_CPU, def.menu.cpu), temp: get_bool(d, K_MENU_TEMP, def.menu.temp) },
         desktop: get_bool(d, K_DESKTOP, def.desktop),
         refresh,
+        style: get_small(d, K_STYLE),
+        lang: get_small(d, K_LANG),
+        appearance: get_small(d, K_APPEARANCE),
     }
     .sanitized()
 }
@@ -65,6 +86,9 @@ pub fn save_to(d: &NSUserDefaults, s: &Settings) {
     d.setBool_forKey(s.menu.temp, &NSString::from_str(K_MENU_TEMP));
     d.setBool_forKey(s.desktop, &NSString::from_str(K_DESKTOP));
     d.setInteger_forKey(isize::from(s.refresh), &NSString::from_str(K_REFRESH));
+    d.setInteger_forKey(isize::from(s.style), &NSString::from_str(K_STYLE));
+    d.setInteger_forKey(isize::from(s.lang), &NSString::from_str(K_LANG));
+    d.setInteger_forKey(isize::from(s.appearance), &NSString::from_str(K_APPEARANCE));
 }
 
 pub fn load() -> Settings {
@@ -97,11 +121,12 @@ mod tests {
 
     #[test]
     fn sanitize_keeps_one_menu_item_and_valid_refresh() {
-        let s = Settings { menu: MenuItems { cpu: false, temp: false }, desktop: false, refresh: 1 }.sanitized();
+        let s = Settings { menu: MenuItems { cpu: false, temp: false }, desktop: false, refresh: 1, style: 9, lang: 1, appearance: 2 }.sanitized();
+        assert_eq!((s.style, s.lang, s.appearance), (0, 1, 2), "越界的风格回默认");
         assert_eq!(s.menu, MenuItems::default());
         assert_eq!(s.refresh, 3);
         assert!(!s.desktop);
-        let ok = Settings { menu: MenuItems { cpu: false, temp: true }, desktop: true, refresh: 10 };
+        let ok = Settings { menu: MenuItems { cpu: false, temp: true }, desktop: true, refresh: 10, style: 2, lang: 2, appearance: 1 };
         assert_eq!(ok.sanitized(), ok);
     }
 
@@ -114,7 +139,7 @@ mod tests {
         };
         d.removePersistentDomainForName(&name);
         assert_eq!(load_from(&d), Settings::default(), "空域给默认值");
-        let s = Settings { menu: MenuItems { cpu: true, temp: false }, desktop: false, refresh: 10 };
+        let s = Settings { menu: MenuItems { cpu: true, temp: false }, desktop: false, refresh: 10, style: 1, lang: 1, appearance: 2 };
         save_to(&d, &s);
         assert_eq!(load_from(&d), s);
         d.setInteger_forKey(7, &NSString::from_str(K_REFRESH));

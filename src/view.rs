@@ -1,7 +1,7 @@
 //! 界面共用的纯函数：告警级别、名称、菜单栏文字、进程行。
 //! 面板和桌面窗口的显示模型在 dash.rs（新版界面，docs/design/spec.md）。
 
-use crate::format::{self, DASH};
+use crate::format;
 use crate::sampler::memory::Pressure;
 use crate::sampler::process::ProcRow;
 use crate::sampler::temperature::ThermalLevel;
@@ -39,27 +39,17 @@ pub fn alert(s: &Snapshot) -> Alert {
     t.max(m).max(th)
 }
 
-pub fn pressure_name(p: Option<Pressure>) -> &'static str {
-    match p {
-        Some(Pressure::Normal) => "正常",
-        Some(Pressure::Warning) => "警告",
-        Some(Pressure::Critical) => "严重",
-        None => DASH,
-    }
+/// 菜单栏要显示的值（取整后比较，变了才推送）；具体文字和样式由当前界面风格决定。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct MenuVals {
+    pub cpu: Option<i64>,
+    pub temp: Option<i64>,
+    pub items: format::MenuItems,
 }
 
-pub fn thermal_name(t: Option<ThermalLevel>) -> &'static str {
-    match t {
-        Some(ThermalLevel::Nominal) => "正常",
-        Some(ThermalLevel::Fair) => "偏高",
-        Some(ThermalLevel::Serious) => "严重（降频）",
-        Some(ThermalLevel::Critical) => "危急",
-        None => DASH,
-    }
-}
-
-pub fn menu_title(s: &Snapshot, items: format::MenuItems) -> String {
-    format::menu_title_with(s.cpu.as_ref().map(|c| c.total), s.thermal.as_ref().map(|t| t.cpu_max), items)
+pub fn menu_vals(s: &Snapshot, items: format::MenuItems) -> MenuVals {
+    let r = |v: Option<f64>| v.filter(|x| x.is_finite()).map(|x| x.clamp(0.0, 999.0).round() as i64);
+    MenuVals { cpu: r(s.cpu.as_ref().map(|c| c.total.min(100.0))), temp: r(s.thermal.as_ref().map(|t| t.cpu_max)), items }
 }
 
 pub fn proc_rows(p: &[ProcRow]) -> Vec<(String, String, String)> {

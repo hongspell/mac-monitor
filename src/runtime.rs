@@ -129,6 +129,15 @@ impl Runtime {
         });
     }
 
+    pub fn set_lang(&self, l: crate::i18n::Lang) {
+        self.post(move |s| {
+            if let Some(mut e) = s.engine() {
+                e.set_lang(l);
+            }
+            s.kick();
+        });
+    }
+
     pub fn set_thermal_state(&self, t: Option<crate::sampler::temperature::ThermalLevel>) {
         self.post(move |s| {
             if let Some(mut e) = s.engine() {
