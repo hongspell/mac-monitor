@@ -13,8 +13,10 @@ use objc2_app_kit::{
 use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize};
 
 use super::ca::{self, Layer};
+use super::theme::widget::Layout;
 use super::theme::{self, Ctx, DeskRenderer, Style};
 use crate::dash::DeskModel;
+use crate::modules::Mods;
 
 /// CGWindowLevelKey 里 kCGDesktopIconWindowLevelKey 的值。
 const DESKTOP_ICON_LEVEL_KEY: i32 = 18;
@@ -39,6 +41,10 @@ pub struct Ivars {
     overlay: RefCell<Option<Layer>>,
     palette: Cell<&'static theme::Palette>,
     underlay: RefCell<Option<super::material::Underlay>>,
+    layout: Cell<Layout>,
+    mods: Cell<Mods>,
+    /// 背景不透明度滑块（0–100）。
+    bg: Cell<u8>,
 }
 
 define_class!(
@@ -87,8 +93,8 @@ define_class!(
 );
 
 impl DesktopView {
-    pub fn new(mtm: MainThreadMarker, style: Style) -> Retained<Self> {
-        let renderer = style.desk();
+    pub fn new(mtm: MainThreadMarker, style: Style, layout: Layout, mods: Mods) -> Retained<Self> {
+        let renderer = style.desk(layout, mods);
         let frame = NSRect::new(NSPoint::new(0.0, 0.0), renderer.size());
         let this = Self::alloc(mtm).set_ivars(Ivars {
             model: RefCell::new(DeskModel::default()),
@@ -98,6 +104,9 @@ impl DesktopView {
             overlay: RefCell::new(None),
             palette: Cell::new(&theme::DARK),
             underlay: RefCell::new(None),
+            layout: Cell::new(layout),
+            mods: Cell::new(mods),
+            bg: Cell::new(crate::config::OPACITY_DEFAULT),
         });
         // SAFETY: NSView 的 initWithFrame: 签名正确。
         let v: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: frame] };
@@ -124,6 +133,7 @@ impl DesktopView {
             scale: self.window().map_or(2.0, |w| w.backingScaleFactor()),
             mat: theme::material(true),
             opaque: theme::reduce_transparency(),
+            bg: self.ivars().bg.get(),
         }
     }
 
@@ -148,17 +158,27 @@ impl DesktopView {
         self.ivars().renderer.borrow().size()
     }
 
-    /// 换风格：丢掉旧渲染器和图层，换新的；返回新尺寸（窗口要跟着变）。
-    pub fn set_style(&self, s: Style) -> Option<NSSize> {
-        if self.ivars().style.replace(s) == s {
+    /// 换风格、排版或模块：丢掉旧渲染器和图层，换新的；返回新尺寸（窗口要跟着变）。
+    pub fn configure(&self, s: Style, layout: Layout, mods: Mods) -> Option<NSSize> {
+        let same = self.ivars().style.replace(s) == s;
+        let same = self.ivars().layout.replace(layout) == layout && same;
+        let same = self.ivars().mods.replace(mods) == mods && same;
+        if same {
             return None;
         }
-        *self.ivars().renderer.borrow_mut() = s.desk();
+        *self.ivars().renderer.borrow_mut() = s.desk(layout, mods);
         let size = self.size();
         self.setFrameSize(size);
         self.rebuild_layers();
         self.setNeedsDisplay(true);
         Some(size)
+    }
+
+    /// 背景不透明度滑块：只重画静态底色。
+    pub fn set_opacity(&self, v: u8) {
+        if self.ivars().bg.replace(v) != v {
+            self.setNeedsDisplay(true);
+        }
     }
 
     pub fn set_palette(&self, p: &'static theme::Palette) {
@@ -243,12 +263,14 @@ impl DesktopView {
 pub fn create(
     mtm: MainThreadMarker,
     style: Style,
+    layout: Layout,
+    mods: Mods,
 ) -> (
     Retained<NSWindow>,
     Retained<DesktopView>,
     Retained<NSVisualEffectView>,
 ) {
-    let view = DesktopView::new(mtm, style);
+    let view = DesktopView::new(mtm, style, layout, mods);
     let effect = super::vibrant(mtm, view.bounds(), 18.0);
     effect.addSubview(&view);
     view.attach_underlay(&effect);
@@ -279,7 +301,7 @@ pub fn create(
     (window, view, effect)
 }
 
-/// 换风格后窗口跟着变大小（保持左上角不动）。
+/// 换风格/排版/模块后窗口跟着变大小（保持左上角不动；之后由调用方拉回屏幕内）。
 pub fn resize(window: &NSWindow, effect: &NSVisualEffectView, view: &DesktopView, size: NSSize) {
     let f = window.frame();
     let top = f.origin.y + f.size.height;

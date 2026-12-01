@@ -9,8 +9,8 @@ use objc2_foundation::NSProcessInfo;
 use serde::Serialize;
 
 use crate::dash::{self, DashModel, DeskModel};
-use crate::format::MenuItems;
 use crate::log;
+use crate::modules::Mods;
 use crate::sampler::battery::BatteryCollector;
 use crate::sampler::cpu::CpuCollector;
 use crate::sampler::disk::DiskCollector;
@@ -90,7 +90,8 @@ pub struct Engine {
     pub follow_low_power: bool,
     last_menu: Option<((view::MenuVals, Alert), Instant)>,
     lang: crate::i18n::Lang,
-    menu_items: MenuItems,
+    /// 刚启用的需要基线的项本轮只建了基线：调用方安排一次很快的补采（见 Runtime::kick）。
+    warming: bool,
     pending_menu: bool,
     last_panel: Option<DashModel>,
     last_desktop: Option<DeskModel>,
@@ -133,7 +134,7 @@ impl Engine {
             follow_low_power: true,
             last_menu: None,
             lang: crate::i18n::Lang::En,
-            menu_items: MenuItems::default(),
+            warming: false,
             pending_menu: false,
             last_panel: None,
             last_desktop: None,
@@ -229,11 +230,30 @@ impl Engine {
         }
     }
 
-    pub fn set_menu_items(&mut self, items: MenuItems) {
-        if self.menu_items != items {
-            self.menu_items = items;
+    pub fn set_menu_items(&mut self, items: Mods) {
+        if self.mode.menu != items {
             self.last_menu = None;
+            self.set_mode(Mode {
+                menu: items,
+                ..self.mode
+            });
         }
+    }
+
+    /// 桌面窗口显示哪些模块；变了就整体重发。
+    pub fn set_desk_mods(&mut self, mods: Mods) {
+        if self.mode.desk_mods != mods {
+            self.last_desktop = None;
+            self.set_mode(Mode {
+                desk_mods: mods,
+                ..self.mode
+            });
+        }
+    }
+
+    /// 取走“刚建基线”的标记。
+    pub fn take_warming(&mut self) -> bool {
+        std::mem::take(&mut self.warming)
     }
 
     pub fn set_panel_open(&mut self, open: bool) {
@@ -276,7 +296,9 @@ impl Engine {
         }
     }
 
-    fn run_job(&mut self, job: Job) -> Result<(), String> {
+    /// 返回 Ok(true) 表示这一轮只建了基线（还没有值）。
+    fn run_job(&mut self, job: Job) -> Result<bool, String> {
+        let mut baseline = false;
         match job {
             Job::Cpu => {
                 let r = self.cpu.sample();
@@ -285,7 +307,10 @@ impl Engine {
                 }
                 match r {
                     Ok(Some(c)) => self.snap.cpu = Some(c),
-                    Ok(None) => crate::log::trace("cpu: 只建立基线，本轮不出差值"),
+                    Ok(None) => {
+                        crate::log::trace("cpu: 只建立基线，本轮不出差值");
+                        baseline = true;
+                    }
                     Err(e) => {
                         self.snap.cpu = None;
                         return Err(e);
@@ -315,7 +340,7 @@ impl Engine {
                     self.snap.history.net_tx.push(n.tx_rate as f32);
                     self.snap.network = Some(n);
                 }
-                Ok(None) => {}
+                Ok(None) => baseline = true,
                 Err(e) => {
                     self.snap.network = None;
                     return Err(e);
@@ -343,7 +368,7 @@ impl Engine {
             }
             Job::DiskIo => match self.disk_io.sample() {
                 Ok(Some(d)) => self.snap.disk_io = Some(d),
-                Ok(None) => {}
+                Ok(None) => baseline = true,
                 Err(e) => {
                     self.snap.disk_io = None;
                     return Err(e);
@@ -351,14 +376,14 @@ impl Engine {
             },
             Job::Process => match self.procs.sample() {
                 Ok(Some(p)) => self.snap.processes = Some(p),
-                Ok(None) => {}
+                Ok(None) => baseline = true,
                 Err(e) => {
                     self.snap.processes = None;
                     return Err(e);
                 }
             },
         }
-        Ok(())
+        Ok(baseline)
     }
 
     /// 运行一项并计时；panic 被拦下，按失败计。
@@ -373,8 +398,12 @@ impl Engine {
         st.calls += 1;
         st.total_us += us;
         st.max_us = st.max_us.max(us);
+        let mut warm = false;
         let ok = match r {
-            Ok(Ok(())) => true,
+            Ok(Ok(b)) => {
+                warm = b;
+                true
+            }
             Ok(Err(e)) => {
                 st.failures += 1;
                 log::error(&format!("{job:?}"), &e);
@@ -388,6 +417,14 @@ impl Engine {
             }
         };
         self.sched.record(job, now, ok, self.mode);
+        // 刚建基线（面板刚打开、模块刚显示、唤醒后）：下一次快速补采时就出值，不用等满一个间隔（D-044）。
+        if !warm {
+            if ok {
+                self.sched.settled(job);
+            }
+        } else if self.sched.warm_up(job) {
+            self.warming = true;
+        }
     }
 
     fn note_tick(&mut self, now: Instant) {
@@ -432,7 +469,7 @@ impl Engine {
         let mut up = UiUpdate::default();
 
         let title = (
-            view::menu_vals(&self.snap, self.menu_items),
+            view::menu_vals(&self.snap, self.mode.menu),
             view::alert(&self.snap),
         );
         let changed = self.last_menu.as_ref().is_none_or(|(t, _)| *t != title);
@@ -444,7 +481,7 @@ impl Engine {
             if too_soon {
                 self.pending_menu = true;
             } else if changed {
-                self.last_menu = Some((title, now));
+                self.last_menu = Some((title.clone(), now));
                 self.pending_menu = false;
                 up.menu = Some(title);
             } else {
@@ -462,7 +499,7 @@ impl Engine {
 
         // 面板打开时桌面窗口暂停更新：两个窗口同时重绘时 Core Animation 的缓冲一起被弄脏，是内存峰值的来源（D-029）。
         if self.mode.desktop && !self.mode.panel_open {
-            let d = dash::desk(&self.snap, self.lang);
+            let d = dash::desk(&self.snap, self.lang, self.mode.desk_mods);
             if self.last_desktop.as_ref() != Some(&d) {
                 self.last_desktop = Some(d.clone());
                 up.desktop = Some(d);

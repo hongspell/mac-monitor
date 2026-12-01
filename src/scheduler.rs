@@ -3,6 +3,8 @@
 
 use std::time::{Duration, Instant};
 
+use crate::modules::{Mods, Module};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Job {
@@ -44,6 +46,17 @@ pub struct Mode {
     pub low_power: bool,
     /// 面板关闭时菜单栏和桌面窗口的刷新间隔（秒）：3、5、10；0 表示默认 3（D-028）。
     pub refresh: u8,
+    /// 菜单栏显示的模块（总在显示）。
+    pub menu: Mods,
+    /// 桌面窗口显示的模块（`desktop` 为真时才算）。
+    pub desk_mods: Mods,
+}
+
+impl Mode {
+    /// 面板关闭时某个模块是否有地方显示（菜单栏，或可见的桌面窗口）。
+    fn wants(&self, m: Module) -> bool {
+        self.menu.has(m) || (self.desktop && self.desk_mods.has(m))
+    }
 }
 
 /// 刷新间隔设置允许的值。
@@ -60,27 +73,30 @@ pub fn sanitize_refresh(v: i64) -> u8 {
 }
 
 /// 每项的采样间隔；None 表示当前没有界面显示它，不采。
-/// - 菜单栏（总在）：CPU 使用率、CPU 温度、内存（压力用于阈值变色）按刷新间隔（默认 3 秒，D-025、D-028）。
-/// - 桌面窗口（可见时）：另加网速（刷新间隔），卷容量 60 秒，电池 30 秒。
+/// - 总在采：CPU 使用率、CPU 温度、内存（压力用于菜单栏阈值变色），按刷新间隔（默认 3 秒，D-025、D-028）。
+/// - 菜单栏或可见的桌面窗口选了该模块时：网速、GPU、功耗按刷新间隔，电池 30 秒，卷容量 60 秒（D-043）。
 /// - 面板（打开时，与刷新间隔设置无关）：CPU、网速、内存、GPU、磁盘读写 2 秒，温度 4 秒，功耗和进程 5 秒。
 pub fn interval(job: Job, mode: Mode) -> Option<Duration> {
     let p = mode.panel_open;
-    let shown = p || mode.desktop;
     let base = u64::from(if mode.refresh == 0 {
         REFRESH_DEFAULT
     } else {
         mode.refresh
     });
     let secs = |s: u64| Some(Duration::from_secs(s));
+    let w = |m: Module| mode.wants(m);
     let iv = match job {
         Job::Cpu | Job::Memory => secs(if p { 2 } else { base }),
         Job::Thermal => secs(if p { 4 } else { base }),
-        Job::Network if p => secs(2),
-        Job::Network if mode.desktop => secs(base),
-        Job::Disk if shown => secs(60),
-        Job::Battery if shown => secs(30),
-        Job::Gpu | Job::DiskIo if p => secs(2),
-        Job::Power | Job::Process if p => secs(5),
+        Job::Network | Job::Gpu if p => secs(2),
+        Job::Network if w(Module::Net) => secs(base),
+        Job::Gpu if w(Module::Gpu) => secs(base),
+        Job::Disk if p || w(Module::Disk) => secs(60),
+        Job::Battery if p || w(Module::Bat) => secs(30),
+        Job::DiskIo if p => secs(2),
+        Job::Process if p => secs(5),
+        Job::Power if p => secs(5),
+        Job::Power if w(Module::Power) => secs(base),
         _ => None,
     }?;
     let base = iv;
@@ -104,6 +120,8 @@ pub fn leeway(period: Duration) -> Duration {
 struct Slot {
     next_due: Option<Instant>,
     failures: u32,
+    /// 上一次只建了基线并已安排补采；连续两次只建基线就不再补采（避免某项一直没有值时高频唤醒）。
+    warmed: bool,
 }
 
 #[derive(Debug, Default)]
@@ -158,6 +176,22 @@ impl Scheduler {
         self.failures(job) >= FAIL_LIMIT
     }
 
+    /// 这一项刚建了基线：让它在下一次（快速补采的）触发时到期。返回是否安排了补采。
+    pub fn warm_up(&mut self, job: Job) -> bool {
+        let s = &mut self.slots[idx(job)];
+        if s.warmed {
+            return false;
+        }
+        s.warmed = true;
+        s.next_due = None;
+        true
+    }
+
+    /// 这一项出了值：以后再建基线时又可以补采。
+    pub fn settled(&mut self, job: Job) {
+        self.slots[idx(job)].warmed = false;
+    }
+
     /// 可见性变化或唤醒后：没在退避的项立即到期。
     pub fn make_due_now(&mut self) {
         for s in &mut self.slots {
@@ -177,18 +211,24 @@ mod tests {
         desktop: false,
         low_power: false,
         refresh: 3,
+        menu: Mods(0),
+        desk_mods: Mods(55),
     };
     const DESK: Mode = Mode {
         panel_open: false,
         desktop: true,
         low_power: false,
         refresh: 3,
+        menu: Mods(0),
+        desk_mods: Mods(55),
     };
     const OPEN: Mode = Mode {
         panel_open: true,
         desktop: false,
         low_power: false,
         refresh: 3,
+        menu: Mods(0),
+        desk_mods: Mods(55),
     };
 
     fn enabled(mode: Mode) -> Vec<Job> {
@@ -215,7 +255,6 @@ mod tests {
             vec![
                 Job::Cpu,
                 Job::Memory,
-                Job::Disk,
                 Job::Network,
                 Job::Thermal,
                 Job::Battery
@@ -235,6 +274,31 @@ mod tests {
             None,
             "进程列表只在面板打开时采"
         );
+    }
+
+    #[test]
+    fn chosen_modules_drive_sampling() {
+        // 菜单栏选了 GPU 和功耗：面板关着也按刷新间隔采，不提高唤醒频率。
+        let m = Mode {
+            menu: Mods::of(&[Module::Gpu, Module::Power, Module::Disk]),
+            ..CLOSED
+        };
+        assert_eq!(interval(Job::Gpu, m), Some(Duration::from_secs(3)));
+        assert_eq!(interval(Job::Power, m), Some(Duration::from_secs(3)));
+        assert_eq!(interval(Job::Disk, m), Some(Duration::from_secs(60)));
+        assert_eq!(interval(Job::Network, m), None);
+        assert_eq!(period(m), Duration::from_secs(3));
+        // 桌面窗口选的模块只在它可见时算。
+        let d = Mode {
+            desk_mods: Mods::of(&[Module::Cpu, Module::Gpu]),
+            ..CLOSED
+        };
+        assert_eq!(interval(Job::Gpu, d), None);
+        assert_eq!(
+            interval(Job::Gpu, Mode { desktop: true, ..d }),
+            Some(Duration::from_secs(3))
+        );
+        assert_eq!(interval(Job::Battery, Mode { desktop: true, ..d }), None);
     }
 
     #[test]
@@ -275,6 +339,8 @@ mod tests {
             desktop: false,
             low_power: true,
             refresh: 3,
+            menu: Mods(0),
+            desk_mods: Mods(55),
         };
         assert_eq!(interval(Job::Disk, lp), Some(Duration::from_secs(120)));
         assert_eq!(interval(Job::Thermal, lp), Some(Duration::from_secs(8)));

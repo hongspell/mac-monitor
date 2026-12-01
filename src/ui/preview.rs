@@ -14,9 +14,11 @@ use objc2_foundation::{MainThreadMarker, NSDictionary, NSPoint, NSRect, NSSize, 
 
 use super::desktop::DesktopView;
 use super::panel::PanelView;
+use super::theme::widget::Layout;
 use super::theme::{DARK, LIGHT, Palette, Style, Tok, fill, rect};
 use crate::dash::{self, CardId};
 use crate::i18n::Lang;
+use crate::modules::{Mods, Module};
 
 /// 渲染倍率：2x，与 Retina 屏一致。
 const SCALE: f64 = 2.0;
@@ -71,6 +73,19 @@ fn render_view(
     p: &Palette,
     path: &std::path::Path,
 ) -> Result<(), String> {
+    render_view_bg(view, w, h, radius, p, path, false)
+}
+
+/// `raw_blur`：透明度对照用，模拟的“毛玻璃”只做模糊感（很淡的一层），让底色的差别看得出来。
+fn render_view_bg(
+    view: &NSView,
+    w: f64,
+    h: f64,
+    radius: f64,
+    p: &Palette,
+    path: &std::path::Path,
+    raw_blur: bool,
+) -> Result<(), String> {
     let (tw, th) = (w + 2.0 * MARGIN, h + 2.0 * MARGIN);
     let rep = make_rep(NSSize::new(tw * SCALE, th * SCALE)).ok_or("建位图失败")?;
     rep.setSize(NSSize::new(tw, th));
@@ -90,10 +105,11 @@ fn render_view(
         g.drawInRect_angle(rect(0.0, 0.0, tw, th), 35.0);
     }
     // 模拟毛玻璃：一层纸色（上屏时是 NSVisualEffectView）
+    let a = if raw_blur { 0.25 } else { 0.86 };
     let mat = if p.dark {
-        Tok(0x24231F, 0.86)
+        Tok(0x24231F, a)
     } else {
-        Tok(0xF4F2EC, 0.86)
+        Tok(0xF4F2EC, a)
     };
     fill(rect(MARGIN, MARGIN, w, h), radius, mat);
     NSGraphicsContext::restoreGraphicsState_class();
@@ -184,18 +200,172 @@ pub fn run(
                     render_view(&v, v.width(), v.height(), 16.0, pal, &path)?;
                     out.push(path);
                 }
-                // 桌面窗口
-                let d = DesktopView::new(mtm, style);
+                // 桌面窗口（默认：卡片 + 默认模块）
+                let d = DesktopView::new(mtm, style, Layout::Card, Mods::desk_default());
                 d.set_palette(pal);
-                d.set_model(dash::desk(&snap, lang), true);
+                d.set_model(dash::desk(&snap, lang, Mods::desk_default()), true);
                 let s = d.size();
                 let path = dir.join(format!("{}-desktop-{pc}-{lc}.png", style.name()));
                 render_view(&d, s.width, s.height, 18.0, pal, &path)?;
                 out.push(path);
             }
+            // 4 种排版（6 个模块），深浅色各一张。
+            let six = Mods::of(&[
+                Module::Cpu,
+                Module::Mem,
+                Module::Temp,
+                Module::Gpu,
+                Module::Net,
+                Module::Bat,
+            ]);
+            for (pal, pc) in [(&DARK, "dark"), (&LIGHT, "light")] {
+                for layout in Layout::ALL {
+                    let d = DesktopView::new(mtm, style, layout, six);
+                    d.set_palette(pal);
+                    d.set_model(dash::desk(&snap, lang, six), true);
+                    let s = d.size();
+                    let path = dir.join(format!(
+                        "{}-widget-{}-{pc}-{lc}.png",
+                        style.name(),
+                        layout.name()
+                    ));
+                    render_view(&d, s.width, s.height, 18.0, pal, &path)?;
+                    out.push(path);
+                }
+            }
+        }
+        // 透明度对照：面板和桌面窗口在 0 / 50（默认）/ 100。
+        if langs_from(lang_arg)?.contains(&Lang::En) {
+            for bg in [0u8, 50, 100] {
+                let v = PanelView::new(mtm, style);
+                v.set_palette(&DARK);
+                v.set_opacity(bg);
+                let _ = v.set_model(dash::dash(&snap, Lang::En));
+                let path = dir.join(format!("{}-panel-opacity{bg}-dark-en.png", style.name()));
+                render_view_bg(&v, v.width(), v.height(), 16.0, &DARK, &path, true)?;
+                out.push(path);
+                let d = DesktopView::new(mtm, style, Layout::Card, Mods::desk_default());
+                d.set_palette(&LIGHT);
+                d.set_opacity(bg);
+                d.set_model(dash::desk(&snap, Lang::En, Mods::desk_default()), true);
+                let s = d.size();
+                let path = dir.join(format!("{}-widget-opacity{bg}-light-en.png", style.name()));
+                render_view_bg(&d, s.width, s.height, 18.0, &LIGHT, &path, true)?;
+                out.push(path);
+            }
         }
     }
+    // 菜单栏 3 种样式 × 深浅色（两种模块组合），并检查分隔线的像素位置。
+    out.extend(menubar_previews(dir, &snap)?);
     let _ = NSPoint::new(0.0, 0.0);
     let _: NSRect = rect(0.0, 0.0, 0.0, 0.0);
     Ok(out)
+}
+
+/// 菜单栏样式预览：在假菜单栏底色上画 3 种样式；顺便检查“上下叠放”的分隔线（像素级）：
+/// 竖线所在的列有墨、左右相邻的列在竖线范围内没有墨，竖线上下的空白相等（垂直居中）。
+fn menubar_previews(
+    dir: &std::path::Path,
+    snap: &crate::store::Snapshot,
+) -> Result<Vec<std::path::PathBuf>, String> {
+    use super::theme::menubar::{self, MenuStyle};
+    let mut out = vec![];
+    let h = 24.0;
+    let sets = [
+        ("default", Mods::menu_default()),
+        (
+            "four",
+            Mods::of(&[Module::Cpu, Module::Mem, Module::Temp, Module::Net]),
+        ),
+        ("all", Mods(0xFF)),
+    ];
+    for (name, mods) in sets {
+        let v = crate::view::menu_vals(snap, mods);
+        for style in MenuStyle::ALL {
+            let w = menubar::width(style, mods).ceil();
+            for dark in [true, false] {
+                let rep = make_rep(NSSize::new(w * SCALE, h * SCALE)).ok_or("建位图失败")?;
+                rep.setSize(NSSize::new(w, h));
+                let ctx = NSGraphicsContext::graphicsContextWithBitmapImageRep(&rep)
+                    .ok_or("建图形上下文失败")?;
+                NSGraphicsContext::saveGraphicsState_class();
+                NSGraphicsContext::setCurrentContext(Some(&ctx));
+                let bg = if dark {
+                    Tok(0x2A2A2E, 1.0)
+                } else {
+                    Tok(0xE8E8EC, 1.0)
+                };
+                fill(rect(0.0, 0.0, w, h), 0.0, bg);
+                // 和菜单栏项同一张图（翻转的绘制回调），这里指定深浅色。
+                let img = menubar::image_with(style, &v, w, h, Some(dark));
+                img.drawInRect(rect(0.0, 0.0, w, h));
+                NSGraphicsContext::restoreGraphicsState_class();
+                if style == MenuStyle::Stacked && dark {
+                    check_dividers(&rep, &v, w, h, bg)?;
+                }
+                let path = dir.join(format!(
+                    "menubar-{}-{name}-{}.png",
+                    style.name(),
+                    if dark { "dark" } else { "light" }
+                ));
+                save_png(&rep, &path)?;
+                out.push(path);
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn check_dividers(
+    rep: &NSBitmapImageRep,
+    v: &crate::view::MenuVals,
+    w: f64,
+    h: f64,
+    bg: Tok,
+) -> Result<(), String> {
+    use super::theme::menubar::{self, MenuStyle};
+    let xs = menubar::divider_xs(MenuStyle::Stacked, v, w);
+    let ink = |px: isize, py: isize| -> bool {
+        rep.colorAtX_y(px, py).is_some_and(|c| {
+            let c = c.colorUsingColorSpace(&objc2_app_kit::NSColorSpace::sRGBColorSpace());
+            c.is_some_and(|c| {
+                let r = (c.redComponent() * 255.0).round() as u32;
+                let g = (c.greenComponent() * 255.0).round() as u32;
+                let b = (c.blueComponent() * 255.0).round() as u32;
+                let bgc = bg.0;
+                (r, g, b) != ((bgc >> 16) & 0xFF, (bgc >> 8) & 0xFF, bgc & 0xFF)
+            })
+        })
+    };
+    let ph = (h * SCALE) as isize;
+    for x in xs {
+        // 1 物理像素宽的竖线：中心 x（点）落在像素 x*2-1 和 x*2 的交界，画在 x*2-1 列（宽 0.5 点 = 1 像素，左半边）
+        // 或两列各半：取墨最多的那一列。
+        let c0 = (x * SCALE) as isize;
+        let cands = [c0 - 1, c0];
+        let col = cands
+            .iter()
+            .copied()
+            .max_by_key(|c| (0..ph).filter(|y| ink(*c, *y)).count())
+            .unwrap_or(c0);
+        let rows: Vec<isize> = (0..ph).filter(|y| ink(col, *y)).collect();
+        let (Some(top), Some(bot)) = (rows.first(), rows.last()) else {
+            return Err(format!("x={x}：没画出分隔线"));
+        };
+        let above = *top;
+        let below = ph - 1 - *bot;
+        if (above - below).abs() > 1 {
+            return Err(format!(
+                "x={x}：分隔线没有垂直居中（上 {above} px，下 {below} px）"
+            ));
+        }
+        // 左右相邻两列（各 3 像素内）在竖线范围里没有墨：两侧空隙都在。
+        for dx in [-3isize, -2, 2, 3] {
+            let c = col + dx;
+            if (*top..=*bot).any(|y| ink(c, y)) {
+                return Err(format!("x={x}：分隔线旁 {dx} px 有墨，空隙不够"));
+            }
+        }
+    }
+    Ok(())
 }

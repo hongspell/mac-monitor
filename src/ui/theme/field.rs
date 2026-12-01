@@ -5,10 +5,10 @@
 //! 对照 docs/design/concepts/index.html 的概念 3。
 
 use objc2_app_kit::NSBezierPath;
-use objc2_foundation::{NSPoint, NSRect, NSSize};
+use objc2_foundation::{NSPoint, NSRect};
 
 use super::*;
-use crate::dash::{CARD_ORDER, CardId, DashModel, DeskModel, Viz};
+use crate::dash::{CARD_ORDER, CardId, DashModel, Viz};
 use crate::format::DASH;
 use crate::insight::Level;
 
@@ -638,7 +638,14 @@ impl PanelRenderer for Panel {
 
 /// 风：`clip` 裁到区域 `f`；`wind` 是 2 倍大小的对角线渐变（中间一条陶土橙淡带），
 /// 中心从区域左上角平移到右下角（600 ms），之后模型位置停在区域外面。
-fn wind_sweep(clip: &Layer, wind: &Layer, f: NSRect, p: &Palette, animate: bool, alpha: f64) {
+pub(super) fn wind_sweep(
+    clip: &Layer,
+    wind: &Layer,
+    f: NSRect,
+    p: &Palette,
+    animate: bool,
+    alpha: f64,
+) {
     let (w, h) = (f.size.width, f.size.height);
     ca::no_actions(|| {
         ca::set_frame(clip, f);
@@ -657,150 +664,5 @@ fn wind_sweep(clip: &Layer, wind: &Layer, f: NSRect, p: &Palette, animate: bool,
     if animate {
         ca::animate_at(wind, "position.x", 0.0, w, 0.6, 0.0, false);
         ca::animate_at(wind, "position.y", 0.0, h, 0.6, 0.0, false);
-    }
-}
-
-// ================= 桌面窗口 =================
-
-pub const DESK: NSSize = NSSize::new(290.0, 134.0);
-const DREG: [(usize, f64, f64, f64, f64); 5] = [
-    (9, 10.0, 10.0, 270.0, 66.0),
-    (0, 10.0, 84.0, 63.0, 40.0),
-    (1, 79.0, 84.0, 63.0, 40.0),
-    (2, 148.0, 84.0, 63.0, 40.0),
-    (3, 217.0, 84.0, 63.0, 40.0),
-];
-
-#[derive(Default)]
-pub struct Desk {
-    parts: Option<(Star, Odo, Layer, Layer)>,
-}
-
-impl DeskRenderer for Desk {
-    fn size(&self) -> NSSize {
-        DESK
-    }
-
-    fn draw(&self, m: &DeskModel, editing: bool, c: &Ctx) {
-        let p = c.p;
-        let r = rect(0.0, 0.0, DESK.width, DESK.height);
-        panel_base(r, 18.0, c);
-        if editing {
-            stroke(r, 18.0, 2.0, p.clay);
-        }
-        let cpu_pill = rect(16.0, 16.0, 92.0, 48.0);
-        for (k, x, y, w, h) in DREG {
-            let rr = rect(x, y, w, h);
-            let (d, holes): (RegionData, Vec<NSRect>) = if k == 9 {
-                (
-                    RegionData {
-                        enc: Enc::Terrain,
-                        frac: m.total,
-                        hist: &m.history,
-                        top: m.history.iter().copied().fold(0.25f32, f32::max) * 1.08,
-                        hot: false,
-                        level: m.cpu_level,
-                        cores: &[],
-                    },
-                    vec![cpu_pill],
-                )
-            } else {
-                let (_, ref val, lv, f) = m.cells[k];
-                let _ = val;
-                let enc = if k == 2 {
-                    Enc::Terrain
-                } else if k == 1 {
-                    Enc::Fill
-                } else {
-                    Enc::Waffle
-                };
-                (
-                    RegionData {
-                        enc,
-                        frac: f,
-                        hist: &m.net_hist,
-                        top: 1.0,
-                        hot: lv >= Level::Warn,
-                        level: lv,
-                        cores: &[],
-                    },
-                    vec![rect(x, y + 2.0, 46.0, 30.0)],
-                )
-            };
-            draw_region(rr, &d, &holes, p, true);
-        }
-        soft_glow(
-            rect(
-                cpu_pill.origin.x - 8.0,
-                cpu_pill.origin.y - 6.0,
-                cpu_pill.size.width + 20.0,
-                cpu_pill.size.height + 14.0,
-            ),
-            c,
-        );
-        text(
-            "CPU",
-            &font(Face::Sans, 10.5, W::Medium),
-            p.ink2,
-            cpu_pill.origin.x + 26.0,
-            cpu_pill.origin.y + 8.0,
-        );
-        let k = font(Face::Sans, 10.5, W::Regular);
-        let v = font(Face::Digits, 13.0, W::Medium);
-        for (i, (label, val, lv, _)) in m.cells.iter().enumerate() {
-            let (_, x, y, _, _) = DREG[i + 1];
-            text(label, &k, p.ink2, x + 2.0, y + 2.0);
-            text(val, &v, p.value(*lv), x + 2.0, y + 16.0);
-        }
-        if m.cpu != DASH {
-            let big = font(Face::Digits, 26.0, W::Regular);
-            text(
-                "%",
-                &font(Face::Sans, 11.0, W::Regular),
-                p.ink2,
-                cpu_pill.origin.x + 10.0 + text_w(&m.cpu, &big) + 2.0,
-                cpu_pill.origin.y + 22.0 + big.ascender() - 11.0,
-            );
-        }
-    }
-
-    fn attach(&mut self, overlay: &Layer, c: &Ctx) {
-        let s = c.scale;
-        self.parts = (|| {
-            let clip = ca::plain(s)?;
-            ca::set_masks_to_bounds(&clip, true);
-            ca::set_corner_radius(&clip, 18.0);
-            let wind = ca::gradient(s)?;
-            ca::add(&clip, &wind);
-            ca::add(overlay, &clip);
-            Some((
-                Star::new(overlay, s, 6.0)?,
-                Odo::new(overlay, s, font(Face::Digits, 26.0, W::Regular), c.p.ink)?,
-                clip,
-                wind,
-            ))
-        })();
-    }
-
-    fn sync(&mut self, m: &DeskModel, c: &Ctx, animate: bool) {
-        let p = c.p;
-        let Some((star, odo, clip, wind)) = self.parts.as_mut() else {
-            return;
-        };
-        star.place(16.0 + 15.0, 16.0 + 13.5, p.clay);
-        odo.set(&m.cpu, 26.0, 36.0, p.value(m.cpu_level), animate);
-        // 桌面窗口：只在数值变化时扫一次风，不常驻
-        wind_sweep(
-            clip,
-            wind,
-            rect(0.0, 0.0, DESK.width, DESK.height),
-            p,
-            animate,
-            0.14,
-        );
-    }
-
-    fn dirty(&self, _a: &DeskModel, _b: &DeskModel) -> Option<Vec<NSRect>> {
-        None
     }
 }

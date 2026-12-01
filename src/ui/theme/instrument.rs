@@ -3,10 +3,10 @@
 //! 对照 docs/design/concepts/index.html 的概念 2。
 
 use objc2_app_kit::NSBezierPath;
-use objc2_foundation::{NSPoint, NSRect, NSSize};
+use objc2_foundation::{NSPoint, NSRect};
 
 use super::*;
-use crate::dash::{CARD_ORDER, Card, CardId, DashModel, DeskModel, Viz};
+use crate::dash::{CARD_ORDER, Card, CardId, DashModel, Viz};
 use crate::format::DASH;
 use crate::insight::Level;
 
@@ -822,7 +822,7 @@ fn detail_glass(r: NSRect) -> NSRect {
 }
 
 /// 刻度尺下方的小三角指针：x 位置随比例变化（回弹）。
-fn pointer(l: &Layer, r: NSRect, frac: f32, t: Tok, animate: bool) {
+pub(super) fn pointer(l: &Layer, r: NSRect, frac: f32, t: Tok, animate: bool) {
     let b = NSBezierPath::bezierPath();
     b.moveToPoint(NSPoint::new(3.5, 0.0));
     b.lineToPoint(NSPoint::new(7.0, 5.0));
@@ -899,116 +899,5 @@ fn set_rotation(l: &Layer, ang: f64, animate: bool) {
     ca::no_actions(|| ca::set_kv(l, "transform.rotation.z", ang));
     if animate && (cur - ang).abs() > 1e-3 {
         ca::animate_at(l, "transform.rotation.z", cur, ang, 0.3, 0.0, true);
-    }
-}
-
-// ================= 桌面窗口 =================
-
-pub const DESK: NSSize = NSSize::new(284.0, 122.0);
-
-#[derive(Default)]
-pub struct Desk {
-    parts: Option<(Star, Odo, Layer)>,
-}
-
-impl DeskRenderer for Desk {
-    fn size(&self) -> NSSize {
-        DESK
-    }
-
-    fn draw(&self, m: &DeskModel, editing: bool, c: &Ctx) {
-        let p = c.p;
-        let r = rect(0.0, 0.0, DESK.width, DESK.height);
-        panel_base(r, 16.0, c);
-        stroke(
-            r,
-            16.0,
-            if editing { 2.0 } else { 1.0 },
-            if editing { p.clay } else { hair(p) },
-        );
-        let f = font(Face::Mono, 9.5, W::Medium);
-        text("CPU / 01", &f, p.ink3, PAD + 16.0, 12.0);
-        p.lamp(m.level).color().setFill();
-        NSBezierPath::bezierPathWithOvalInRect(rect(DESK.width - PAD - 6.0, 13.0, 6.0, 6.0)).fill();
-        let dw = text_w("0", &font(Face::Mono, 34.0, W::Light)).ceil();
-        text(
-            "%",
-            &font(Face::Mono, 12.0, W::Regular),
-            p.ink2,
-            PAD + 3.0 * dw + 4.0,
-            46.0,
-        );
-        ruler(
-            rect(128.0, 40.0, DESK.width - PAD - 128.0, 9.0),
-            m.total,
-            29,
-            4,
-            p,
-            p.data(m.cpu_level),
-        );
-        let top = 74.0;
-        hline(0.0, top, DESK.width, hair(p));
-        let cw = DESK.width / 4.0;
-        let tags = ["MEM", "TEMP", "NET↓", "BAT"];
-        let v = font(Face::Mono, 13.0, W::Regular);
-        for (i, (_, val, lv, _)) in m.cells.iter().enumerate() {
-            let x = i as f64 * cw;
-            if i > 0 {
-                vline(x, top, DESK.height - top, hair(p));
-            }
-            text(tags[i], &f, p.ink3, x + 10.0, top + 10.0);
-            let s = if i == 2 {
-                val.trim_end_matches("/s").to_string()
-            } else {
-                val.clone()
-            };
-            text(&s, &v, p.value(*lv), x + 10.0, top + 25.0);
-        }
-    }
-
-    fn attach(&mut self, overlay: &Layer, c: &Ctx) {
-        let s = c.scale;
-        self.parts = (|| {
-            Some((
-                Star::new(overlay, s, 5.0)?,
-                Odo::new(overlay, s, font(Face::Mono, 34.0, W::Light), c.p.ink)?,
-                ca::shape(s)?,
-            ))
-        })();
-        if let Some((_, _, ptr)) = &self.parts {
-            ca::add(overlay, ptr);
-        }
-    }
-
-    fn sync(&mut self, m: &DeskModel, c: &Ctx, animate: bool) {
-        let p = c.p;
-        let Some((star, odo, ptr)) = self.parts.as_mut() else {
-            return;
-        };
-        star.place(PAD + 5.0, 16.5, p.clay);
-        let s = if m.cpu == DASH {
-            "---".to_string()
-        } else {
-            format!("{:0>3}", m.cpu)
-        };
-        odo.set(&s, PAD, 30.0, p.value(m.cpu_level), animate);
-        pointer(
-            ptr,
-            rect(128.0, 40.0, DESK.width - PAD - 128.0, 9.0),
-            m.total,
-            p.data(m.cpu_level),
-            animate,
-        );
-    }
-
-    fn dirty(&self, a: &DeskModel, b: &DeskModel) -> Option<Vec<NSRect>> {
-        let mut v = vec![];
-        if a.level != b.level || a.total != b.total || a.cpu_level != b.cpu_level {
-            v.push(rect(0.0, 0.0, DESK.width, 74.0));
-        }
-        if a.cells != b.cells {
-            v.push(rect(0.0, 74.0, DESK.width, DESK.height - 74.0));
-        }
-        Some(v)
     }
 }

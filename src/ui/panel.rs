@@ -41,6 +41,8 @@ pub struct Ivars {
     hover: Cell<Option<CardId>>,
     pressed: Cell<bool>,
     underlay: RefCell<Option<super::material::Underlay>>,
+    /// 背景不透明度滑块（0–100）。
+    bg: Cell<u8>,
 }
 
 define_class!(
@@ -154,6 +156,7 @@ impl PanelView {
             touch: RefCell::new(None),
             palette: Cell::new(&theme::DARK),
             height: Cell::new(h),
+            bg: Cell::new(crate::config::OPACITY_DEFAULT),
             hover: Cell::new(None),
             pressed: Cell::new(false),
             underlay: RefCell::new(None),
@@ -202,6 +205,7 @@ impl PanelView {
             scale: self.scale(),
             mat: theme::material(false),
             opaque: theme::reduce_transparency(),
+            bg: self.ivars().bg.get(),
         }
     }
 
@@ -258,6 +262,13 @@ impl PanelView {
     }
 
     /// 换外观（预览用）。
+    /// 背景不透明度滑块：只重画静态底色，图层（数字、动画部件）不动。
+    pub fn set_opacity(&self, v: u8) {
+        if self.ivars().bg.replace(v) != v {
+            self.setNeedsDisplay(true);
+        }
+    }
+
     pub fn set_palette(&self, p: &'static theme::Palette) {
         self.ivars().palette.set(p);
         self.rebuild_layers();

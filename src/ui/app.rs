@@ -15,34 +15,34 @@ use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate,
-    NSApplicationDidChangeScreenParametersNotification, NSAttributedStringNSStringDrawing,
-    NSBackingStoreType, NSControlStateValueOff, NSControlStateValueOn, NSEvent, NSEventMask,
-    NSEventModifierFlags, NSEventType, NSFont, NSFontAttributeName, NSMenu, NSMenuItem, NSPanel,
-    NSPopUpMenuWindowLevel, NSScreen, NSStatusBar, NSStatusItem, NSWindow,
-    NSWindowCollectionBehavior, NSWindowDidChangeOcclusionStateNotification,
+    NSApplicationDidChangeScreenParametersNotification, NSBackingStoreType, NSControlStateValueOff,
+    NSControlStateValueOn, NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSMenu,
+    NSMenuItem, NSPanel, NSPopUpMenuWindowLevel, NSScreen, NSSlider, NSStatusBar, NSStatusItem,
+    NSWindow, NSWindowCollectionBehavior, NSWindowDidChangeOcclusionStateNotification,
     NSWindowOcclusionState, NSWindowStyleMask, NSWorkspace, NSWorkspaceDidWakeNotification,
     NSWorkspaceScreensDidSleepNotification, NSWorkspaceScreensDidWakeNotification,
     NSWorkspaceSessionDidBecomeActiveNotification, NSWorkspaceSessionDidResignActiveNotification,
     NSWorkspaceWillSleepNotification,
 };
 use objc2_foundation::{
-    MainThreadMarker, NSAttributedString, NSAttributedStringKey, NSDictionary,
-    NSDistributedNotificationCenter, NSNotification, NSNotificationCenter, NSNotificationName,
-    NSObject, NSObjectProtocol, NSPoint, NSProcessInfo,
+    MainThreadMarker, NSDistributedNotificationCenter, NSNotification, NSNotificationCenter,
+    NSNotificationName, NSObject, NSObjectProtocol, NSPoint, NSProcessInfo,
     NSProcessInfoThermalStateDidChangeNotification, NSRect, NSSize, NSString, ns_string,
 };
 
 use super::desktop::{self, DesktopView};
 use super::panel::PanelView;
+use super::theme::menubar::{self, MenuStyle};
+use super::theme::widget::Layout;
 use super::theme::{self, Style};
 use crate::engine::{UiUpdate, pause};
-use crate::format;
 use crate::geometry::{self, Rect};
 use crate::i18n::{Key, Lang, LangPref, t, tf};
+use crate::modules::{Mods, Module};
 use crate::runtime::Runtime;
 use crate::sampler::temperature::ThermalLevel;
 use crate::view::MenuVals;
-use objc2_app_kit::{NSAppearanceCustomization, NSVisualEffectView};
+use objc2_app_kit::NSVisualEffectView;
 
 use crate::config::{self, Settings};
 use crate::view::Alert;
@@ -55,8 +55,12 @@ struct MenuRefs {
     styles: Vec<(u8, Retained<NSMenuItem>)>,
     langs: Vec<(u8, Retained<NSMenuItem>)>,
     looks: Vec<(u8, Retained<NSMenuItem>)>,
-    cpu: Retained<NSMenuItem>,
-    temp: Retained<NSMenuItem>,
+    menu_mods: Vec<(u8, Retained<NSMenuItem>)>,
+    menu_styles: Vec<(u8, Retained<NSMenuItem>)>,
+    layouts: Vec<(u8, Retained<NSMenuItem>)>,
+    desk_mods: Vec<(u8, Retained<NSMenuItem>)>,
+    panel_slider: Retained<NSSlider>,
+    desk_slider: Retained<NSSlider>,
     desktop: Retained<NSMenuItem>,
     edit: Retained<NSMenuItem>,
     refresh: Vec<(u8, Retained<NSMenuItem>)>,
@@ -81,6 +85,8 @@ pub struct Ivars {
     desktop_effect: OnceCell<Retained<NSVisualEffectView>>,
     desktop_visible: Cell<bool>,
     editing: Cell<bool>,
+    /// 拖滑块时只在停下 0.4 秒后写一次设置（去抖）。
+    save_gen: Cell<u64>,
     /// 热状态通知的观察者令牌，保活到进程结束。
     thermal_observer: OnceCell<Retained<ProtocolObject<dyn NSObjectProtocol>>>,
 }
@@ -128,18 +134,66 @@ define_class!(
             self.set_editing(!self.ivars().editing.get());
         }
 
-        #[unsafe(method(toggleMenuCPU:))]
-        fn toggle_menu_cpu(&self, _sender: Option<&AnyObject>) {
+        #[unsafe(method(toggleMenuModule:))]
+        fn toggle_menu_module(&self, sender: Option<&AnyObject>) {
+            let Some(m) = sender
+                .and_then(|s| s.downcast_ref::<NSMenuItem>())
+                .and_then(|i| Module::from_index(usize::try_from(i.tag()).unwrap_or(99)))
+            else {
+                return;
+            };
             let mut s = self.ivars().settings.get();
-            s.menu.cpu = !s.menu.cpu;
+            s.menu = s.menu.toggled(m);
             self.change_settings(s);
         }
 
-        #[unsafe(method(toggleMenuTemp:))]
-        fn toggle_menu_temp(&self, _sender: Option<&AnyObject>) {
+        #[unsafe(method(toggleWidgetModule:))]
+        fn toggle_widget_module(&self, sender: Option<&AnyObject>) {
+            let Some(m) = sender
+                .and_then(|s| s.downcast_ref::<NSMenuItem>())
+                .and_then(|i| Module::from_index(usize::try_from(i.tag()).unwrap_or(99)))
+            else {
+                return;
+            };
             let mut s = self.ivars().settings.get();
-            s.menu.temp = !s.menu.temp;
+            let next = s.desk_mods.toggled(m);
+            // 桌面窗口至少留一个模块（菜单里最后一个也不可点）。
+            if next.is_empty() {
+                return;
+            }
+            s.desk_mods = next;
             self.change_settings(s);
+        }
+
+        #[unsafe(method(setMenuStyle:))]
+        fn set_menu_style(&self, sender: Option<&AnyObject>) {
+            let Some(item) = sender.and_then(|s| s.downcast_ref::<NSMenuItem>()) else { return };
+            let mut s = self.ivars().settings.get();
+            s.menu_style = u8::try_from(item.tag()).unwrap_or(0);
+            self.change_settings(s);
+        }
+
+        #[unsafe(method(setWidgetLayout:))]
+        fn set_widget_layout(&self, sender: Option<&AnyObject>) {
+            let Some(item) = sender.and_then(|s| s.downcast_ref::<NSMenuItem>()) else { return };
+            let mut s = self.ivars().settings.get();
+            s.desk_layout = u8::try_from(item.tag()).unwrap_or(0);
+            self.change_settings(s);
+        }
+
+        /// 滑块拖动中实时生效，停下 0.4 秒后才写设置。
+        #[unsafe(method(opacityChanged:))]
+        fn opacity_changed(&self, sender: Option<&AnyObject>) {
+            let Some(sl) = sender.and_then(|s| s.downcast_ref::<NSSlider>()) else { return };
+            let v = sl.doubleValue().round().clamp(0.0, 100.0) as u8;
+            let mut s = self.ivars().settings.get();
+            if sl.tag() == 0 {
+                s.panel_opacity = v;
+            } else {
+                s.desk_opacity = v;
+            }
+            self.change_settings_volatile(s);
+            self.save_later();
         }
 
         #[unsafe(method(toggleDesktop:))]
@@ -216,49 +270,6 @@ thread_local! {
     static MEASURE: Cell<bool> = const { Cell::new(false) };
 }
 
-/// 菜单栏文字：按当前风格分段设置字体和颜色（纯文字、固定宽度、不做动画）。告警时数字变琥珀/砖红，不发通知。
-fn menu_title(
-    style: Style,
-    v: &MenuVals,
-    alert: Alert,
-    p: &theme::Palette,
-) -> Retained<NSAttributedString> {
-    use objc2_app_kit::NSForegroundColorAttributeName;
-    use objc2_foundation::NSMutableAttributedString;
-    let size = NSFont::menuBarFontOfSize(0.0).pointSize();
-    // SAFETY: 读取 AppKit 导出的属性键常量。
-    let (kf, kc): (&NSAttributedStringKey, &NSAttributedStringKey) =
-        unsafe { (NSFontAttributeName, NSForegroundColorAttributeName) };
-    let lv = match alert {
-        Alert::Normal => crate::insight::Level::Calm,
-        Alert::Warn => crate::insight::Level::Warn,
-        Alert::Critical => crate::insight::Level::Crit,
-    };
-    let out = NSMutableAttributedString::new();
-    for seg in theme::menu_segments(style, v, lv, p) {
-        let f = seg
-            .named
-            .and_then(|n| NSFont::fontWithName_size(&NSString::from_str(n), size + seg.size_delta))
-            .unwrap_or_else(|| theme::font(seg.face, size + seg.size_delta, seg.weight));
-        let attrs: Retained<NSDictionary<NSAttributedStringKey, AnyObject>> = match seg.color {
-            Some(t) => {
-                let c = t.color();
-                NSDictionary::from_slices(
-                    &[kf, kc],
-                    &[f.as_ref() as &AnyObject, c.as_ref() as &AnyObject],
-                )
-            }
-            None => NSDictionary::from_slices(&[kf], &[f.as_ref() as &AnyObject]),
-        };
-        // SAFETY: 属性值类型与键匹配（NSFont、NSColor）。
-        let part = unsafe {
-            NSAttributedString::new_with_attributes(&NSString::from_str(&seg.text), &attrs)
-        };
-        out.appendAttributedString(&part);
-    }
-    Retained::into_super(out)
-}
-
 fn menu_item(
     mtm: MainThreadMarker,
     title: &str,
@@ -304,6 +315,7 @@ impl AppDelegate {
             desktop_effect: OnceCell::new(),
             desktop_visible: Cell::new(false),
             editing: Cell::new(false),
+            save_gen: Cell::new(0),
             thermal_observer: OnceCell::new(),
         });
         // SAFETY: NSObject 的 init 签名正确。
@@ -368,24 +380,31 @@ impl AppDelegate {
         menu.addItem(&lang_head);
         menu.addItem(&look_head);
         menu.addItem(&NSMenuItem::separatorItem(mtm));
-        let show = menu_item(mtm, t(l, Key::MenuShow), None, None);
-        let sub = NSMenu::new(mtm);
-        let cpu = menu_item(
-            mtm,
-            t(l, Key::MenuCpu),
-            Some(sel!(toggleMenuCPU:)),
-            Some(target),
-        );
-        let temp = menu_item(
-            mtm,
-            t(l, Key::MenuTemp),
-            Some(sel!(toggleMenuTemp:)),
-            Some(target),
-        );
-        sub.addItem(&cpu);
-        sub.addItem(&temp);
-        show.setSubmenu(Some(&sub));
+        let mod_checks =
+            |title: &str, sel: Sel| -> (Retained<NSMenuItem>, Vec<(u8, Retained<NSMenuItem>)>) {
+                let head = menu_item(mtm, title, None, None);
+                let sub = NSMenu::new(mtm);
+                let mut v = vec![];
+                for (i, m) in Module::ALL.iter().enumerate() {
+                    let it = menu_item(mtm, t(l, m.key()), Some(sel), Some(target));
+                    let tag = u8::try_from(i).unwrap_or(0);
+                    it.setTag(isize::from(tag));
+                    sub.addItem(&it);
+                    v.push((tag, it));
+                }
+                head.setSubmenu(Some(&sub));
+                (head, v)
+            };
+        let (show, menu_mods) = mod_checks(t(l, Key::MenuShow), sel!(toggleMenuModule:));
         menu.addItem(&show);
+        let ms_opts: Vec<(u8, String)> = MenuStyle::ALL
+            .iter()
+            .map(|m| (m.to_u8(), t(l, m.key()).to_string()))
+            .collect();
+        let (ms_head, menu_styles) =
+            sub_choices(t(l, Key::MenuBarStyle), sel!(setMenuStyle:), &ms_opts);
+        menu.addItem(&ms_head);
+        menu.addItem(&NSMenuItem::separatorItem(mtm));
         let desk = menu_item(
             mtm,
             t(l, Key::ShowDesktop),
@@ -400,6 +419,19 @@ impl AppDelegate {
             Some(target),
         );
         menu.addItem(&edit);
+        let lay_opts: Vec<(u8, String)> = Layout::ALL
+            .iter()
+            .map(|x| (x.to_u8(), t(l, x.key()).to_string()))
+            .collect();
+        let (lay_head, layouts) =
+            sub_choices(t(l, Key::WidgetLayout), sel!(setWidgetLayout:), &lay_opts);
+        menu.addItem(&lay_head);
+        let (wshow, desk_mods) = mod_checks(t(l, Key::WidgetShows), sel!(toggleWidgetModule:));
+        menu.addItem(&wshow);
+        menu.addItem(&NSMenuItem::separatorItem(mtm));
+        let panel_slider = self.slider_item(&menu, t(l, Key::PanelOpacity), 0);
+        let desk_slider = self.slider_item(&menu, t(l, Key::WidgetOpacity), 1);
+        menu.addItem(&NSMenuItem::separatorItem(mtm));
         let opts: Vec<(u8, String)> = crate::scheduler::REFRESH_CHOICES
             .iter()
             .map(|s| (*s, tf(l, Key::SecondsFmt, &[&s.to_string()])))
@@ -429,8 +461,12 @@ impl AppDelegate {
             styles,
             langs,
             looks,
-            cpu,
-            temp,
+            menu_mods,
+            menu_styles,
+            layouts,
+            desk_mods,
+            panel_slider,
+            desk_slider,
             desktop: desk,
             edit,
             refresh,
@@ -439,27 +475,91 @@ impl AppDelegate {
         self.refresh_menu_state();
     }
 
-    /// 菜单栏文字（按风格）和固定宽度。
+    fn menu_style(&self) -> MenuStyle {
+        MenuStyle::from_u8(self.ivars().settings.get().menu_style)
+    }
+
+    /// 菜单栏项：按模块和样式画成一张图；宽度按最宽值固定，只在模块或样式变化时改。
     fn refresh_title(&self) {
         let mtm = self.mtm();
         let Some(item) = self.ivars().item.get() else {
             return;
         };
         let st = self.ivars().settings.get();
-        item.setLength(menu_width(self.style(), st.menu));
-        if let Some(button) = item.button(mtm) {
-            let (v, a) = *self.ivars().title.borrow();
-            let p = theme::palette_for(&button.effectiveAppearance());
-            button.setAttributedTitle(&menu_title(
-                self.style(),
-                &MenuVals {
-                    items: st.menu,
-                    ..v
-                },
-                a,
-                p,
-            ));
+        let style = self.menu_style();
+        let w = menubar::width(style, st.menu).ceil();
+        if (item.length() - w).abs() > 0.1 {
+            item.setLength(w);
         }
+        if let Some(button) = item.button(mtm) {
+            let (v, _) = &*self.ivars().title.borrow();
+            let h = NSStatusBar::systemStatusBar().thickness().max(18.0);
+            let img = menubar::image(
+                style,
+                &MenuVals {
+                    mods: st.menu,
+                    ..v.clone()
+                },
+                w,
+                h,
+            );
+            img.setTemplate(false);
+            button.setImage(Some(&img));
+        }
+    }
+
+    /// 透明度滑块所在的菜单项：一行标题 + 一行滑块（自定义视图）。`tag` 0 面板、1 桌面窗口。
+    fn slider_item(&self, menu: &NSMenu, title: &str, tag: isize) -> Retained<NSSlider> {
+        let mtm = self.mtm();
+        let head = menu_item(mtm, title, None, None);
+        head.setEnabled(false);
+        menu.addItem(&head);
+        let target: &AnyObject = self.as_ref();
+        // SAFETY: 目标是 self（由 APP 单例保活），动作方法已定义。
+        let slider = unsafe {
+            NSSlider::sliderWithValue_minValue_maxValue_target_action(
+                50.0,
+                0.0,
+                100.0,
+                Some(target),
+                Some(sel!(opacityChanged:)),
+                mtm,
+            )
+        };
+        slider.setTag(tag);
+        slider.setContinuous(true);
+        let box_ = objc2_app_kit::NSView::initWithFrame(
+            objc2_app_kit::NSView::alloc(mtm),
+            NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(240.0, 26.0)),
+        );
+        slider.setFrame(NSRect::new(
+            NSPoint::new(20.0, 2.0),
+            NSSize::new(200.0, 22.0),
+        ));
+        box_.addSubview(&slider);
+        let it = menu_item(mtm, "", None, None);
+        it.setView(Some(&box_));
+        menu.addItem(&it);
+        slider
+    }
+
+    /// 停下 0.4 秒后保存（拖滑块时去抖）。
+    fn save_later(&self) {
+        let g = self.ivars().save_gen.get().wrapping_add(1);
+        self.ivars().save_gen.set(g);
+        let when = dispatch2::DispatchTime::try_from(std::time::Duration::from_millis(400));
+        let _ = dispatch2::DispatchQueue::main().after(
+            when.unwrap_or(dispatch2::DispatchTime::NOW),
+            move || {
+                APP.with(|a| {
+                    if let Some(d) = a.get()
+                        && d.ivars().save_gen.get() == g
+                    {
+                        config::save(&d.ivars().settings.get());
+                    }
+                });
+            },
+        );
     }
 
     fn apply_appearance(&self) {
@@ -487,8 +587,8 @@ impl AppDelegate {
         self.ivars().runtime.set_lang(self.lang());
 
         // 菜单栏项：宽度按当前风格和显示项的最宽文本固定，只在设置改变时重算。
-        let item =
-            NSStatusBar::systemStatusBar().statusItemWithLength(menu_width(self.style(), st.menu));
+        let item = NSStatusBar::systemStatusBar()
+            .statusItemWithLength(menubar::width(self.menu_style(), st.menu).ceil());
         if let Some(button) = item.button(mtm) {
             // SAFETY: 目标是 self（由 APP 单例保活），动作方法已在上面定义。
             unsafe {
@@ -496,11 +596,13 @@ impl AppDelegate {
                 button.setAction(Some(sel!(statusItemClicked:)));
             }
             button.sendActionOn(NSEventMask::LeftMouseUp | NSEventMask::RightMouseUp);
+            button.setImagePosition(objc2_app_kit::NSCellImagePosition::ImageOnly);
+            button.setTitle(ns_string!(""));
         }
         let _ = self.ivars().item.set(item);
         *self.ivars().title.borrow_mut() = (
             MenuVals {
-                items: st.menu,
+                mods: st.menu,
                 ..MenuVals::default()
             },
             Alert::Normal,
@@ -512,6 +614,7 @@ impl AppDelegate {
 
         // 详情面板：毛玻璃底（跟随系统透明度）+ 当前风格的渲染视图。
         let view = PanelView::new(mtm, self.style());
+        view.set_opacity(st.panel_opacity);
         let effect = super::vibrant(mtm, view.bounds(), 16.0);
         effect.addSubview(&view);
         view.attach_underlay(&effect);
@@ -547,7 +650,14 @@ impl AppDelegate {
         let _ = self.ivars().panel.set(view);
 
         // 桌面窗口。
-        let (dw, dv, de) = desktop::create(mtm, self.style());
+        let (dw, dv, de) = desktop::create(
+            mtm,
+            self.style(),
+            Layout::from_u8(st.desk_layout),
+            st.desk_mods,
+        );
+        dv.set_opacity(st.desk_opacity);
+        self.ivars().runtime.set_desk_mods(st.desk_mods);
         let _ = self.ivars().desktop_window.set(dw);
         let _ = self.ivars().desktop_view.set(dv);
         let _ = self.ivars().desktop_effect.set(de);
@@ -581,12 +691,13 @@ impl AppDelegate {
         }
         let lang = self.lang();
         let items = self.ivars().settings.get().menu;
-        fn tick(n: u64, panel: bool, lang: Lang, items: format::MenuItems) {
+        let dmods = self.ivars().settings.get().desk_mods;
+        fn tick(n: u64, panel: bool, lang: Lang, items: Mods, dmods: Mods) {
             let s = crate::dash::jitter_snapshot(n);
             let up = UiUpdate {
                 menu: Some((crate::view::menu_vals(&s, items), Alert::Normal)),
                 panel: panel.then(|| Box::new(crate::dash::dash(&s, lang))),
-                desktop: (!panel).then(|| crate::dash::desk(&s, lang)),
+                desktop: (!panel).then(|| crate::dash::desk(&s, lang, dmods)),
             };
             APP.with(|a| {
                 if let Some(d) = a.get() {
@@ -597,10 +708,10 @@ impl AppDelegate {
             let when = dispatch2::DispatchTime::try_from(std::time::Duration::from_secs(period));
             let _ = dispatch2::DispatchQueue::main()
                 .after(when.unwrap_or(dispatch2::DispatchTime::NOW), move || {
-                    tick(n + 1, panel, lang, items)
+                    tick(n + 1, panel, lang, items, dmods)
                 });
         }
-        tick(0, panel, lang, items);
+        tick(0, panel, lang, items, dmods);
         let when = dispatch2::DispatchTime::try_from(std::time::Duration::from_secs(secs + 2));
         let _ = dispatch2::DispatchQueue::main()
             .after(when.unwrap_or(dispatch2::DispatchTime::NOW), || {
@@ -686,6 +797,19 @@ impl AppDelegate {
         if old.menu != new.menu {
             rt.set_menu_items(new.menu);
         }
+        if old.desk_mods != new.desk_mods {
+            rt.set_desk_mods(new.desk_mods);
+        }
+        if old.panel_opacity != new.panel_opacity
+            && let Some(v) = self.ivars().panel.get()
+        {
+            v.set_opacity(new.panel_opacity);
+        }
+        if old.desk_opacity != new.desk_opacity
+            && let Some(v) = self.ivars().desktop_view.get()
+        {
+            v.set_opacity(new.desk_opacity);
+        }
         if old.appearance != new.appearance {
             self.apply_appearance();
         }
@@ -702,15 +826,28 @@ impl AppDelegate {
                     v.did_open();
                 }
             }
-            if let (Some(w), Some(e), Some(v)) = (
+        }
+        if (old.style, old.desk_layout, old.desk_mods)
+            != (new.style, new.desk_layout, new.desk_mods)
+            && let (Some(w), Some(e), Some(v)) = (
                 self.ivars().desktop_window.get(),
                 self.ivars().desktop_effect.get(),
                 self.ivars().desktop_view.get(),
-            ) && let Some(size) = v.set_style(s)
-            {
-                desktop::resize(w, e, v, size);
-                self.place_desktop(None);
+            )
+            && let Some(size) = v.configure(
+                self.style(),
+                Layout::from_u8(new.desk_layout),
+                new.desk_mods,
+            )
+        {
+            // 左上角不动，再拉回屏幕可见区；已保存的位置跟着更新（编辑位置时由退出编辑保存）。
+            desktop::resize(w, e, v, size);
+            self.place_desktop(None);
+            if !self.ivars().editing.get() && config::desktop_origin().is_some() {
+                let o = w.frame().origin;
+                config::save_desktop_origin(o.x, o.y);
             }
+            v.refresh_all();
         }
         self.refresh_title();
         if old.refresh != new.refresh {
@@ -745,11 +882,32 @@ impl AppDelegate {
         for (tag, it) in &m.looks {
             it.setState(on_off(*tag == s.appearance));
         }
-        m.cpu.setState(on_off(s.menu.cpu));
-        m.temp.setState(on_off(s.menu.temp));
-        // 只剩一项时不能再关掉它。
-        m.cpu.setEnabled(!(s.menu.cpu && !s.menu.temp));
-        m.temp.setEnabled(!(s.menu.temp && !s.menu.cpu));
+        for (i, it) in &m.menu_mods {
+            if let Some(md) = Module::from_index(usize::from(*i)) {
+                it.setState(on_off(s.menu.has(md)));
+            }
+        }
+        for (tag, it) in &m.menu_styles {
+            it.setState(on_off(*tag == s.menu_style));
+        }
+        for (tag, it) in &m.layouts {
+            it.setState(on_off(*tag == s.desk_layout));
+            it.setEnabled(s.desktop);
+        }
+        for (i, it) in &m.desk_mods {
+            if let Some(md) = Module::from_index(usize::from(*i)) {
+                let on = s.desk_mods.has(md);
+                it.setState(on_off(on));
+                // 只剩一个模块时不能再关掉它。
+                it.setEnabled(s.desktop && !(on && s.desk_mods.len() == 1));
+            }
+        }
+        // “降低透明度”时一切不透明，滑块不可用。
+        let rt = theme::reduce_transparency();
+        m.panel_slider.setDoubleValue(f64::from(s.panel_opacity));
+        m.desk_slider.setDoubleValue(f64::from(s.desk_opacity));
+        m.panel_slider.setEnabled(!rt);
+        m.desk_slider.setEnabled(!rt && s.desktop);
         m.desktop.setState(on_off(s.desktop));
         m.edit.setState(on_off(self.ivars().editing.get()));
         m.edit.setEnabled(s.desktop);
@@ -1036,19 +1194,6 @@ impl AppDelegate {
             self.position_panel();
         }
     }
-}
-
-fn menu_width(style: Style, items: format::MenuItems) -> f64 {
-    (menu_title(
-        style,
-        &theme::menu_widest(items),
-        Alert::Normal,
-        &theme::DARK,
-    )
-    .size()
-    .width
-        + 12.0)
-        .ceil()
 }
 
 /// 面板内容高度变了（展开/收起卡片）：窗口重新定位，顶边不动。

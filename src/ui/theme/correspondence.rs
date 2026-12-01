@@ -1,10 +1,10 @@
 //! 「来信」Correspondence：面板是你的 Mac 写给你的一封短信。星芒 + 衬线体的对话，下面是排版驱动的“账目”
 //! （没有卡片框，用留白和细点线分隔），结尾附言和署名。对照 docs/design/concepts/index.html 的概念 1。
 
-use objc2_foundation::{NSPoint, NSRect, NSSize};
+use objc2_foundation::{NSPoint, NSRect};
 
 use super::*;
-use crate::dash::{CARD_ORDER, Card, CardId, DashModel, DeskModel, Viz};
+use crate::dash::{CARD_ORDER, Card, CardId, DashModel, Viz};
 use crate::format::DASH;
 use crate::i18n::{Key, t, tf};
 
@@ -463,119 +463,5 @@ impl PanelRenderer for Panel {
             voice.stop();
             star.stop();
         }
-    }
-}
-
-// ================= 桌面窗口 =================
-
-pub const DESK: NSSize = NSSize::new(290.0, 128.0);
-
-#[derive(Default)]
-pub struct Desk {
-    parts: Option<(Star, Odo)>,
-}
-
-impl DeskRenderer for Desk {
-    fn size(&self) -> NSSize {
-        DESK
-    }
-
-    fn draw(&self, m: &DeskModel, editing: bool, c: &Ctx) {
-        let p = c.p;
-        let r = rect(0.0, 0.0, DESK.width, DESK.height);
-        panel_base(r, 18.0, c);
-        if editing {
-            stroke(r, 18.0, 2.0, p.clay);
-        }
-        let head = match m.level {
-            crate::insight::Level::Calm => Key::HeadCalm,
-            crate::insight::Level::Busy => Key::HeadBusy,
-            crate::insight::Level::Warn => Key::HeadWarn,
-            crate::insight::Level::Crit => Key::HeadCrit,
-        };
-        let dot = if m.lang == crate::i18n::Lang::Zh {
-            "。"
-        } else {
-            "."
-        };
-        text(
-            &format!("{}{dot}", t(m.lang, head)),
-            &font(Face::Serif, 16.0, W::Regular),
-            p.ink,
-            18.0 + 22.0,
-            14.0,
-        );
-        text(
-            "CPU",
-            &font(Face::Sans, 11.0, W::Medium),
-            p.ink2,
-            18.0,
-            48.0,
-        );
-        if m.cpu != DASH {
-            let big = font(Face::Digits, 30.0, W::Light);
-            text(
-                "%",
-                &font(Face::Sans, 12.0, W::Regular),
-                p.ink2,
-                50.0 + text_w(&m.cpu, &big) + 2.0,
-                38.0 + big.ascender() - 12.0,
-            );
-        }
-        spark(
-            &m.history,
-            rect(DESK.width - 18.0 - 120.0, 38.0, 120.0, 26.0),
-            p.data(m.cpu_level),
-            1.3,
-        );
-        let y = 80.0;
-        let mut x = 18.0;
-        while x < DESK.width - 18.0 {
-            fill(rect(x, y, 1.0, 1.0), 0.0, p.inka(0.18));
-            x += 3.0;
-        }
-        let cw = (DESK.width - 36.0) / 4.0;
-        let k = font(Face::Sans, 11.0, W::Regular);
-        let v = font(Face::Digits, 13.0, W::Medium);
-        for (i, (label, val, lv, _)) in m.cells.iter().enumerate() {
-            let x = 18.0 + i as f64 * cw;
-            text(label, &k, p.ink2, x, y + 10.0);
-            text(val, &v, p.value(*lv), x, y + 26.0);
-        }
-    }
-
-    fn attach(&mut self, overlay: &Layer, c: &Ctx) {
-        let s = c.scale;
-        self.parts = (|| {
-            Some((
-                Star::new(overlay, s, 7.0)?,
-                Odo::new(overlay, s, font(Face::Digits, 30.0, W::Light), c.p.ink)?,
-            ))
-        })();
-    }
-
-    fn sync(&mut self, m: &DeskModel, c: &Ctx, animate: bool) {
-        let p = c.p;
-        let Some((star, odo)) = self.parts.as_mut() else {
-            return;
-        };
-        star.place(18.0 + 9.0, 14.0 + 10.0, p.clay);
-        odo.set(&m.cpu, 50.0, 38.0, p.value(m.cpu_level), animate);
-        odo.hide(m.cpu == DASH);
-    }
-
-    fn dirty(&self, a: &DeskModel, b: &DeskModel) -> Option<Vec<NSRect>> {
-        let mut v = vec![];
-        if a.level != b.level
-            || a.lang != b.lang
-            || a.history != b.history
-            || a.cpu_level != b.cpu_level
-        {
-            v.push(rect(0.0, 0.0, DESK.width, 78.0));
-        }
-        if a.cells != b.cells {
-            v.push(rect(0.0, 78.0, DESK.width, DESK.height - 78.0));
-        }
-        Some(v)
     }
 }

@@ -10,6 +10,9 @@ use crate::engine::Engine;
 use crate::ffi::dispatch::{Timer, utility_queue};
 use crate::scheduler;
 
+/// 刚建基线后的补采间隔：网速、CPU、进程列表在面板打开约 1 秒内出值，而不是 2–5 秒的“—”（D-044）。
+const WARM_UP: Duration = Duration::from_millis(800);
+
 struct Shared {
     engine: Mutex<Engine>,
     queue: DispatchRetained<DispatchQueue>,
@@ -24,8 +27,13 @@ impl Shared {
     }
 
     fn arm(&self, period: Duration) {
+        self.arm_from(period, period);
+    }
+
+    /// 第一次在 `first` 之后触发，之后按 `period`。
+    fn arm_from(&self, first: Duration, period: Duration) {
         if let Some(t) = self.timer.get() {
-            t.schedule(period, period, scheduler::leeway(period));
+            t.schedule(first, period, scheduler::leeway(period));
         }
         if let Ok(mut p) = self.period.lock() {
             *p = period;
@@ -36,19 +44,27 @@ impl Shared {
     fn on_timer(&self) {
         let Some(mut e) = self.engine() else { return };
         let want = e.tick();
+        let warming = e.take_warming();
         drop(e);
         let cur = self.period.lock().map(|p| *p).unwrap_or(want);
-        if cur != want {
+        if warming {
+            self.arm_from(WARM_UP, want);
+        } else if cur != want {
             self.arm(want);
         }
     }
 
-    /// 外部事件之后：立即采一轮，定时器从现在起重新计时。
+    /// 外部事件之后：立即采一轮，定时器从现在起重新计时；有项只建了基线时先在 0.8 秒后补采一次。
     fn kick(&self) {
         let Some(mut e) = self.engine() else { return };
         let want = e.tick();
+        let warming = e.take_warming();
         drop(e);
-        self.arm(want);
+        if warming {
+            self.arm_from(WARM_UP, want);
+        } else {
+            self.arm(want);
+        }
     }
 }
 
@@ -120,7 +136,16 @@ impl Runtime {
         });
     }
 
-    pub fn set_menu_items(&self, items: crate::format::MenuItems) {
+    pub fn set_desk_mods(&self, mods: crate::modules::Mods) {
+        self.post(move |s| {
+            if let Some(mut e) = s.engine() {
+                e.set_desk_mods(mods);
+            }
+            s.kick();
+        });
+    }
+
+    pub fn set_menu_items(&self, items: crate::modules::Mods) {
         self.post(move |s| {
             if let Some(mut e) = s.engine() {
                 e.set_menu_items(items);

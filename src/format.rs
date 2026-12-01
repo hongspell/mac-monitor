@@ -97,22 +97,6 @@ pub fn hm(minutes: i64) -> String {
     format!("{}:{:02}", minutes / 60, minutes % 60)
 }
 
-/// 菜单栏显示哪些指标（设置里可选，至少一项）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct MenuItems {
-    pub cpu: bool,
-    pub temp: bool,
-}
-
-impl Default for MenuItems {
-    fn default() -> Self {
-        MenuItems {
-            cpu: true,
-            temp: true,
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

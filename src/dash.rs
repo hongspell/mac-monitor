@@ -4,6 +4,7 @@
 use crate::format::{self, DASH};
 use crate::i18n::{Key, Lang, t, tf};
 use crate::insight::{self, Insight, Level};
+use crate::modules::{Mods, Module};
 use crate::sampler::battery::ChargeState;
 use crate::sampler::cpu::CoreKind;
 use crate::sampler::memory::Pressure;
@@ -490,84 +491,133 @@ pub fn dash(s: &Snapshot, l: Lang) -> DashModel {
     }
 }
 
-/// 桌面窗口：CPU 主数值 + 曲线 + 4 格（内存、温度、下载、电池）。存储变化慢，只放在面板里。
+/// 桌面窗口里的一个模块：标签、主数值、单位、一行副信息、级别、比例（刻度/点阵用）、历史（曲线用）。
+#[derive(Debug, Clone, PartialEq)]
+pub struct Metric {
+    pub module: Module,
+    /// 本地化的模块名（“内存”/“Memory”）；“仪器”风格用 `module.tag()`。
+    pub label: &'static str,
+    pub value: String,
+    pub unit: &'static str,
+    pub sub: String,
+    pub level: Level,
+    pub frac: f32,
+    /// 0–1，从旧到新；只有 CPU 和网络有。
+    pub hist: Vec<f32>,
+}
+
+impl Metric {
+    pub fn has_value(&self) -> bool {
+        self.value != DASH
+    }
+    /// 数值和单位连写（“62%”“48°”“1.2M/s”），没有值时是“—”。
+    pub fn joined(&self) -> String {
+        if self.has_value() {
+            format!("{}{}", self.value, self.unit)
+        } else {
+            DASH.into()
+        }
+    }
+}
+
+/// 桌面窗口：按设置选出的模块（固定顺序），排版由 ui::theme::widget 决定。
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct DeskModel {
     pub lang: Lang,
     /// 智能摘要的级别（“来信”风格用它的状态词）。
     pub level: Level,
-    pub cpu: String,
-    pub cpu_level: Level,
-    pub total: f32,
-    pub history: Vec<f32>,
-    /// 标签、值、级别、比例（点阵/刻度用）。
-    pub cells: [(&'static str, String, Level, f32); 4],
-    /// 下载历史 0–1（“场”的点阵地形用）。
-    pub net_hist: Vec<f32>,
+    pub metrics: Vec<Metric>,
 }
 
-/// 只算桌面窗口要的 4 张卡（每次刷新都要算，不建整个面板模型）。
-pub fn desk(s: &Snapshot, l: Lang) -> DeskModel {
-    let (mem, temp, net, bat) = (
-        mem_card(s, l),
-        temp_card(s, l),
-        net_card(s, l),
-        bat_card(s, l),
-    );
-    let cpu = s.cpu.as_ref();
-    let unit = |c: &Card| {
-        if c.value == DASH {
-            String::new()
-        } else {
-            c.unit.to_string()
-        }
-    };
+impl DeskModel {
+    pub fn get(&self, m: Module) -> Option<&Metric> {
+        self.metrics.iter().find(|x| x.module == m)
+    }
+}
+
+fn card_metric(m: Module, c: Card, hist: Vec<f32>) -> Metric {
+    let has = c.value != DASH;
+    Metric {
+        module: m,
+        label: c.title,
+        frac: c.frac(),
+        unit: if has { c.unit } else { "" },
+        value: c.value,
+        sub: c.sub,
+        level: c.level,
+        hist,
+    }
+}
+
+/// 只算桌面窗口要的模块（每次刷新都要算，不建整个面板模型）。
+pub fn desk(s: &Snapshot, l: Lang, mods: Mods) -> DeskModel {
+    let metrics = mods
+        .iter()
+        .map(|m| match m {
+            Module::Cpu => {
+                let c = cpu_card(s, l);
+                Metric {
+                    module: m,
+                    label: t(l, Key::Cpu),
+                    unit: if c.value == DASH { "" } else { "%" },
+                    sub: c
+                        .groups
+                        .iter()
+                        .map(|g| format!("{} {}", g.label, g.avg))
+                        .collect::<Vec<_>>()
+                        .join(" · "),
+                    value: c.value,
+                    level: c.level,
+                    frac: c.total,
+                    hist: c.history,
+                }
+            }
+            Module::Mem => card_metric(m, mem_card(s, l), vec![]),
+            Module::Temp => {
+                let mut x = card_metric(m, temp_card(s, l), vec![]);
+                if x.has_value() {
+                    x.unit = "°";
+                }
+                x
+            }
+            Module::Gpu => card_metric(m, gpu_card(s, l), vec![]),
+            Module::Net => {
+                let c = net_card(s, l);
+                let h = match &c.viz {
+                    Viz::Hist(h) => h.clone(),
+                    _ => vec![],
+                };
+                let mut x = card_metric(m, c, h);
+                x.frac = x.hist.last().copied().unwrap_or(0.0);
+                x
+            }
+            Module::Bat => card_metric(m, bat_card(s, l), vec![]),
+            Module::Disk => card_metric(m, disk_card(s, l), vec![]),
+            Module::Power => {
+                let w = s.power.filter(|p| p.is_finite());
+                Metric {
+                    module: m,
+                    label: t(l, Key::Power),
+                    value: w.map_or_else(|| DASH.to_string(), |w| format!("{w:.1}")),
+                    unit: if w.is_some() { "W" } else { "" },
+                    sub: tf(
+                        l,
+                        Key::GpuSubFmt,
+                        &[&s.gpu
+                            .map_or_else(|| DASH.to_string(), |g| format!("{}%", g.round()))],
+                    ),
+                    level: Level::Calm,
+                    // 30 W 满刻度（M4 Air 满载约 25 W）。
+                    frac: w.map_or(0.0, |w| q(w / 30.0)),
+                    hist: vec![],
+                }
+            }
+        })
+        .collect();
     DeskModel {
         lang: l,
         level: insight::summarize(s, l).level,
-        cpu: num(cpu.map(|c| c.total)),
-        cpu_level: cpu.map_or(Level::Calm, |c| level_pct(c.total, 50.0, 85.0, 101.0)),
-        total: cpu.map_or(0.0, |c| q(c.total / 100.0)),
-        history: s
-            .history
-            .cpu
-            .iter()
-            .map(|v| q(f64::from(v / 100.0)))
-            .collect(),
-        cells: [
-            (
-                mem.title,
-                format!("{}{}", mem.value, unit(&mem)),
-                mem.level,
-                mem.frac(),
-            ),
-            (
-                temp.title,
-                if temp.value == DASH {
-                    DASH.into()
-                } else {
-                    format!("{}°", temp.value)
-                },
-                temp.level,
-                temp.frac(),
-            ),
-            (
-                t(l, Key::Down),
-                format!("{}{}", net.value, net.unit),
-                net.level,
-                0.0,
-            ),
-            (
-                bat.title,
-                format!("{}{}", bat.value, unit(&bat)),
-                bat.level,
-                bat.frac(),
-            ),
-        ],
-        net_hist: match net.viz {
-            Viz::Hist(h) => h,
-            _ => vec![],
-        },
+        metrics,
     }
 }
 
@@ -774,9 +824,19 @@ mod tests {
         assert_eq!(e.cards[0].sub, "9.90 GB used");
         assert_eq!(e.cards[4].sub, "10:02 left");
         assert_eq!(e.cards[3].sub, "free · of 494 GB");
-        let d = desk(&typical_snapshot(), Lang::En);
-        assert_eq!(d.cells[1].1, "48°");
-        assert_eq!(d.cells[2], ("Down", "1.2M/s".to_string(), Level::Calm, 0.0));
+        let d = desk(&typical_snapshot(), Lang::En, Mods(0xFF));
+        assert_eq!(d.metrics.len(), 8);
+        let temp = d.get(Module::Temp).map(Metric::joined);
+        assert_eq!(temp.as_deref(), Some("48°"));
+        let net = d.get(Module::Net).map(Metric::joined);
+        assert_eq!(net.as_deref(), Some("1.2M/s"));
+        assert_eq!(
+            d.get(Module::Power).map(Metric::joined).as_deref(),
+            Some("6.2W")
+        );
+        assert_eq!(d.metrics[0].module, Module::Cpu, "固定顺序");
+        let only = desk(&typical_snapshot(), Lang::En, Mods::of(&[Module::Disk]));
+        assert_eq!(only.metrics.len(), 1);
     }
 
     #[test]
@@ -784,9 +844,12 @@ mod tests {
         let m = dash(&Snapshot::default(), Lang::En);
         assert_eq!(m.cpu.value, DASH);
         assert!(m.cards.iter().all(|c| c.value == DASH), "{:?}", m.cards);
-        let d = desk(&Snapshot::default(), Lang::Zh);
-        assert_eq!(d.cells[1].1, DASH);
-        assert_eq!(d.cells[3].1, DASH);
+        let d = desk(&Snapshot::default(), Lang::Zh, Mods(0xFF));
+        assert!(
+            d.metrics.iter().all(|m| m.joined() == DASH),
+            "{:?}",
+            d.metrics
+        );
     }
 
     #[test]
