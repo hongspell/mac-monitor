@@ -72,14 +72,6 @@ pub fn load(v: Option<[f64; 3]>) -> String {
     }
 }
 
-/// 菜单栏的温度：整数度，“48°”；缺值“—”。
-pub fn temp_short(v: Option<f64>) -> String {
-    match v {
-        Some(x) if x.is_finite() => format!("{}°", x.round() as i64),
-        _ => DASH.into(),
-    }
-}
-
 /// 面板里的温度：“48 °C”。
 pub fn temp(v: Option<f64>) -> String {
     match v {
@@ -113,36 +105,6 @@ impl Default for MenuItems {
         MenuItems { cpu: true, temp: true }
     }
 }
-
-/// 菜单栏文字：“CPU 12% · 48°”（只显示 CPU：“CPU 12%”；只显示温度：“48°”）。
-/// 数字部分用 SF Mono 显示（界面层按 “CPU ” 前缀和 “ · ” 分隔符切分上色），左侧用普通空格补齐到 4 个字符，
-/// 等宽字体里空格和数字同宽，宽度固定、文字不左右跳。两项都关时按都开处理（设置层面也不允许全关）。
-pub fn menu_title_with(cpu: Option<f64>, temp: Option<f64>, items: MenuItems) -> String {
-    let p = format!("{:>4}", percent(cpu));
-    let t = format!("{:>4}", temp_short(temp));
-    match (items.cpu, items.temp) {
-        (true, false) => format!("{MENU_CPU_LABEL}{p}"),
-        (false, true) => t,
-        _ => format!("{MENU_CPU_LABEL}{p}{MENU_SEP}{t}"),
-    }
-}
-
-/// 菜单栏文字里的 CPU 标签和分隔符（界面层据此切分，分别设置字体和颜色）。
-pub const MENU_CPU_LABEL: &str = "CPU ";
-pub const MENU_SEP: &str = " · ";
-
-#[cfg(test)]
-pub fn menu_title(cpu: Option<f64>, temp: Option<f64>) -> String {
-    menu_title_with(cpu, temp, MenuItems::default())
-}
-
-/// 计算固定宽度时用的最宽文本（随显示项变化，设置变了要重算宽度）。
-pub fn menu_widest(items: MenuItems) -> String {
-    menu_title_with(Some(100.0), Some(100.0), items)
-}
-
-#[cfg(test)]
-pub const MENU_TITLE_WIDEST: &str = "CPU 100% · 100°";
 
 #[cfg(test)]
 mod tests {
@@ -197,34 +159,7 @@ mod tests {
     }
 
     #[test]
-    fn menu_title_and_widest() {
-        let f = ' ';
-        assert_eq!(menu_title(Some(7.2), Some(48.4)), format!("CPU {f}{f}7% · {f}48°"));
-        assert_eq!(menu_title(Some(42.0), None), format!("CPU {f}42% · {f}{f}{f}—"));
-        assert_eq!(menu_title(None, None), format!("CPU {f}{f}{f}— · {f}{f}{f}—"));
-        assert_eq!(menu_title(Some(100.0), Some(99.6)), MENU_TITLE_WIDEST);
-        // 所有可能的文本字符数相同（宽度固定的前提）。
-        let n = MENU_TITLE_WIDEST.chars().count();
-        for (c, t) in [(Some(0.0), Some(10.0)), (None, Some(120.0)), (Some(55.0), None)] {
-            assert_eq!(menu_title(c, t).chars().count(), n);
-        }
-    }
-
-    #[test]
-    fn menu_items_subsets() {
-        let f = ' ';
-        let only_cpu = MenuItems { cpu: true, temp: false };
-        let only_temp = MenuItems { cpu: false, temp: true };
-        assert_eq!(menu_title_with(Some(5.0), Some(48.0), only_cpu), format!("CPU {f}{f}5%"));
-        assert_eq!(menu_title_with(Some(5.0), Some(48.0), only_temp), format!("{f}48°"));
-        assert_eq!(menu_widest(only_cpu), "CPU 100%");
-        assert_eq!(menu_widest(MenuItems { cpu: false, temp: false }), MENU_TITLE_WIDEST);
-    }
-
-    #[test]
     fn temps_watts_minutes() {
-        assert_eq!(temp_short(Some(47.5)), "48°");
-        assert_eq!(temp_short(None), DASH);
         assert_eq!(temp(Some(71.7)), "72 °C");
         assert_eq!(temp(Some(f64::NAN)), DASH);
         assert_eq!(watts(Some(0.857)), "0.9 W");

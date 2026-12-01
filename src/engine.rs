@@ -39,7 +39,7 @@ pub mod pause {
 #[derive(Debug, Clone, Default)]
 pub struct UiUpdate {
     /// 菜单栏文字和告警级别（决定文字颜色）。
-    pub menu: Option<(String, Alert)>,
+    pub menu: Option<(view::MenuVals, Alert)>,
     pub panel: Option<Box<DashModel>>,
     pub desktop: Option<DeskModel>,
 }
@@ -88,7 +88,8 @@ pub struct Engine {
     paused: u8,
     /// 低电量模式下所有间隔加倍；selftest 时可关掉检测以测固定节奏。
     pub follow_low_power: bool,
-    last_menu: Option<((String, Alert), Instant)>,
+    last_menu: Option<((view::MenuVals, Alert), Instant)>,
+    lang: crate::i18n::Lang,
     menu_items: MenuItems,
     pending_menu: bool,
     last_panel: Option<DashModel>,
@@ -125,6 +126,7 @@ impl Engine {
             paused: 0,
             follow_low_power: true,
             last_menu: None,
+            lang: crate::i18n::Lang::En,
             menu_items: MenuItems::default(),
             pending_menu: false,
             last_panel: None,
@@ -206,6 +208,15 @@ impl Engine {
     }
 
     /// 菜单栏显示哪些指标；变了就尽快重发菜单栏文字。
+    /// 换语言：清掉上次发出的模型，下一轮整体重发。
+    pub fn set_lang(&mut self, l: crate::i18n::Lang) {
+        if self.lang != l {
+            self.lang = l;
+            self.last_panel = None;
+            self.last_desktop = None;
+        }
+    }
+
     pub fn set_menu_items(&mut self, items: MenuItems) {
         if self.menu_items != items {
             self.menu_items = items;
@@ -401,14 +412,14 @@ impl Engine {
         let Some(sink) = &self.sink else { return };
         let mut up = UiUpdate::default();
 
-        let title = (view::menu_title(&self.snap, self.menu_items), view::alert(&self.snap));
+        let title = (view::menu_vals(&self.snap, self.menu_items), view::alert(&self.snap));
         let changed = self.last_menu.as_ref().is_none_or(|(t, _)| *t != title);
         if changed || self.pending_menu {
             let too_soon = self.last_menu.as_ref().is_some_and(|(_, at)| now.duration_since(*at) < MENU_MIN_GAP);
             if too_soon {
                 self.pending_menu = true;
             } else if changed {
-                self.last_menu = Some((title.clone(), now));
+                self.last_menu = Some((title, now));
                 self.pending_menu = false;
                 up.menu = Some(title);
             } else {
@@ -417,7 +428,7 @@ impl Engine {
         }
 
         if self.mode.panel_open {
-            let p = dash::dash(&self.snap);
+            let p = dash::dash(&self.snap, self.lang);
             if self.last_panel.as_ref() != Some(&p) {
                 self.last_panel = Some(p.clone());
                 up.panel = Some(Box::new(p));
@@ -426,7 +437,7 @@ impl Engine {
 
         // 面板打开时桌面窗口暂停更新：两个窗口同时重绘时 Core Animation 的缓冲一起被弄脏，是内存峰值的来源（D-029）。
         if self.mode.desktop && !self.mode.panel_open {
-            let d = dash::desk(&self.snap);
+            let d = dash::desk(&self.snap, self.lang);
             if self.last_desktop.as_ref() != Some(&d) {
                 self.last_desktop = Some(d.clone());
                 up.desktop = Some(d);
