@@ -109,7 +109,11 @@ pub fn dedupe_ids(ids: &[String]) -> Vec<String> {
         .map(|id| {
             let c = seen.entry(id.as_str()).or_insert(0);
             *c += 1;
-            if *c == 1 { id.clone() } else { format!("{id}#{c}") }
+            if *c == 1 {
+                id.clone()
+            } else {
+                format!("{id}#{c}")
+            }
         })
         .collect()
 }

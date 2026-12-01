@@ -12,7 +12,10 @@ pub use app::{bench, post_update, run};
 
 use objc2::MainThreadOnly;
 use objc2::rc::Retained;
-use objc2_app_kit::{NSAutoresizingMaskOptions, NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView};
+use objc2_app_kit::{
+    NSAutoresizingMaskOptions, NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial,
+    NSVisualEffectState, NSVisualEffectView,
+};
 use objc2_foundation::{MainThreadMarker, NSRect};
 
 /// E：测量用，MACMON_FULL_REDRAW=1 时每次更新整体重绘（对照“只重绘变化的小区域”）。
@@ -52,7 +55,9 @@ fn vibrant(mtm: MainThreadMarker, frame: NSRect, radius: f64) -> Retained<NSVisu
         ca::set_corner_radius(&l, radius);
         ca::set_masks_to_bounds(&l, true);
     }
-    v.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable);
+    v.setAutoresizingMask(
+        NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable,
+    );
     let _: &NSView = &v;
     v
 }

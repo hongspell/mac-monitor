@@ -14,32 +14,35 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSApplicationDidChangeScreenParametersNotification,
-    NSAttributedStringNSStringDrawing, NSBackingStoreType, NSControlStateValueOff, NSControlStateValueOn,
-    NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSFont, NSFontAttributeName, NSMenu,
-    NSMenuItem, NSPanel, NSPopUpMenuWindowLevel, NSScreen, NSStatusBar, NSStatusItem, NSWindow,
-    NSWindowCollectionBehavior, NSWindowDidChangeOcclusionStateNotification, NSWindowOcclusionState,
-    NSWindowStyleMask, NSWorkspace, NSWorkspaceDidWakeNotification, NSWorkspaceScreensDidSleepNotification,
-    NSWorkspaceScreensDidWakeNotification, NSWorkspaceSessionDidBecomeActiveNotification,
-    NSWorkspaceSessionDidResignActiveNotification, NSWorkspaceWillSleepNotification,
+    NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate,
+    NSApplicationDidChangeScreenParametersNotification, NSAttributedStringNSStringDrawing,
+    NSBackingStoreType, NSControlStateValueOff, NSControlStateValueOn, NSEvent, NSEventMask,
+    NSEventModifierFlags, NSEventType, NSFont, NSFontAttributeName, NSMenu, NSMenuItem, NSPanel,
+    NSPopUpMenuWindowLevel, NSScreen, NSStatusBar, NSStatusItem, NSWindow,
+    NSWindowCollectionBehavior, NSWindowDidChangeOcclusionStateNotification,
+    NSWindowOcclusionState, NSWindowStyleMask, NSWorkspace, NSWorkspaceDidWakeNotification,
+    NSWorkspaceScreensDidSleepNotification, NSWorkspaceScreensDidWakeNotification,
+    NSWorkspaceSessionDidBecomeActiveNotification, NSWorkspaceSessionDidResignActiveNotification,
+    NSWorkspaceWillSleepNotification,
 };
 use objc2_foundation::{
-    MainThreadMarker, NSAttributedString, NSAttributedStringKey, NSDictionary, NSDistributedNotificationCenter,
-    NSNotification, NSNotificationCenter, NSNotificationName, NSObject, NSObjectProtocol, NSPoint, NSProcessInfo,
+    MainThreadMarker, NSAttributedString, NSAttributedStringKey, NSDictionary,
+    NSDistributedNotificationCenter, NSNotification, NSNotificationCenter, NSNotificationName,
+    NSObject, NSObjectProtocol, NSPoint, NSProcessInfo,
     NSProcessInfoThermalStateDidChangeNotification, NSRect, NSSize, NSString, ns_string,
 };
 
 use super::desktop::{self, DesktopView};
-use super::theme::{self, Style};
-use crate::i18n::{Key, Lang, LangPref, t, tf};
-use crate::view::MenuVals;
-use objc2_app_kit::{NSAppearanceCustomization, NSVisualEffectView};
 use super::panel::PanelView;
+use super::theme::{self, Style};
 use crate::engine::{UiUpdate, pause};
 use crate::format;
 use crate::geometry::{self, Rect};
+use crate::i18n::{Key, Lang, LangPref, t, tf};
 use crate::runtime::Runtime;
 use crate::sampler::temperature::ThermalLevel;
+use crate::view::MenuVals;
+use objc2_app_kit::{NSAppearanceCustomization, NSVisualEffectView};
 
 use crate::config::{self, Settings};
 use crate::view::Alert;
@@ -210,12 +213,18 @@ thread_local! {
 }
 
 /// 菜单栏文字：按当前风格分段设置字体和颜色（纯文字、固定宽度、不做动画）。告警时数字变琥珀/砖红，不发通知。
-fn menu_title(style: Style, v: &MenuVals, alert: Alert, p: &theme::Palette) -> Retained<NSAttributedString> {
+fn menu_title(
+    style: Style,
+    v: &MenuVals,
+    alert: Alert,
+    p: &theme::Palette,
+) -> Retained<NSAttributedString> {
     use objc2_app_kit::NSForegroundColorAttributeName;
     use objc2_foundation::NSMutableAttributedString;
     let size = NSFont::menuBarFontOfSize(0.0).pointSize();
     // SAFETY: 读取 AppKit 导出的属性键常量。
-    let (kf, kc): (&NSAttributedStringKey, &NSAttributedStringKey) = unsafe { (NSFontAttributeName, NSForegroundColorAttributeName) };
+    let (kf, kc): (&NSAttributedStringKey, &NSAttributedStringKey) =
+        unsafe { (NSFontAttributeName, NSForegroundColorAttributeName) };
     let lv = match alert {
         Alert::Normal => crate::insight::Level::Calm,
         Alert::Warn => crate::insight::Level::Warn,
@@ -230,18 +239,28 @@ fn menu_title(style: Style, v: &MenuVals, alert: Alert, p: &theme::Palette) -> R
         let attrs: Retained<NSDictionary<NSAttributedStringKey, AnyObject>> = match seg.color {
             Some(t) => {
                 let c = t.color();
-                NSDictionary::from_slices(&[kf, kc], &[f.as_ref() as &AnyObject, c.as_ref() as &AnyObject])
+                NSDictionary::from_slices(
+                    &[kf, kc],
+                    &[f.as_ref() as &AnyObject, c.as_ref() as &AnyObject],
+                )
             }
             None => NSDictionary::from_slices(&[kf], &[f.as_ref() as &AnyObject]),
         };
         // SAFETY: 属性值类型与键匹配（NSFont、NSColor）。
-        let part = unsafe { NSAttributedString::new_with_attributes(&NSString::from_str(&seg.text), &attrs) };
+        let part = unsafe {
+            NSAttributedString::new_with_attributes(&NSString::from_str(&seg.text), &attrs)
+        };
         out.appendAttributedString(&part);
     }
     Retained::into_super(out)
 }
 
-fn menu_item(mtm: MainThreadMarker, title: &str, action: Option<Sel>, target: Option<&AnyObject>) -> Retained<NSMenuItem> {
+fn menu_item(
+    mtm: MainThreadMarker,
+    title: &str,
+    action: Option<Sel>,
+    target: Option<&AnyObject>,
+) -> Retained<NSMenuItem> {
     // SAFETY: 动作方法都在 AppDelegate 里定义；目标由 APP 单例保活到进程结束。
     unsafe {
         let it = NSMenuItem::initWithTitle_action_keyEquivalent(
@@ -256,7 +275,11 @@ fn menu_item(mtm: MainThreadMarker, title: &str, action: Option<Sel>, target: Op
 }
 
 fn on_off(b: bool) -> isize {
-    if b { NSControlStateValueOn } else { NSControlStateValueOff }
+    if b {
+        NSControlStateValueOn
+    } else {
+        NSControlStateValueOff
+    }
 }
 
 impl AppDelegate {
@@ -288,7 +311,8 @@ impl AppDelegate {
     }
 
     fn lang(&self) -> Lang {
-        LangPref::from_u8(self.ivars().settings.get().lang).resolve(crate::i18n::system_language().as_deref())
+        LangPref::from_u8(self.ivars().settings.get().lang)
+            .resolve(crate::i18n::system_language().as_deref())
     }
 
     /// 设置菜单（右键菜单栏项，或点面板里的“⋯”）：按当前语言整份重建。
@@ -297,7 +321,10 @@ impl AppDelegate {
         let l = self.lang();
         let target: &AnyObject = self.as_ref();
         let menu = NSMenu::new(mtm);
-        let sub_choices = |title: &str, sel: Sel, opts: &[(u8, String)]| -> (Retained<NSMenuItem>, Vec<(u8, Retained<NSMenuItem>)>) {
+        let sub_choices = |title: &str,
+                           sel: Sel,
+                           opts: &[(u8, String)]|
+         -> (Retained<NSMenuItem>, Vec<(u8, Retained<NSMenuItem>)>) {
             let head = menu_item(mtm, title, None, None);
             let sub = NSMenu::new(mtm);
             let mut v = vec![];
@@ -310,17 +337,32 @@ impl AppDelegate {
             head.setSubmenu(Some(&sub));
             (head, v)
         };
-        let style_opts: Vec<(u8, String)> = Style::ALL.iter().map(|s| (s.to_u8(), t(l, s.key()).to_string())).collect();
-        let (style_head, styles) = sub_choices(&format!("{} / Style", t(Lang::Zh, Key::Style)), sel!(setStyle:), &style_opts);
+        let style_opts: Vec<(u8, String)> = Style::ALL
+            .iter()
+            .map(|s| (s.to_u8(), t(l, s.key()).to_string()))
+            .collect();
+        let (style_head, styles) = sub_choices(
+            &format!("{} / Style", t(Lang::Zh, Key::Style)),
+            sel!(setStyle:),
+            &style_opts,
+        );
         let (lang_head, langs) = sub_choices(
             &format!("{} / Language", t(Lang::Zh, Key::Language)),
             sel!(setLanguage:),
-            &[(0, t(l, Key::FollowSystem).to_string()), (1, "简体中文".to_string()), (2, "English".to_string())],
+            &[
+                (0, t(l, Key::FollowSystem).to_string()),
+                (1, "简体中文".to_string()),
+                (2, "English".to_string()),
+            ],
         );
         let (look_head, looks) = sub_choices(
             t(l, Key::Appearance),
             sel!(setAppearance:),
-            &[(0, t(l, Key::FollowSystem).to_string()), (1, t(l, Key::Light).to_string()), (2, t(l, Key::Dark).to_string())],
+            &[
+                (0, t(l, Key::FollowSystem).to_string()),
+                (1, t(l, Key::Light).to_string()),
+                (2, t(l, Key::Dark).to_string()),
+            ],
         );
         menu.addItem(&style_head);
         menu.addItem(&lang_head);
@@ -328,42 +370,95 @@ impl AppDelegate {
         menu.addItem(&NSMenuItem::separatorItem(mtm));
         let show = menu_item(mtm, t(l, Key::MenuShow), None, None);
         let sub = NSMenu::new(mtm);
-        let cpu = menu_item(mtm, t(l, Key::MenuCpu), Some(sel!(toggleMenuCPU:)), Some(target));
-        let temp = menu_item(mtm, t(l, Key::MenuTemp), Some(sel!(toggleMenuTemp:)), Some(target));
+        let cpu = menu_item(
+            mtm,
+            t(l, Key::MenuCpu),
+            Some(sel!(toggleMenuCPU:)),
+            Some(target),
+        );
+        let temp = menu_item(
+            mtm,
+            t(l, Key::MenuTemp),
+            Some(sel!(toggleMenuTemp:)),
+            Some(target),
+        );
         sub.addItem(&cpu);
         sub.addItem(&temp);
         show.setSubmenu(Some(&sub));
         menu.addItem(&show);
-        let desk = menu_item(mtm, t(l, Key::ShowDesktop), Some(sel!(toggleDesktop:)), Some(target));
+        let desk = menu_item(
+            mtm,
+            t(l, Key::ShowDesktop),
+            Some(sel!(toggleDesktop:)),
+            Some(target),
+        );
         menu.addItem(&desk);
-        let edit = menu_item(mtm, t(l, Key::EditDesktop), Some(sel!(toggleEditPosition:)), Some(target));
+        let edit = menu_item(
+            mtm,
+            t(l, Key::EditDesktop),
+            Some(sel!(toggleEditPosition:)),
+            Some(target),
+        );
         menu.addItem(&edit);
-        let opts: Vec<(u8, String)> = crate::scheduler::REFRESH_CHOICES.iter().map(|s| (*s, tf(l, Key::SecondsFmt, &[&s.to_string()]))).collect();
+        let opts: Vec<(u8, String)> = crate::scheduler::REFRESH_CHOICES
+            .iter()
+            .map(|s| (*s, tf(l, Key::SecondsFmt, &[&s.to_string()])))
+            .collect();
         let (rf, refresh) = sub_choices(t(l, Key::Refresh), sel!(setRefresh:), &opts);
         menu.addItem(&rf);
-        let login = menu_item(mtm, t(l, Key::LaunchAtLogin), Some(sel!(toggleLogin:)), Some(target));
+        let login = menu_item(
+            mtm,
+            t(l, Key::LaunchAtLogin),
+            Some(sel!(toggleLogin:)),
+            Some(target),
+        );
         menu.addItem(&login);
         menu.addItem(&NSMenuItem::separatorItem(mtm));
         // SAFETY: terminate: 由 NSApplication 实现，目标为 nil 时沿响应链找到它。
         let quit = unsafe {
-            NSMenuItem::initWithTitle_action_keyEquivalent(NSMenuItem::alloc(mtm), &NSString::from_str(t(l, Key::Quit)), Some(sel!(terminate:)), ns_string!("q"))
+            NSMenuItem::initWithTitle_action_keyEquivalent(
+                NSMenuItem::alloc(mtm),
+                &NSString::from_str(t(l, Key::Quit)),
+                Some(sel!(terminate:)),
+                ns_string!("q"),
+            )
         };
         menu.addItem(&quit);
         *self.ivars().menu.borrow_mut() = Some(menu);
-        *self.ivars().items.borrow_mut() = Some(MenuRefs { styles, langs, looks, cpu, temp, desktop: desk, edit, refresh, login });
+        *self.ivars().items.borrow_mut() = Some(MenuRefs {
+            styles,
+            langs,
+            looks,
+            cpu,
+            temp,
+            desktop: desk,
+            edit,
+            refresh,
+            login,
+        });
         self.refresh_menu_state();
     }
 
     /// 菜单栏文字（按风格）和固定宽度。
     fn refresh_title(&self) {
         let mtm = self.mtm();
-        let Some(item) = self.ivars().item.get() else { return };
+        let Some(item) = self.ivars().item.get() else {
+            return;
+        };
         let st = self.ivars().settings.get();
         item.setLength(menu_width(self.style(), st.menu));
         if let Some(button) = item.button(mtm) {
             let (v, a) = *self.ivars().title.borrow();
             let p = theme::palette_for(&button.effectiveAppearance());
-            button.setAttributedTitle(&menu_title(self.style(), &MenuVals { items: st.menu, ..v }, a, p));
+            button.setAttributedTitle(&menu_title(
+                self.style(),
+                &MenuVals {
+                    items: st.menu,
+                    ..v
+                },
+                a,
+                p,
+            ));
         }
     }
 
@@ -392,7 +487,8 @@ impl AppDelegate {
         self.ivars().runtime.set_lang(self.lang());
 
         // 菜单栏项：宽度按当前风格和显示项的最宽文本固定，只在设置改变时重算。
-        let item = NSStatusBar::systemStatusBar().statusItemWithLength(menu_width(self.style(), st.menu));
+        let item =
+            NSStatusBar::systemStatusBar().statusItemWithLength(menu_width(self.style(), st.menu));
         if let Some(button) = item.button(mtm) {
             // SAFETY: 目标是 self（由 APP 单例保活），动作方法已在上面定义。
             unsafe {
@@ -402,7 +498,13 @@ impl AppDelegate {
             button.sendActionOn(NSEventMask::LeftMouseUp | NSEventMask::RightMouseUp);
         }
         let _ = self.ivars().item.set(item);
-        *self.ivars().title.borrow_mut() = (MenuVals { items: st.menu, ..MenuVals::default() }, Alert::Normal);
+        *self.ivars().title.borrow_mut() = (
+            MenuVals {
+                items: st.menu,
+                ..MenuVals::default()
+            },
+            Alert::Normal,
+        );
         self.refresh_title();
         self.ivars().runtime.set_menu_items(st.menu);
         self.ivars().runtime.set_refresh(st.refresh);
@@ -490,17 +592,25 @@ impl AppDelegate {
             });
             let period = if panel { 2 } else { 3 };
             let when = dispatch2::DispatchTime::try_from(std::time::Duration::from_secs(period));
-            let _ = dispatch2::DispatchQueue::main().after(when.unwrap_or(dispatch2::DispatchTime::NOW), move || tick(n + 1, panel, lang, items));
+            let _ = dispatch2::DispatchQueue::main()
+                .after(when.unwrap_or(dispatch2::DispatchTime::NOW), move || {
+                    tick(n + 1, panel, lang, items)
+                });
         }
         tick(0, panel, lang, items);
         let when = dispatch2::DispatchTime::try_from(std::time::Duration::from_secs(secs + 2));
-        let _ = dispatch2::DispatchQueue::main().after(when.unwrap_or(dispatch2::DispatchTime::NOW), || std::process::exit(0));
+        let _ = dispatch2::DispatchQueue::main()
+            .after(when.unwrap_or(dispatch2::DispatchTime::NOW), || {
+                std::process::exit(0)
+            });
     }
 
     /// 桌面窗口位置：给了 `origin` 就用它，否则保持当前位置；最后拉回屏幕可见区内。
     fn place_desktop(&self, origin: Option<(f64, f64)>) {
         let mtm = self.mtm();
-        let Some(w) = self.ivars().desktop_window.get() else { return };
+        let Some(w) = self.ivars().desktop_window.get() else {
+            return;
+        };
         let screens: Vec<Rect> = NSScreen::screens(mtm)
             .iter()
             .map(|s| {
@@ -524,13 +634,21 @@ impl AppDelegate {
 
     /// 桌面窗口的材质（方案 D 要按位置重新裁壁纸）。
     fn refresh_desk_material(&self) {
-        if let (Some(v), Some(e)) = (self.ivars().desktop_view.get(), self.ivars().desktop_effect.get()) {
+        if let (Some(v), Some(e)) = (
+            self.ivars().desktop_view.get(),
+            self.ivars().desktop_effect.get(),
+        ) {
             v.refresh_material(e);
         }
     }
 
     fn set_editing(&self, on: bool) {
-        let (Some(w), Some(v)) = (self.ivars().desktop_window.get(), self.ivars().desktop_view.get()) else { return };
+        let (Some(w), Some(v)) = (
+            self.ivars().desktop_window.get(),
+            self.ivars().desktop_view.get(),
+        ) else {
+            return;
+        };
         if on && !self.ivars().settings.get().desktop {
             return;
         }
@@ -581,9 +699,11 @@ impl AppDelegate {
                     v.did_open();
                 }
             }
-            if let (Some(w), Some(e), Some(v)) =
-                (self.ivars().desktop_window.get(), self.ivars().desktop_effect.get(), self.ivars().desktop_view.get())
-                && let Some(size) = v.set_style(s)
+            if let (Some(w), Some(e), Some(v)) = (
+                self.ivars().desktop_window.get(),
+                self.ivars().desktop_effect.get(),
+                self.ivars().desktop_view.get(),
+            ) && let Some(size) = v.set_style(s)
             {
                 desktop::resize(w, e, v, size);
                 self.place_desktop(None);
@@ -644,7 +764,9 @@ impl AppDelegate {
 
     /// 遮挡状态变化：通知引擎启停桌面窗口专用的采集；重新可见时补画一次。
     fn update_desktop_visibility(&self) {
-        let Some(w) = self.ivars().desktop_window.get() else { return };
+        let Some(w) = self.ivars().desktop_window.get() else {
+            return;
+        };
         let visible = FORCE_DESKTOP_VISIBLE.with(|f| f.get())
             || (w.isVisible() && w.occlusionState().contains(NSWindowOcclusionState::Visible));
         if visible == self.ivars().desktop_visible.get() {
@@ -742,7 +864,9 @@ impl AppDelegate {
             SCREEN_UNLOCKED => (pause::LOCKED, false),
             _ => return,
         };
-        crate::log::trace(&format!("system event {name}: pause reason {reason} = {on}"));
+        crate::log::trace(&format!(
+            "system event {name}: pause reason {reason} = {on}"
+        ));
         if on {
             self.close_panel();
         }
@@ -758,16 +882,25 @@ impl AppDelegate {
     }
 
     fn toggle_panel(&self) {
-        if self.panel_shown() { self.close_panel() } else { self.open_panel() }
+        if self.panel_shown() {
+            self.close_panel()
+        } else {
+            self.open_panel()
+        }
     }
 
     /// 菜单栏项在屏幕上的矩形；取不到时退回鼠标位置。
     fn anchor_rect(&self) -> NSRect {
         let mtm = self.mtm();
-        let from_button = self.ivars().item.get().and_then(|i| i.button(mtm)).and_then(|b| {
-            let w = b.window()?;
-            Some(w.convertRectToScreen(b.convertRect_toView(b.bounds(), None)))
-        });
+        let from_button = self
+            .ivars()
+            .item
+            .get()
+            .and_then(|i| i.button(mtm))
+            .and_then(|b| {
+                let w = b.window()?;
+                Some(w.convertRectToScreen(b.convertRect_toView(b.bounds(), None)))
+            });
         from_button.unwrap_or_else(|| {
             let p = NSEvent::mouseLocation();
             NSRect::new(NSPoint::new(p.x - 1.0, p.y - 1.0), NSSize::new(2.0, 2.0))
@@ -777,7 +910,9 @@ impl AppDelegate {
     /// 面板顶边贴在菜单栏项下方，水平居中，限制在屏幕可见区域内。
     fn position_panel(&self) {
         let mtm = self.mtm();
-        let (Some(w), Some(view)) = (self.ivars().window.get(), self.ivars().panel.get()) else { return };
+        let (Some(w), Some(view)) = (self.ivars().window.get(), self.ivars().panel.get()) else {
+            return;
+        };
         let a = self.ivars().anchor.get();
         let size = NSSize::new(view.width(), view.height());
         let screen = NSScreen::screens(mtm)
@@ -791,14 +926,19 @@ impl AppDelegate {
         let mut top = a.origin.y - 4.0;
         if let Some(sc) = screen {
             let v = sc.visibleFrame();
-            x = x.clamp(v.origin.x + 4.0, (v.origin.x + v.size.width - size.width - 4.0).max(v.origin.x));
+            x = x.clamp(
+                v.origin.x + 4.0,
+                (v.origin.x + v.size.width - size.width - 4.0).max(v.origin.x),
+            );
             top = top.min(v.origin.y + v.size.height);
         }
         w.setFrame_display(NSRect::new(NSPoint::new(x, top - size.height), size), true);
     }
 
     fn open_panel(&self) {
-        let Some(w) = self.ivars().window.get() else { return };
+        let Some(w) = self.ivars().window.get() else {
+            return;
+        };
         self.ivars().runtime.set_panel_open(true);
         self.ivars().anchor.set(self.anchor_rect());
         self.position_panel();
@@ -854,7 +994,9 @@ impl AppDelegate {
     fn show_menu_from_item(&self) {
         let mtm = self.mtm();
         let menu = self.ivars().menu.borrow().clone();
-        let (Some(item), Some(menu)) = (self.ivars().item.get(), menu) else { return };
+        let (Some(item), Some(menu)) = (self.ivars().item.get(), menu) else {
+            return;
+        };
         self.close_panel();
         // 临时挂上菜单并模拟点击，系统负责定位；关闭后摘掉，左键仍然打开面板。
         item.setMenu(Some(&menu));
@@ -886,7 +1028,16 @@ impl AppDelegate {
 }
 
 fn menu_width(style: Style, items: format::MenuItems) -> f64 {
-    (menu_title(style, &theme::menu_widest(items), Alert::Normal, &theme::DARK).size().width + 12.0).ceil()
+    (menu_title(
+        style,
+        &theme::menu_widest(items),
+        Alert::Normal,
+        &theme::DARK,
+    )
+    .size()
+    .width
+        + 12.0)
+        .ceil()
 }
 
 /// 面板内容高度变了（展开/收起卡片）：窗口重新定位，顶边不动。
@@ -913,44 +1064,60 @@ pub(super) fn show_options_from_panel(view: &objc2_app_kit::NSView, at: NSPoint)
 
 /// 测量用：MACMON_STYLE_CYCLE=N 时每 2 秒切换一次风格，共 N 次（检查切换后图层是否释放、内存是否增长）。
 fn style_cycle_if_requested() {
-    let Some(n) = std::env::var("MACMON_STYLE_CYCLE").ok().and_then(|v| v.parse::<u32>().ok()) else { return };
+    let Some(n) = std::env::var("MACMON_STYLE_CYCLE")
+        .ok()
+        .and_then(|v| v.parse::<u32>().ok())
+    else {
+        return;
+    };
     fn step(left: u32) {
         if left == 0 {
             crate::log::trace("style cycle done");
             return;
         }
         let when = dispatch2::DispatchTime::try_from(std::time::Duration::from_secs(2));
-        let _ = dispatch2::DispatchQueue::main().after(when.unwrap_or(dispatch2::DispatchTime::NOW), move || {
-            APP.with(|a| {
-                if let Some(d) = a.get() {
-                    let mut s = d.ivars().settings.get();
-                    s.style = (s.style + 1) % 3;
-                    d.change_settings_volatile(s);
-                }
-            });
-            step(left - 1);
-        });
+        let _ = dispatch2::DispatchQueue::main().after(
+            when.unwrap_or(dispatch2::DispatchTime::NOW),
+            move || {
+                APP.with(|a| {
+                    if let Some(d) = a.get() {
+                        let mut s = d.ivars().settings.get();
+                        s.style = (s.style + 1) % 3;
+                        d.change_settings_volatile(s);
+                    }
+                });
+                step(left - 1);
+            },
+        );
     }
     step(n);
 }
 
 /// 开发用：设了 MACMON_SNAPSHOT=<文件> 时，面板打开 1.5 秒后把它的图层树（含动画图层的最终状态）存成 PNG。
 fn snapshot_if_requested() {
-    let Ok(path) = std::env::var("MACMON_SNAPSHOT") else { return };
-    let ms = std::env::var("MACMON_SNAPSHOT_DELAY_MS").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(1500);
+    let Ok(path) = std::env::var("MACMON_SNAPSHOT") else {
+        return;
+    };
+    let ms = std::env::var("MACMON_SNAPSHOT_DELAY_MS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(1500);
     let when = dispatch2::DispatchTime::try_from(std::time::Duration::from_millis(ms));
-    let _ = dispatch2::DispatchQueue::main().after(when.unwrap_or(dispatch2::DispatchTime::NOW), move || {
-        APP.with(|a| {
-            if let Some(d) = a.get()
-                && let Some(w) = d.ivars().window.get()
-                && w.isVisible()
-                && let Some(v) = d.ivars().panel.get()
-            {
-                let r = super::preview::snapshot_layer(v, std::path::Path::new(&path));
-                crate::log::trace(&format!("snapshot {path}: {r:?}"));
-            }
-        });
-    });
+    let _ = dispatch2::DispatchQueue::main().after(
+        when.unwrap_or(dispatch2::DispatchTime::NOW),
+        move || {
+            APP.with(|a| {
+                if let Some(d) = a.get()
+                    && let Some(w) = d.ivars().window.get()
+                    && w.isVisible()
+                    && let Some(v) = d.ivars().panel.get()
+                {
+                    let r = super::preview::snapshot_layer(v, std::path::Path::new(&path));
+                    crate::log::trace(&format!("snapshot {path}: {r:?}"));
+                }
+            });
+        },
+    );
 }
 
 /// 从任意线程调用：把更新投递到主线程。
@@ -967,8 +1134,14 @@ pub fn post_update(up: UiUpdate) {
 /// 进入界面模式；不返回。`open_panel`、`force_desktop` 只供资源测量：
 /// 启动后自动打开详情面板；把桌面窗口当作一直可见。
 /// `--bench-material <方案> <panel|desktop> <秒数>`。
-pub fn bench(runtime_factory: impl FnOnce() -> Runtime, scheme: &str, surface: &str, secs: u64) -> Result<(), String> {
-    let mat = theme::Material::parse(scheme).ok_or_else(|| format!("未知方案：{scheme}（A|B|C|D）"))?;
+pub fn bench(
+    runtime_factory: impl FnOnce() -> Runtime,
+    scheme: &str,
+    surface: &str,
+    secs: u64,
+) -> Result<(), String> {
+    let mat =
+        theme::Material::parse(scheme).ok_or_else(|| format!("未知方案：{scheme}（A|B|C|D）"))?;
     let panel = match surface {
         "panel" => true,
         "desktop" => false,
@@ -993,7 +1166,11 @@ pub fn run(runtime_factory: impl FnOnce() -> Runtime, open_panel: bool, force_de
     if let Ok(a) = std::env::var("MACMON_APPEARANCE") {
         // SAFETY: 读取 AppKit 导出的外观名常量。
         let name = unsafe {
-            if a == "light" { objc2_app_kit::NSAppearanceNameAqua } else { objc2_app_kit::NSAppearanceNameDarkAqua }
+            if a == "light" {
+                objc2_app_kit::NSAppearanceNameAqua
+            } else {
+                objc2_app_kit::NSAppearanceNameDarkAqua
+            }
         };
         if let Some(ap) = objc2_app_kit::NSAppearance::appearanceNamed(name) {
             objc2_app_kit::NSAppearanceCustomization::setAppearance(&*app, Some(&ap));
@@ -1006,15 +1183,21 @@ pub fn run(runtime_factory: impl FnOnce() -> Runtime, open_panel: bool, force_de
     });
     if open_panel {
         // MACMON_PANEL_DELAY（秒）：测量时让启动阶段先过去再打开面板，默认 1 秒。
-        let delay = std::env::var("MACMON_PANEL_DELAY").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(1);
+        let delay = std::env::var("MACMON_PANEL_DELAY")
+            .ok()
+            .and_then(|v| v.parse::<u64>().ok())
+            .unwrap_or(1);
         let when = dispatch2::DispatchTime::try_from(std::time::Duration::from_secs(delay));
-        let _ = dispatch2::DispatchQueue::main().after(when.unwrap_or(dispatch2::DispatchTime::NOW), || {
-            APP.with(|a| {
-                if let Some(d) = a.get() {
-                    d.toggle_panel();
-                }
-            });
-        });
+        let _ = dispatch2::DispatchQueue::main().after(
+            when.unwrap_or(dispatch2::DispatchTime::NOW),
+            || {
+                APP.with(|a| {
+                    if let Some(d) = a.get() {
+                        d.toggle_panel();
+                    }
+                });
+            },
+        );
     }
     app.run();
 }

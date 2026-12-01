@@ -24,7 +24,10 @@ pub fn io_rate(prev: (u64, u64), cur: (u64, u64), dt: f64) -> Option<DiskIoSnap>
     }
     let r = cur.0.checked_sub(prev.0)?;
     let w = cur.1.checked_sub(prev.1)?;
-    Some(DiskIoSnap { read_rate: r as f64 / dt, write_rate: w as f64 / dt })
+    Some(DiskIoSnap {
+        read_rate: r as f64 / dt,
+        write_rate: w as f64 / dt,
+    })
 }
 
 pub struct DiskIoCollector {
@@ -35,7 +38,11 @@ pub struct DiskIoCollector {
 
 impl DiskIoCollector {
     pub fn new() -> DiskIoCollector {
-        DiskIoCollector { drivers: Vec::new(), samples: 0, prev: None }
+        DiskIoCollector {
+            drivers: Vec::new(),
+            samples: 0,
+            prev: None,
+        }
     }
 
     pub fn reset(&mut self) {
@@ -73,7 +80,9 @@ impl DiskIoCollector {
         let prev = self.prev.replace((now, n, cur));
         match prev {
             // 驱动数量变了（插拔磁盘），总和不可比，重建基线。
-            Some((t0, pn, p)) if pn == n => Ok(io_rate(p, cur, now.duration_since(t0).as_secs_f64())),
+            Some((t0, pn, p)) if pn == n => {
+                Ok(io_rate(p, cur, now.duration_since(t0).as_secs_f64()))
+            }
             _ => Ok(None),
         }
     }
@@ -85,10 +94,18 @@ mod tests {
 
     #[test]
     fn rate_and_resets() {
-        assert_eq!(io_rate((100, 50), (2100, 50), 2.0), Some(DiskIoSnap { read_rate: 1000.0, write_rate: 0.0 }));
+        assert_eq!(
+            io_rate((100, 50), (2100, 50), 2.0),
+            Some(DiskIoSnap {
+                read_rate: 1000.0,
+                write_rate: 0.0
+            })
+        );
         assert_eq!(io_rate((100, 50), (50, 60), 1.0), None, "计数倒退");
         assert_eq!(io_rate((0, 0), (10, 10), 0.01), None, "间隔太短");
-        assert!(io_rate((0, 0), (1 << 40, 0), 1.0).is_some_and(|s| s.read_rate == (1u64 << 40) as f64));
+        assert!(
+            io_rate((0, 0), (1 << 40, 0), 1.0).is_some_and(|s| s.read_rate == (1u64 << 40) as f64)
+        );
     }
 
     #[test]
@@ -98,6 +115,10 @@ mod tests {
         assert!(matches!(c.sample(), Ok(None)));
         std::thread::sleep(std::time::Duration::from_millis(300));
         let s = c.sample();
-        assert!(s.as_ref().is_ok_and(|s| s.as_ref().is_some_and(|s| s.read_rate >= 0.0)), "{s:?}");
+        assert!(
+            s.as_ref()
+                .is_ok_and(|s| s.as_ref().is_some_and(|s| s.read_rate >= 0.0)),
+            "{s:?}"
+        );
     }
 }

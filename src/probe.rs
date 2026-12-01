@@ -17,7 +17,12 @@ pub fn run() -> Value {
     root.insert("probe_version".into(), json!(1));
     root.insert(
         "unix_time".into(),
-        json!(SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)),
+        json!(
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0)
+        ),
     );
     root.insert("machine".into(), machine());
     root.insert("cpu_topology".into(), cpu_topology());
@@ -26,7 +31,10 @@ pub fn run() -> Value {
     root.insert("gpu".into(), gpu_section());
     root.insert("battery".into(), battery_section());
     let pi = NSProcessInfo::processInfo();
-    root.insert("thermal_state".into(), json!(thermal_state_name(pi.thermalState())));
+    root.insert(
+        "thermal_state".into(),
+        json!(thermal_state_name(pi.thermalState())),
+    );
     root.insert("low_power_mode".into(), json!(pi.isLowPowerModeEnabled()));
     root.insert("probe_ms".into(), json!(started.elapsed().as_millis()));
     let mut v = Value::Object(root);
@@ -95,7 +103,14 @@ fn cpu_topology() -> Value {
         for child in cpus.children("IODeviceTree") {
             let mut m = Map::new();
             m.insert("name".into(), json!(child.name()));
-            for key in ["cluster-type", "logical-cpu-id", "cpu-id", "logical-cluster-id", "cluster-id", "reg"] {
+            for key in [
+                "cluster-type",
+                "logical-cpu-id",
+                "cpu-id",
+                "logical-cluster-id",
+                "cluster-id",
+                "reg",
+            ] {
                 if let Some(v) = child.property(key) {
                     m.insert(key.into(), cf::to_json(&v));
                 }
@@ -165,8 +180,12 @@ fn smc_section() -> Value {
             continue;
         };
         let name = smc::fourcc_to_string(key);
-        let Some(info) = smc.key_info(key) else { continue };
-        *type_hist.entry(smc::fourcc_to_string(info.kind)).or_default() += 1;
+        let Some(info) = smc.key_info(key) else {
+            continue;
+        };
+        *type_hist
+            .entry(smc::fourcc_to_string(info.kind))
+            .or_default() += 1;
         let first = name.as_bytes().first().copied();
         if info.kind == flt && (first == Some(b'T') || first == Some(b'P')) {
             let value = smc.read(key).and_then(|(i, b)| smc::decode(i.kind, &b));
@@ -186,7 +205,9 @@ fn smc_section() -> Value {
 
     // 单独按名字读几个关心的键，并测单次读取耗时。
     let mut named = Map::new();
-    for k in ["PSTR", "PDTR", "PPBR", "PHPC", "PZ0E", "B0TE", "B0AV", "B0AC"] {
+    for k in [
+        "PSTR", "PDTR", "PPBR", "PHPC", "PZ0E", "B0TE", "B0AV", "B0AC",
+    ] {
         let t = Instant::now();
         let r = smc::fourcc(k).and_then(|key| smc.read(key));
         let us = t.elapsed().as_micros();
@@ -224,7 +245,9 @@ fn gpu_section() -> Value {
     let list: Vec<Value> = iokit::matching_services("IOAccelerator")
         .iter()
         .map(|svc| {
-            let stats = svc.property("PerformanceStatistics").map(|v| cf::to_json(&v));
+            let stats = svc
+                .property("PerformanceStatistics")
+                .map(|v| cf::to_json(&v));
             let keys: Vec<String> = match &stats {
                 Some(Value::Object(m)) => m.keys().cloned().collect(),
                 _ => Vec::new(),
@@ -244,7 +267,10 @@ fn gpu_section() -> Value {
 
 fn battery_section() -> Value {
     let regs = iokit::matching_services("AppleSmartBattery");
-    let registry = regs.first().and_then(|b| b.properties()).map(|d| cf::dict_to_json(&d));
+    let registry = regs
+        .first()
+        .and_then(|b| b.properties())
+        .map(|d| cf::dict_to_json(&d));
     let (keys, selected, has_temp) = match &registry {
         Some(Value::Object(m)) => {
             let mut sel = Map::new();
@@ -273,7 +299,11 @@ fn battery_section() -> Value {
                     sel.insert(k.into(), v.clone());
                 }
             }
-            (m.keys().cloned().collect::<Vec<_>>(), Value::Object(sel), m.contains_key("Temperature"))
+            (
+                m.keys().cloned().collect::<Vec<_>>(),
+                Value::Object(sel),
+                m.contains_key("Temperature"),
+            )
         }
         _ => (Vec::new(), Value::Null, false),
     };
@@ -284,6 +314,60 @@ fn battery_section() -> Value {
         "registry_selected": selected,
         "registry_full": registry,
         "power_sources": power::power_sources(),
+    })
+}
+
+/// 从探测 JSON 里取出 (id, 读数) 列表。
+fn extract(v: &Value, section: &str, list: &str, id_key: &str) -> Vec<(String, Option<f64>)> {
+    v[section][list]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .map(|s| {
+                    (
+                        s[id_key].as_str().unwrap_or("").to_string(),
+                        s["value_c"].as_f64(),
+                    )
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+pub fn compare(idle: &Value, load: &Value) -> Value {
+    let hid = thermal::compare(
+        "hid",
+        &extract(idle, "hid_temperature", "sensors", "id"),
+        &extract(load, "hid_temperature", "sensors", "id"),
+        classify_hid,
+    );
+    let smc = thermal::compare(
+        "smc",
+        &extract(idle, "smc", "temperature_keys", "key"),
+        &extract(load, "smc", "temperature_keys", "key"),
+        classify_smc,
+    );
+    let summarize = |rows: &[thermal::CompareRow]| {
+        let mut m = Map::new();
+        for v in [
+            thermal::Verdict::Responsive,
+            thermal::Verdict::Weak,
+            thermal::Verdict::Static,
+            thermal::Verdict::Invalid,
+        ] {
+            let name = serde_json::to_value(v).unwrap_or(Value::Null);
+            let n = rows.iter().filter(|r| r.verdict == v).count();
+            m.insert(name.as_str().unwrap_or("?").to_string(), json!(n));
+        }
+        Value::Object(m)
+    };
+    json!({
+        "hid_summary": summarize(&hid),
+        "smc_summary": summarize(&smc),
+        "hid": hid,
+        "smc": smc,
+        "thermal_state": { "idle": idle["thermal_state"], "load": load["thermal_state"] },
+        "smc_named_keys": { "idle": idle["smc"]["named_keys"], "load": load["smc"]["named_keys"] },
     })
 }
 
@@ -312,48 +396,4 @@ mod tests {
             assert!((0.5..200.0).contains(&p), "PSTR = {p} W 超出合理范围");
         }
     }
-}
-
-/// 从探测 JSON 里取出 (id, 读数) 列表。
-fn extract(v: &Value, section: &str, list: &str, id_key: &str) -> Vec<(String, Option<f64>)> {
-    v[section][list]
-        .as_array()
-        .map(|a| {
-            a.iter()
-                .map(|s| (s[id_key].as_str().unwrap_or("").to_string(), s["value_c"].as_f64()))
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-pub fn compare(idle: &Value, load: &Value) -> Value {
-    let hid = thermal::compare(
-        "hid",
-        &extract(idle, "hid_temperature", "sensors", "id"),
-        &extract(load, "hid_temperature", "sensors", "id"),
-        classify_hid,
-    );
-    let smc = thermal::compare(
-        "smc",
-        &extract(idle, "smc", "temperature_keys", "key"),
-        &extract(load, "smc", "temperature_keys", "key"),
-        classify_smc,
-    );
-    let summarize = |rows: &[thermal::CompareRow]| {
-        let mut m = Map::new();
-        for v in [thermal::Verdict::Responsive, thermal::Verdict::Weak, thermal::Verdict::Static, thermal::Verdict::Invalid] {
-            let name = serde_json::to_value(v).unwrap_or(Value::Null);
-            let n = rows.iter().filter(|r| r.verdict == v).count();
-            m.insert(name.as_str().unwrap_or("?").to_string(), json!(n));
-        }
-        Value::Object(m)
-    };
-    json!({
-        "hid_summary": summarize(&hid),
-        "smc_summary": summarize(&smc),
-        "hid": hid,
-        "smc": smc,
-        "thermal_state": { "idle": idle["thermal_state"], "load": load["thermal_state"] },
-        "smc_named_keys": { "idle": idle["smc"]["named_keys"], "load": load["smc"]["named_keys"] },
-    })
 }

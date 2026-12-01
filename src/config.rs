@@ -31,7 +31,14 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { menu: MenuItems::default(), desktop: true, refresh: REFRESH_DEFAULT, style: 0, lang: 0, appearance: 0 }
+        Settings {
+            menu: MenuItems::default(),
+            desktop: true,
+            refresh: REFRESH_DEFAULT,
+            style: 0,
+            lang: 0,
+            appearance: 0,
+        }
     }
 }
 
@@ -56,11 +63,19 @@ fn has(d: &NSUserDefaults, k: &str) -> bool {
 }
 
 fn get_bool(d: &NSUserDefaults, k: &str, default: bool) -> bool {
-    if has(d, k) { d.boolForKey(&NSString::from_str(k)) } else { default }
+    if has(d, k) {
+        d.boolForKey(&NSString::from_str(k))
+    } else {
+        default
+    }
 }
 
 fn get_small(d: &NSUserDefaults, k: &str) -> u8 {
-    if has(d, k) { u8::try_from(d.integerForKey(&NSString::from_str(k)).clamp(0, 2)).unwrap_or(0) } else { 0 }
+    if has(d, k) {
+        u8::try_from(d.integerForKey(&NSString::from_str(k)).clamp(0, 2)).unwrap_or(0)
+    } else {
+        0
+    }
 }
 
 pub fn load_from(d: &NSUserDefaults) -> Settings {
@@ -71,7 +86,10 @@ pub fn load_from(d: &NSUserDefaults) -> Settings {
         def.refresh
     };
     Settings {
-        menu: MenuItems { cpu: get_bool(d, K_MENU_CPU, def.menu.cpu), temp: get_bool(d, K_MENU_TEMP, def.menu.temp) },
+        menu: MenuItems {
+            cpu: get_bool(d, K_MENU_CPU, def.menu.cpu),
+            temp: get_bool(d, K_MENU_TEMP, def.menu.temp),
+        },
         desktop: get_bool(d, K_DESKTOP, def.desktop),
         refresh,
         style: get_small(d, K_STYLE),
@@ -102,7 +120,8 @@ pub fn save(s: &Settings) {
 /// 开发/测量用的隐藏设置：数据区材质方案（A/B/C/D），没有菜单项。
 pub fn material() -> Option<String> {
     let d = NSUserDefaults::standardUserDefaults();
-    d.stringForKey(&NSString::from_str("Material")).map(|s| s.to_string())
+    d.stringForKey(&NSString::from_str("Material"))
+        .map(|s| s.to_string())
 }
 
 pub fn desktop_origin() -> Option<(f64, f64)> {
@@ -110,7 +129,10 @@ pub fn desktop_origin() -> Option<(f64, f64)> {
     if !has(&d, K_DESKTOP_X) || !has(&d, K_DESKTOP_Y) {
         return None;
     }
-    let (x, y) = (d.doubleForKey(&NSString::from_str(K_DESKTOP_X)), d.doubleForKey(&NSString::from_str(K_DESKTOP_Y)));
+    let (x, y) = (
+        d.doubleForKey(&NSString::from_str(K_DESKTOP_X)),
+        d.doubleForKey(&NSString::from_str(K_DESKTOP_Y)),
+    );
     (x.is_finite() && y.is_finite()).then_some((x, y))
 }
 
@@ -127,12 +149,37 @@ mod tests {
 
     #[test]
     fn sanitize_keeps_one_menu_item_and_valid_refresh() {
-        let s = Settings { menu: MenuItems { cpu: false, temp: false }, desktop: false, refresh: 1, style: 9, lang: 1, appearance: 2 }.sanitized();
-        assert_eq!((s.style, s.lang, s.appearance), (0, 1, 2), "越界的风格回默认");
+        let s = Settings {
+            menu: MenuItems {
+                cpu: false,
+                temp: false,
+            },
+            desktop: false,
+            refresh: 1,
+            style: 9,
+            lang: 1,
+            appearance: 2,
+        }
+        .sanitized();
+        assert_eq!(
+            (s.style, s.lang, s.appearance),
+            (0, 1, 2),
+            "越界的风格回默认"
+        );
         assert_eq!(s.menu, MenuItems::default());
         assert_eq!(s.refresh, 3);
         assert!(!s.desktop);
-        let ok = Settings { menu: MenuItems { cpu: false, temp: true }, desktop: true, refresh: 10, style: 2, lang: 2, appearance: 1 };
+        let ok = Settings {
+            menu: MenuItems {
+                cpu: false,
+                temp: true,
+            },
+            desktop: true,
+            refresh: 10,
+            style: 2,
+            lang: 2,
+            appearance: 1,
+        };
         assert_eq!(ok.sanitized(), ok);
     }
 
@@ -140,12 +187,23 @@ mod tests {
     #[ignore = "写真实的 NSUserDefaults（独立的测试域，结束时删掉）"]
     fn roundtrip_in_suite() {
         let name = NSString::from_str("mac-monitor.selftest");
-        let Some(d) = NSUserDefaults::initWithSuiteName(NSUserDefaults::alloc(), Some(&name)) else {
+        let Some(d) = NSUserDefaults::initWithSuiteName(NSUserDefaults::alloc(), Some(&name))
+        else {
             panic!("建不了测试域");
         };
         d.removePersistentDomainForName(&name);
         assert_eq!(load_from(&d), Settings::default(), "空域给默认值");
-        let s = Settings { menu: MenuItems { cpu: true, temp: false }, desktop: false, refresh: 10, style: 1, lang: 1, appearance: 2 };
+        let s = Settings {
+            menu: MenuItems {
+                cpu: true,
+                temp: false,
+            },
+            desktop: false,
+            refresh: 10,
+            style: 1,
+            lang: 1,
+            appearance: 2,
+        };
         save_to(&d, &s);
         assert_eq!(load_from(&d), s);
         d.setInteger_forKey(7, &NSString::from_str(K_REFRESH));

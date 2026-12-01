@@ -18,7 +18,10 @@ impl Rect {
     }
 
     fn contains(&self, o: &Rect) -> bool {
-        o.x >= self.x && o.y >= self.y && o.x + o.w <= self.x + self.w && o.y + o.h <= self.y + self.h
+        o.x >= self.x
+            && o.y >= self.y
+            && o.x + o.w <= self.x + self.w
+            && o.y + o.h <= self.y + self.h
     }
 
     fn overlap(&self, o: &Rect) -> f64 {
@@ -30,7 +33,10 @@ impl Rect {
 
 /// 默认位置：主屏可见区右上角。
 pub fn default_origin(main_visible: Rect, w: f64, h: f64) -> (f64, f64) {
-    (main_visible.x + main_visible.w - w - MARGIN, main_visible.y + main_visible.h - h - MARGIN)
+    (
+        main_visible.x + main_visible.w - w - MARGIN,
+        main_visible.y + main_visible.h - h - MARGIN,
+    )
 }
 
 /// 窗口完整落在某块屏幕的可见区内就不动；否则放进重叠最多的屏幕（都不重叠时用第一块，即主屏），
@@ -46,15 +52,28 @@ pub fn keep_on_screen(win: Rect, screens: &[Rect]) -> (f64, f64) {
         .or(screens.first());
     let Some(s) = best else { return (win.x, win.y) };
     let clamp = |v: f64, lo: f64, hi: f64| if hi < lo { lo } else { v.clamp(lo, hi) };
-    (clamp(win.x, s.x, s.x + s.w - win.w), clamp(win.y, s.y, s.y + s.h - win.h))
+    (
+        clamp(win.x, s.x, s.x + s.w - win.w),
+        clamp(win.y, s.y, s.y + s.h - win.h),
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const MAIN: Rect = Rect { x: 0.0, y: 0.0, w: 1470.0, h: 919.0 };
-    const EXT: Rect = Rect { x: 1470.0, y: -200.0, w: 2560.0, h: 1415.0 };
+    const MAIN: Rect = Rect {
+        x: 0.0,
+        y: 0.0,
+        w: 1470.0,
+        h: 919.0,
+    };
+    const EXT: Rect = Rect {
+        x: 1470.0,
+        y: -200.0,
+        w: 2560.0,
+        h: 1415.0,
+    };
 
     #[test]
     fn default_is_top_right() {
@@ -89,6 +108,9 @@ mod tests {
         let w = Rect::new(5.0, 5.0, 250.0, 128.0);
         assert_eq!(keep_on_screen(w, &[]), (5.0, 5.0));
         let tiny = Rect::new(0.0, 0.0, 100.0, 100.0);
-        assert_eq!(keep_on_screen(Rect::new(50.0, 50.0, 250.0, 128.0), &[tiny]), (0.0, 0.0));
+        assert_eq!(
+            keep_on_screen(Rect::new(50.0, 50.0, 250.0, 128.0), &[tiny]),
+            (0.0, 0.0)
+        );
     }
 }

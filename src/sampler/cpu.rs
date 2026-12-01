@@ -52,7 +52,10 @@ pub fn core_usage(prev: &CoreTicks, cur: &CoreTicks) -> Option<CoreUsage> {
         return None;
     }
     let t = total as f64;
-    Some(CoreUsage { user: user as f64 * 100.0 / t, system: system as f64 * 100.0 / t })
+    Some(CoreUsage {
+        user: user as f64 * 100.0 / t,
+        system: system as f64 * 100.0 / t,
+    })
 }
 
 /// 所有核的使用率；核数变化或任何一个核无效时返回 None（丢弃这个差值样本）。
@@ -60,7 +63,10 @@ pub fn usage(prev: &[CoreTicks], cur: &[CoreTicks]) -> Option<Vec<CoreUsage>> {
     if prev.len() != cur.len() || cur.is_empty() {
         return None;
     }
-    prev.iter().zip(cur).map(|(p, c)| core_usage(p, c)).collect()
+    prev.iter()
+        .zip(cur)
+        .map(|(p, c)| core_usage(p, c))
+        .collect()
 }
 
 fn mean(v: impl Iterator<Item = f64>) -> Option<f64> {
@@ -71,7 +77,13 @@ fn mean(v: impl Iterator<Item = f64>) -> Option<f64> {
 pub fn summarize(cores: Vec<CoreUsage>, kinds: &[CoreKind], load: Option<[f64; 3]>) -> CpuSnap {
     let kind_of = |i: usize| kinds.get(i).copied().unwrap_or(CoreKind::Unknown);
     let avg_of = |k: CoreKind| {
-        mean(cores.iter().enumerate().filter(|(i, _)| kind_of(*i) == k).map(|(_, c)| c.busy()))
+        mean(
+            cores
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| kind_of(*i) == k)
+                .map(|(_, c)| c.busy()),
+        )
     };
     CpuSnap {
         total: mean(cores.iter().map(CoreUsage::busy)).unwrap_or(0.0),
@@ -124,7 +136,11 @@ fn kinds_from_sysctl(ncpu: usize) -> Option<Vec<CoreKind>> {
     if p + e != ncpu {
         return None;
     }
-    Some(std::iter::repeat_n(CoreKind::Eff, e).chain(std::iter::repeat_n(CoreKind::Perf, p)).collect())
+    Some(
+        std::iter::repeat_n(CoreKind::Eff, e)
+            .chain(std::iter::repeat_n(CoreKind::Perf, p))
+            .collect(),
+    )
 }
 
 pub struct CpuCollector {
@@ -151,7 +167,9 @@ impl CpuCollector {
         let cur = mach::cpu_ticks().ok_or("host_processor_info 失败")?;
         let prev = self.prev.replace(cur.clone());
         let Some(prev) = prev else { return Ok(None) };
-        let Some(cores) = usage(&prev, &cur) else { return Ok(None) };
+        let Some(cores) = usage(&prev, &cur) else {
+            return Ok(None);
+        };
         if self.kinds.len() != cores.len() {
             self.kinds = vec![CoreKind::Unknown; cores.len()];
         }
@@ -165,7 +183,10 @@ mod tests {
 
     #[test]
     fn usage_from_tick_delta() {
-        let u = core_usage(&[100, 50, 800, 0], &[130, 60, 860, 10]).unwrap_or(CoreUsage { user: -1.0, system: -1.0 });
+        let u = core_usage(&[100, 50, 800, 0], &[130, 60, 860, 10]).unwrap_or(CoreUsage {
+            user: -1.0,
+            system: -1.0,
+        });
         // user 30 + nice 10 = 40，system 10，idle 60，共 110。
         assert!((u.user - 40.0 * 100.0 / 110.0).abs() < 1e-9);
         assert!((u.system - 10.0 * 100.0 / 110.0).abs() < 1e-9);
@@ -188,10 +209,22 @@ mod tests {
     #[test]
     fn summary_groups_by_kind() {
         let cores = vec![
-            CoreUsage { user: 10.0, system: 0.0 },
-            CoreUsage { user: 20.0, system: 10.0 },
-            CoreUsage { user: 90.0, system: 10.0 },
-            CoreUsage { user: 50.0, system: 0.0 },
+            CoreUsage {
+                user: 10.0,
+                system: 0.0,
+            },
+            CoreUsage {
+                user: 20.0,
+                system: 10.0,
+            },
+            CoreUsage {
+                user: 90.0,
+                system: 10.0,
+            },
+            CoreUsage {
+                user: 50.0,
+                system: 0.0,
+            },
         ];
         let kinds = [CoreKind::Eff, CoreKind::Eff, CoreKind::Perf, CoreKind::Perf];
         let s = summarize(cores, &kinds, None);
@@ -206,9 +239,18 @@ mod tests {
         let nodes = [(2, b'P'), (0, b'E'), (1, b'E'), (3, b'P')];
         assert_eq!(
             kinds_from_registry(&nodes, 4),
-            Some(vec![CoreKind::Eff, CoreKind::Eff, CoreKind::Perf, CoreKind::Perf])
+            Some(vec![
+                CoreKind::Eff,
+                CoreKind::Eff,
+                CoreKind::Perf,
+                CoreKind::Perf
+            ])
         );
-        assert_eq!(kinds_from_registry(&nodes[..3], 4), None, "缺核时不用这份结果");
+        assert_eq!(
+            kinds_from_registry(&nodes[..3], 4),
+            None,
+            "缺核时不用这份结果"
+        );
         assert_eq!(kinds_from_registry(&[(9, b'P')], 4), None, "编号越界");
         assert_eq!(kinds_from_registry(&[], 4), None);
     }

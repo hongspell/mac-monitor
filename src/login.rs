@@ -16,7 +16,10 @@ pub enum Method {
 }
 
 fn xml_escape(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
 }
 
 /// LaunchAgent 的 plist 内容（纯函数）。
@@ -45,7 +48,11 @@ pub fn agent_plist(exe: &str) -> String {
 
 pub fn agent_path() -> Option<PathBuf> {
     let home = std::env::var_os("HOME")?;
-    Some(PathBuf::from(home).join("Library/LaunchAgents").join(format!("{AGENT_LABEL}.plist")))
+    Some(
+        PathBuf::from(home)
+            .join("Library/LaunchAgents")
+            .join(format!("{AGENT_LABEL}.plist")),
+    )
 }
 
 /// 当前是否已设为登录时启动，用的哪种方式。
@@ -57,7 +64,9 @@ pub fn current() -> Option<Method> {
             _ => {}
         }
     }
-    agent_path().filter(|p| p.exists()).map(|_| Method::LaunchAgent)
+    agent_path()
+        .filter(|p| p.exists())
+        .map(|_| Method::LaunchAgent)
 }
 
 pub fn enable() -> Result<Method, String> {
@@ -66,7 +75,10 @@ pub fn enable() -> Result<Method, String> {
             Ok(()) => match sm::status() {
                 SmStatus::Enabled => return Ok(Method::SmAppService),
                 SmStatus::RequiresApproval => return Ok(Method::SmAppServicePending),
-                other => crate::log::error("login-sm", &format!("登记后状态 {other:?}，改用 LaunchAgent")),
+                other => crate::log::error(
+                    "login-sm",
+                    &format!("登记后状态 {other:?}，改用 LaunchAgent"),
+                ),
             },
             Err(e) => crate::log::error("login-sm", &format!("{e}，改用 LaunchAgent")),
         }
@@ -76,13 +88,15 @@ pub fn enable() -> Result<Method, String> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
-    std::fs::write(&path, agent_plist(&exe.to_string_lossy())).map_err(|e| format!("{}: {e}", path.display()))?;
+    std::fs::write(&path, agent_plist(&exe.to_string_lossy()))
+        .map_err(|e| format!("{}: {e}", path.display()))?;
     Ok(Method::LaunchAgent)
 }
 
 pub fn disable() -> Result<(), String> {
     let mut errs = Vec::new();
-    if sm::in_bundle() && matches!(sm::status(), SmStatus::Enabled | SmStatus::RequiresApproval)
+    if sm::in_bundle()
+        && matches!(sm::status(), SmStatus::Enabled | SmStatus::RequiresApproval)
         && let Err(e) = sm::unregister()
     {
         errs.push(e);
@@ -92,7 +106,11 @@ pub fn disable() -> Result<(), String> {
     {
         errs.push(format!("{}: {e}", p.display()));
     }
-    if errs.is_empty() { Ok(()) } else { Err(errs.join("; ")) }
+    if errs.is_empty() {
+        Ok(())
+    } else {
+        Err(errs.join("; "))
+    }
 }
 
 #[cfg(test)]
@@ -103,7 +121,9 @@ mod tests {
     fn plist_has_label_path_and_run_at_load_without_keepalive() {
         let p = agent_plist("/Users/a b/Applications/MacMonitor.app/Contents/MacOS/mac-monitor");
         assert!(p.contains("<string>local.macmonitor</string>"));
-        assert!(p.contains("<string>/Users/a b/Applications/MacMonitor.app/Contents/MacOS/mac-monitor</string>"));
+        assert!(p.contains(
+            "<string>/Users/a b/Applications/MacMonitor.app/Contents/MacOS/mac-monitor</string>"
+        ));
         assert!(p.contains("<key>RunAtLoad</key>\n\t<true/>"));
         assert!(!p.contains("KeepAlive"));
         assert!(agent_plist("/x&<y>").contains("/x&amp;&lt;y&gt;"));

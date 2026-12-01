@@ -23,7 +23,11 @@ pub struct Ring<T: Copy, const N: usize> {
 
 impl<T: Copy, const N: usize> Default for Ring<T, N> {
     fn default() -> Self {
-        Ring { buf: [None; N], head: 0, len: 0 }
+        Ring {
+            buf: [None; N],
+            head: 0,
+            len: 0,
+        }
     }
 }
 
@@ -44,7 +48,11 @@ impl<T: Copy, const N: usize> Ring<T, N> {
 
     #[cfg(test)]
     pub fn last(&self) -> Option<T> {
-        if self.len == 0 { None } else { self.buf[(self.head + N - 1) % N] }
+        if self.len == 0 {
+            None
+        } else {
+            self.buf[(self.head + N - 1) % N]
+        }
     }
 
     /// 从旧到新。

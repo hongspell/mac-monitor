@@ -45,7 +45,11 @@ impl LangPref {
 
 /// `zh` 开头（zh-Hans、zh-Hant、zh-CN……）用中文，其余一律英文。
 pub fn lang_from_tag(tag: &str) -> Lang {
-    if tag.to_ascii_lowercase().starts_with("zh") { Lang::Zh } else { Lang::En }
+    if tag.to_ascii_lowercase().starts_with("zh") {
+        Lang::Zh
+    } else {
+        Lang::En
+    }
 }
 
 /// `NSLocale.preferredLanguages` 的第一项。
@@ -179,7 +183,11 @@ mod tests {
             assert!(!t(Lang::Zh, *k).trim().is_empty(), "{k:?} zh");
             assert!(!t(Lang::En, *k).trim().is_empty(), "{k:?} en");
             // 占位数一致，format 两种语言都能用同一组参数。
-            assert_eq!(t(Lang::Zh, *k).matches("{}").count(), t(Lang::En, *k).matches("{}").count(), "{k:?}");
+            assert_eq!(
+                t(Lang::Zh, *k).matches("{}").count(),
+                t(Lang::En, *k).matches("{}").count(),
+                "{k:?}"
+            );
         }
     }
 
@@ -201,6 +209,9 @@ mod tests {
     fn placeholders() {
         assert_eq!(tf(Lang::Zh, Key::LeftFmt, &["10:02"]), "剩余 10:02");
         assert_eq!(tf(Lang::En, Key::LeftFmt, &["10:02"]), "10:02 left");
-        assert_eq!(tf(Lang::En, Key::BusiestFmt, &["Xcode", "23.4%", "1.79 GB"]), "Xcode is busiest: 23.4% CPU, 1.79 GB.");
+        assert_eq!(
+            tf(Lang::En, Key::BusiestFmt, &["Xcode", "23.4%", "1.79 GB"]),
+            "Xcode is busiest: 23.4% CPU, 1.79 GB."
+        );
     }
 }

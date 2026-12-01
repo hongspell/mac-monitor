@@ -39,7 +39,12 @@ pub fn parse_ps(out: &str, n: usize, skip_pid: i32) -> Vec<ProcRow> {
             if name.chars().count() > NAME_MAX {
                 name = name.chars().take(NAME_MAX - 1).collect::<String>() + "…";
             }
-            Some(ProcRow { pid, cpu, rss: rss_kb * 1024, name })
+            Some(ProcRow {
+                pid,
+                cpu,
+                rss: rss_kb * 1024,
+                name,
+            })
         })
         .take(n)
         .collect()
@@ -52,7 +57,10 @@ pub struct ProcessCollector {
 
 impl ProcessCollector {
     pub fn new() -> ProcessCollector {
-        ProcessCollector { child: None, buf: Vec::new() }
+        ProcessCollector {
+            child: None,
+            buf: Vec::new(),
+        }
     }
 
     fn spawn() -> Result<Child, String> {
@@ -124,7 +132,15 @@ mod tests {
     fn parses_top_n_skipping_self_and_bad_lines() {
         let v = parse_ps(SAMPLE, 5, 1234);
         assert_eq!(v.len(), 5);
-        assert_eq!(v[0], ProcRow { pid: 401, cpu: 35.2, rss: 512000 * 1024, name: "WindowServer".into() });
+        assert_eq!(
+            v[0],
+            ProcRow {
+                pid: 401,
+                cpu: 35.2,
+                rss: 512000 * 1024,
+                name: "WindowServer".into()
+            }
+        );
         assert_eq!(v[1].name, "Some Helper (Renderer)", "名字里的空格保留");
         assert_eq!(v[2].pid, 88, "跳过 ps 自己和坏行");
         assert!(v[3].name.ends_with('…') && v[3].name.chars().count() == NAME_MAX);
@@ -139,7 +155,11 @@ mod tests {
         assert!(matches!(c.sample(), Ok(None)));
         std::thread::sleep(std::time::Duration::from_millis(500));
         let v = c.sample();
-        assert!(v.as_ref().is_ok_and(|v| v.as_ref().is_some_and(|v| v.len() == TOP_N)), "{v:?}");
+        assert!(
+            v.as_ref()
+                .is_ok_and(|v| v.as_ref().is_some_and(|v| v.len() == TOP_N)),
+            "{v:?}"
+        );
         c.reset();
         assert!(c.child.is_none());
     }

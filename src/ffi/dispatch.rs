@@ -4,8 +4,8 @@ use std::time::Duration;
 
 use block2::RcBlock;
 use dispatch2::{
-    DispatchObject, DispatchQoS, DispatchQueue, DispatchQueueAttr, DispatchRetained, DispatchSource, DispatchTime,
-    _dispatch_source_type_timer,
+    _dispatch_source_type_timer, DispatchObject, DispatchQoS, DispatchQueue, DispatchQueueAttr,
+    DispatchRetained, DispatchSource, DispatchTime,
 };
 
 /// 采集用的串行队列。
@@ -43,7 +43,8 @@ impl Timer {
     /// 首次在 `first` 之后触发，此后每 `interval` 一次，容差 `leeway`。
     pub fn schedule(&self, first: Duration, interval: Duration, leeway: Duration) {
         let start = DispatchTime::try_from(first).unwrap_or(DispatchTime::NOW);
-        self.src.set_timer(start, interval.as_nanos() as u64, leeway.as_nanos() as u64);
+        self.src
+            .set_timer(start, interval.as_nanos() as u64, leeway.as_nanos() as u64);
     }
 
     pub fn start(&self) {

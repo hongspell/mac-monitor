@@ -41,7 +41,10 @@ fn dir() -> Option<PathBuf> {
 /// 记一条错误。任何写日志的失败都静默忽略。
 pub fn error(key: &str, msg: &str) {
     let allowed = match LIMITER.lock() {
-        Ok(mut g) => g.get_or_insert_with(Limiter::default).allow(key, Instant::now(), SAME_KEY_GAP),
+        Ok(mut g) => {
+            g.get_or_insert_with(Limiter::default)
+                .allow(key, Instant::now(), SAME_KEY_GAP)
+        }
         Err(_) => false,
     };
     if !allowed {
@@ -58,21 +61,37 @@ pub fn trace(msg: &str) {
         return;
     }
     let Some(dir) = dir() else { return };
-    let ms = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
-    let _ = write_line(&dir, &format!("t={}.{:03} [trace] {msg}\n", ms / 1000, ms % 1000));
+    let ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let _ = write_line(
+        &dir,
+        &format!("t={}.{:03} [trace] {msg}\n", ms / 1000, ms % 1000),
+    );
 }
 
 fn write_line(dir: &std::path::Path, line: &str) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
     let path = dir.join("mac-monitor.log");
-    if std::fs::metadata(&path).map(|m| m.len() + line.len() as u64 > MAX_BYTES).unwrap_or(false) {
+    if std::fs::metadata(&path)
+        .map(|m| m.len() + line.len() as u64 > MAX_BYTES)
+        .unwrap_or(false)
+    {
         std::fs::rename(&path, dir.join("mac-monitor.log.1"))?;
     }
-    std::fs::OpenOptions::new().create(true).append(true).open(&path)?.write_all(line.as_bytes())
+    std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)?
+        .write_all(line.as_bytes())
 }
 
 fn timestamp() -> String {
-    let s = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let s = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
     format!("t={s}")
 }
 
@@ -99,8 +118,12 @@ mod tests {
         for _ in 0..1100 {
             write_line(&dir, &line).unwrap_or(());
         }
-        let cur = std::fs::metadata(dir.join("mac-monitor.log")).map(|m| m.len()).unwrap_or(u64::MAX);
-        let old = std::fs::metadata(dir.join("mac-monitor.log.1")).map(|m| m.len()).unwrap_or(u64::MAX);
+        let cur = std::fs::metadata(dir.join("mac-monitor.log"))
+            .map(|m| m.len())
+            .unwrap_or(u64::MAX);
+        let old = std::fs::metadata(dir.join("mac-monitor.log.1"))
+            .map(|m| m.len())
+            .unwrap_or(u64::MAX);
         assert!(cur <= MAX_BYTES && old <= MAX_BYTES, "{cur} {old}");
         let _ = std::fs::remove_dir_all(&dir);
     }

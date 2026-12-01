@@ -35,10 +35,14 @@ const HDR_LEN: usize = size_of::<libc::if_msghdr2>();
 const RESCAN_EVERY: u32 = 30;
 
 fn u16_at(b: &[u8], o: usize) -> Option<u16> {
-    b.get(o..o + 2).and_then(|s| s.try_into().ok()).map(u16::from_ne_bytes)
+    b.get(o..o + 2)
+        .and_then(|s| s.try_into().ok())
+        .map(u16::from_ne_bytes)
 }
 fn u64_at(b: &[u8], o: usize) -> Option<u64> {
-    b.get(o..o + 8).and_then(|s| s.try_into().ok()).map(u64::from_ne_bytes)
+    b.get(o..o + 8)
+        .and_then(|s| s.try_into().ok())
+        .map(u64::from_ne_bytes)
 }
 
 /// 解析 sysctl NET_RT_IFLIST2 的输出。每个接口一条 RTM_IFINFO2 消息，
@@ -47,7 +51,9 @@ pub fn parse_iflist2(buf: &[u8]) -> Vec<IfCounters> {
     let mut out = Vec::new();
     let mut off = 0usize;
     while off + 4 <= buf.len() {
-        let Some(len) = u16_at(buf, off).map(usize::from) else { break };
+        let Some(len) = u16_at(buf, off).map(usize::from) else {
+            break;
+        };
         if len == 0 || off + len > buf.len() {
             break;
         }
@@ -55,12 +61,21 @@ pub fn parse_iflist2(buf: &[u8]) -> Vec<IfCounters> {
         if msg[3] as i32 == libc::RTM_IFINFO2 && len >= HDR_LEN {
             let name = msg.get(HDR_LEN..).and_then(|sdl| {
                 let nlen = *sdl.get(5)? as usize;
-                sdl.get(8..8 + nlen).map(|n| String::from_utf8_lossy(n).into_owned())
+                sdl.get(8..8 + nlen)
+                    .map(|n| String::from_utf8_lossy(n).into_owned())
             });
-            if let (Some(name), Some(index), Some(rx), Some(tx)) =
-                (name, u16_at(msg, OFF_INDEX), u64_at(msg, OFF_IBYTES), u64_at(msg, OFF_OBYTES))
-            {
-                out.push(IfCounters { name, index, rx, tx });
+            if let (Some(name), Some(index), Some(rx), Some(tx)) = (
+                name,
+                u16_at(msg, OFF_INDEX),
+                u64_at(msg, OFF_IBYTES),
+                u64_at(msg, OFF_OBYTES),
+            ) {
+                out.push(IfCounters {
+                    name,
+                    index,
+                    rx,
+                    tx,
+                });
             }
         }
         off += len;
@@ -101,7 +116,11 @@ pub struct NetworkCollector {
 
 impl NetworkCollector {
     pub fn new() -> NetworkCollector {
-        NetworkCollector { prev: None, tracked: Vec::new(), samples: 0 }
+        NetworkCollector {
+            prev: None,
+            tracked: Vec::new(),
+            samples: 0,
+        }
     }
 
     pub fn reset(&mut self) {
@@ -114,7 +133,9 @@ impl NetworkCollector {
         let mut out = Vec::with_capacity(self.tracked.len());
         for (name, index) in &self.tracked {
             let buf = sysctl::iflist2_for(*index)?;
-            let c = parse_iflist2(&buf).into_iter().find(|c| c.index == *index)?;
+            let c = parse_iflist2(&buf)
+                .into_iter()
+                .find(|c| c.index == *index)?;
             if c.name != *name {
                 return None;
             }
@@ -142,20 +163,32 @@ impl NetworkCollector {
     pub fn sample(&mut self) -> Result<Option<NetSnap>, String> {
         let cur = self.read()?;
         let now = Instant::now();
-        let map: HashMap<String, (u64, u64)> =
-            cur.iter().filter(|c| included(&c.name)).map(|c| (c.name.clone(), (c.rx, c.tx))).collect();
+        let map: HashMap<String, (u64, u64)> = cur
+            .iter()
+            .filter(|c| included(&c.name))
+            .map(|c| (c.name.clone(), (c.rx, c.tx)))
+            .collect();
         let prev = self.prev.replace((now, map));
-        let Some((t0, prev_map)) = prev else { return Ok(None) };
+        let Some((t0, prev_map)) = prev else {
+            return Ok(None);
+        };
         let dt = now.duration_since(t0).as_secs_f64();
         if dt < 0.05 {
             return Ok(None);
         }
         let (rx, tx) = delta(&prev_map, &cur);
-        let mut interfaces: Vec<String> =
-            cur.iter().filter(|c| included(&c.name) && (c.rx > 0 || c.tx > 0)).map(|c| c.name.clone()).collect();
+        let mut interfaces: Vec<String> = cur
+            .iter()
+            .filter(|c| included(&c.name) && (c.rx > 0 || c.tx > 0))
+            .map(|c| c.name.clone())
+            .collect();
         interfaces.sort();
         interfaces.dedup();
-        Ok(Some(NetSnap { rx_rate: rx as f64 / dt, tx_rate: tx as f64 / dt, interfaces }))
+        Ok(Some(NetSnap {
+            rx_rate: rx as f64 / dt,
+            tx_rate: tx as f64 / dt,
+            interfaces,
+        }))
     }
 }
 
@@ -202,8 +235,18 @@ mod tests {
         assert_eq!(
             v,
             vec![
-                IfCounters { name: "en0".into(), index: 3, rx: 1000, tx: 2000 },
-                IfCounters { name: "utun3".into(), index: 5, rx: 5, tx: 6 }
+                IfCounters {
+                    name: "en0".into(),
+                    index: 3,
+                    rx: 1000,
+                    tx: 2000
+                },
+                IfCounters {
+                    name: "utun3".into(),
+                    index: 5,
+                    rx: 5,
+                    tx: 6
+                }
             ]
         );
     }
@@ -218,13 +261,36 @@ mod tests {
 
     #[test]
     fn delta_counts_only_en_and_skips_resets() {
-        let prev: HashMap<String, (u64, u64)> =
-            [("en0".to_string(), (100, 100)), ("en1".to_string(), (500, 500))].into();
+        let prev: HashMap<String, (u64, u64)> = [
+            ("en0".to_string(), (100, 100)),
+            ("en1".to_string(), (500, 500)),
+        ]
+        .into();
         let cur = vec![
-            IfCounters { name: "en0".into(), index: 11, rx: 1100, tx: 300 },
-            IfCounters { name: "en1".into(), index: 8, rx: 10, tx: 10 }, // 重置
-            IfCounters { name: "en5".into(), index: 12, rx: 9999, tx: 9999 }, // 新接口
-            IfCounters { name: "utun0".into(), index: 20, rx: 1 << 40, tx: 1 << 40 },
+            IfCounters {
+                name: "en0".into(),
+                index: 11,
+                rx: 1100,
+                tx: 300,
+            },
+            IfCounters {
+                name: "en1".into(),
+                index: 8,
+                rx: 10,
+                tx: 10,
+            }, // 重置
+            IfCounters {
+                name: "en5".into(),
+                index: 12,
+                rx: 9999,
+                tx: 9999,
+            }, // 新接口
+            IfCounters {
+                name: "utun0".into(),
+                index: 20,
+                rx: 1 << 40,
+                tx: 1 << 40,
+            },
         ];
         assert_eq!(delta(&prev, &cur), (1000, 200));
     }
@@ -232,18 +298,46 @@ mod tests {
     #[test]
     fn tracks_only_active_en_interfaces() {
         let all = vec![
-            IfCounters { name: "en0".into(), index: 11, rx: 5, tx: 0 },
-            IfCounters { name: "en1".into(), index: 8, rx: 0, tx: 0 },
-            IfCounters { name: "utun0".into(), index: 20, rx: 9, tx: 9 },
-            IfCounters { name: "en4".into(), index: 7, rx: 0, tx: 1 },
+            IfCounters {
+                name: "en0".into(),
+                index: 11,
+                rx: 5,
+                tx: 0,
+            },
+            IfCounters {
+                name: "en1".into(),
+                index: 8,
+                rx: 0,
+                tx: 0,
+            },
+            IfCounters {
+                name: "utun0".into(),
+                index: 20,
+                rx: 9,
+                tx: 9,
+            },
+            IfCounters {
+                name: "en4".into(),
+                index: 7,
+                rx: 0,
+                tx: 1,
+            },
         ];
-        assert_eq!(tracked(&all), vec![("en0".to_string(), 11), ("en4".to_string(), 7)]);
+        assert_eq!(
+            tracked(&all),
+            vec![("en0".to_string(), 11), ("en4".to_string(), 7)]
+        );
     }
 
     #[test]
     fn counters_above_u32_are_kept() {
         let prev: HashMap<String, (u64, u64)> = [("en0".to_string(), (u32::MAX as u64, 0))].into();
-        let cur = vec![IfCounters { name: "en0".into(), index: 1, rx: u32::MAX as u64 + 10, tx: 0 }];
+        let cur = vec![IfCounters {
+            name: "en0".into(),
+            index: 1,
+            rx: u32::MAX as u64 + 10,
+            tx: 0,
+        }];
         assert_eq!(delta(&prev, &cur), (10, 0));
     }
 
@@ -256,9 +350,13 @@ mod tests {
         assert!(en0.is_some());
         // 按序号单独取，结果与全量里的同一接口一致。
         if let Some(e) = en0 {
-            let one = sysctl::iflist2_for(e.index).map(|b| parse_iflist2(&b)).unwrap_or_default();
-            assert!(one.iter().any(|c| c.name == "en0" && c.index == e.index && c.rx >= e.rx));
+            let one = sysctl::iflist2_for(e.index)
+                .map(|b| parse_iflist2(&b))
+                .unwrap_or_default();
+            assert!(
+                one.iter()
+                    .any(|c| c.name == "en0" && c.index == e.index && c.rx >= e.rx)
+            );
         }
     }
 }
-

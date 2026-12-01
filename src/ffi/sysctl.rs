@@ -6,13 +6,28 @@ fn raw(name: &str) -> Option<Vec<u8>> {
     let c = CString::new(name).ok()?;
     let mut len: usize = 0;
     // SAFETY: 先取长度。
-    if unsafe { libc::sysctlbyname(c.as_ptr(), std::ptr::null_mut(), &mut len, std::ptr::null_mut(), 0) } != 0 {
+    if unsafe {
+        libc::sysctlbyname(
+            c.as_ptr(),
+            std::ptr::null_mut(),
+            &mut len,
+            std::ptr::null_mut(),
+            0,
+        )
+    } != 0
+    {
         return None;
     }
     let mut buf = vec![0u8; len];
     // SAFETY: buf 长度为 len。
     if unsafe {
-        libc::sysctlbyname(c.as_ptr(), buf.as_mut_ptr().cast::<c_void>(), &mut len, std::ptr::null_mut(), 0)
+        libc::sysctlbyname(
+            c.as_ptr(),
+            buf.as_mut_ptr().cast::<c_void>(),
+            &mut len,
+            std::ptr::null_mut(),
+            0,
+        )
     } != 0
     {
         return None;
@@ -43,7 +58,14 @@ pub fn raw_mib(mib: &[libc::c_int]) -> Option<Vec<u8>> {
     let mut len: usize = 0;
     // SAFETY: 先取长度。
     let rc = unsafe {
-        libc::sysctl(mib.as_mut_ptr(), mib.len() as u32, std::ptr::null_mut(), &mut len, std::ptr::null_mut(), 0)
+        libc::sysctl(
+            mib.as_mut_ptr(),
+            mib.len() as u32,
+            std::ptr::null_mut(),
+            &mut len,
+            std::ptr::null_mut(),
+            0,
+        )
     };
     if rc != 0 {
         return None;
@@ -76,7 +98,14 @@ pub fn iflist2() -> Option<Vec<u8>> {
 
 /// 只取一个接口（按序号）。
 pub fn iflist2_for(index: u16) -> Option<Vec<u8>> {
-    raw_mib(&[libc::CTL_NET, libc::PF_ROUTE, 0, 0, libc::NET_RT_IFLIST2, libc::c_int::from(index)])
+    raw_mib(&[
+        libc::CTL_NET,
+        libc::PF_ROUTE,
+        0,
+        0,
+        libc::NET_RT_IFLIST2,
+        libc::c_int::from(index),
+    ])
 }
 
 /// vm.swapusage 原始字节（struct xsw_usage）。

@@ -60,7 +60,11 @@ pub fn rate_compact(v: Option<f64>) -> (String, &'static str) {
         x /= 1000.0;
         i += 1;
     }
-    let n = if i > 0 && x < 9.95 { format!("{x:.1}") } else { format!("{}", x.round() as i64) };
+    let n = if i > 0 && x < 9.95 {
+        format!("{x:.1}")
+    } else {
+        format!("{}", x.round() as i64)
+    };
     (n, units[i])
 }
 
@@ -102,7 +106,10 @@ pub struct MenuItems {
 
 impl Default for MenuItems {
     fn default() -> Self {
-        MenuItems { cpu: true, temp: true }
+        MenuItems {
+            cpu: true,
+            temp: true,
+        }
     }
 }
 
@@ -168,5 +175,4 @@ mod tests {
         assert_eq!(hm(125), "2:05");
         assert_eq!(hm(0), "0:00");
     }
-
 }

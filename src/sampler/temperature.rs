@@ -10,7 +10,9 @@ use crate::ffi::hid::HidTemps;
 use crate::ffi::smc::{Smc, fourcc};
 
 /// CPU：性能核 4 个 + 能效核 4 个（每组三个键里的第二个，见 sensors.md）。
-pub const CPU_KEYS: [&str; 8] = ["Tp01", "Tp05", "Tp09", "Tp0D", "Te05", "Te0S", "Te09", "Te0H"];
+pub const CPU_KEYS: [&str; 8] = [
+    "Tp01", "Tp05", "Tp09", "Tp0D", "Te05", "Te0S", "Te09", "Te0H",
+];
 /// GPU：空闲（断电）时全部是 -4.5 / 0.1 占位值，显示“—”，不算失败（D-006）。
 /// 8 个 Tg 键两两成对，每对第二个高约 4.5 °C；只读这 4 个，最大值与读全部 8 个相差 ≤ 0.1 °C（D-018）。
 pub const GPU_KEYS: [&str; 4] = ["Tg0H", "Tg0L", "Tg0e", "Tg0k"];
@@ -60,7 +62,11 @@ impl Hold {
 
 /// 有效读数的最大值和平均值；没有有效读数返回 None。
 pub fn max_avg(vals: impl IntoIterator<Item = Option<f64>>) -> Option<(f64, f64)> {
-    let v: Vec<f64> = vals.into_iter().flatten().filter(|x| is_valid_temp(*x)).collect();
+    let v: Vec<f64> = vals
+        .into_iter()
+        .flatten()
+        .filter(|x| is_valid_temp(*x))
+        .collect();
     if v.is_empty() {
         return None;
     }
@@ -226,7 +232,8 @@ impl ThermalCollector {
         }
         let cpu_max = self.cpu_max.update(cpu.map(|c| c.0));
         let cpu_avg = self.cpu_avg.update(cpu.map(|c| c.1));
-        let (Some(cpu_max), Some(cpu_avg), Some(source)) = (cpu_max, cpu_avg, self.last_source) else {
+        let (Some(cpu_max), Some(cpu_avg), Some(source)) = (cpu_max, cpu_avg, self.last_source)
+        else {
             return Err("CPU 温度：SMC 和 IOHID 都没有有效读数".into());
         };
 
@@ -248,7 +255,14 @@ impl ThermalCollector {
             self.slow = (None, None);
             (None, None, None)
         };
-        Ok(ThermalSnap { source, cpu_max, cpu_avg, gpu, ssd, battery })
+        Ok(ThermalSnap {
+            source,
+            cpu_max,
+            cpu_avg,
+            gpu,
+            ssd,
+            battery,
+        })
     }
 
     /// 整机功耗 PSTR（瓦）。
@@ -256,7 +270,11 @@ impl ThermalCollector {
         let k = self.power_key.ok_or("PSTR 键编码失败")?;
         let s = self.smc().ok_or("SMC 不可用")?;
         let w = s.read_value(k).ok_or("读不到 PSTR")?;
-        if valid_power(w) { Ok(w) } else { Err(format!("PSTR 读数 {w} 超出范围")) }
+        if valid_power(w) {
+            Ok(w)
+        } else {
+            Err(format!("PSTR 读数 {w} 超出范围"))
+        }
     }
 }
 
@@ -282,7 +300,15 @@ mod tests {
     #[test]
     fn max_avg_ignores_placeholders() {
         // 停放核心的占位值（0、5、-4.5）不参与。
-        let v = [Some(47.8), Some(0.0), Some(51.3), None, Some(5.0), Some(-4.5), Some(130.0)];
+        let v = [
+            Some(47.8),
+            Some(0.0),
+            Some(51.3),
+            None,
+            Some(5.0),
+            Some(-4.5),
+            Some(130.0),
+        ];
         let (max, avg) = max_avg(v).unwrap_or((0.0, 0.0));
         assert_eq!(max, 51.3);
         assert!((avg - 49.55).abs() < 1e-9);
@@ -337,4 +363,3 @@ mod tests {
         assert!(v.is_some_and(|(m, a)| is_valid_temp(m) && a <= m), "{v:?}");
     }
 }
-

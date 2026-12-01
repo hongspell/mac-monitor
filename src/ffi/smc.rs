@@ -92,7 +92,11 @@ impl Smc {
         for (svc, name) in order {
             match IoConnect::open(svc, 0) {
                 Ok(conn) => {
-                    let smc = Smc { conn, service_name: name.clone(), infos: RefCell::new(HashMap::new()) };
+                    let smc = Smc {
+                        conn,
+                        service_name: name.clone(),
+                        infos: RefCell::new(HashMap::new()),
+                    };
                     // 能读出 #KEY 才算可用。
                     if smc.key_count().is_some() {
                         return Ok(smc);
@@ -123,9 +127,16 @@ impl Smc {
     }
 
     pub fn key_info(&self, key: u32) -> Option<KeyInfo> {
-        let input = KeyData { key, data8: CMD_READ_KEYINFO, ..Default::default() };
+        let input = KeyData {
+            key,
+            data8: CMD_READ_KEYINFO,
+            ..Default::default()
+        };
         let out = self.call(&input)?;
-        Some(KeyInfo { size: out.key_info.data_size, kind: out.key_info.data_type })
+        Some(KeyInfo {
+            size: out.key_info.data_size,
+            kind: out.key_info.data_type,
+        })
     }
 
     pub fn read(&self, key: u32) -> Option<(KeyInfo, Vec<u8>)> {
@@ -136,7 +147,10 @@ impl Smc {
     fn read_with(&self, key: u32, info: KeyInfo) -> Option<(KeyInfo, Vec<u8>)> {
         let input = KeyData {
             key,
-            key_info: RawKeyInfo { data_size: info.size, ..Default::default() },
+            key_info: RawKeyInfo {
+                data_size: info.size,
+                ..Default::default()
+            },
             data8: CMD_READ_BYTES,
             ..Default::default()
         };
@@ -161,7 +175,11 @@ impl Smc {
     }
 
     pub fn key_at(&self, index: u32) -> Option<u32> {
-        let input = KeyData { data8: CMD_READ_INDEX, data32: index, ..Default::default() };
+        let input = KeyData {
+            data8: CMD_READ_INDEX,
+            data32: index,
+            ..Default::default()
+        };
         self.call(&input).map(|o| o.key)
     }
 
@@ -183,7 +201,16 @@ pub fn fourcc(s: &str) -> Option<u32> {
 }
 
 pub fn fourcc_to_string(v: u32) -> String {
-    v.to_be_bytes().iter().map(|&c| if c.is_ascii_graphic() || c == b' ' { c as char } else { '?' }).collect()
+    v.to_be_bytes()
+        .iter()
+        .map(|&c| {
+            if c.is_ascii_graphic() || c == b' ' {
+                c as char
+            } else {
+                '?'
+            }
+        })
+        .collect()
 }
 
 /// 按类型解码数值。Apple Silicon 上 flt 和整数都是小端（第 0 期实测：B0AV 按小端得 12064 mV，
@@ -208,7 +235,10 @@ mod tests {
     fn fourcc_roundtrip() {
         assert_eq!(fourcc("#KEY"), Some(0x234B_4559));
         assert_eq!(fourcc_to_string(0x234B_4559), "#KEY");
-        assert_eq!(fourcc("PSTR").map(fourcc_to_string).as_deref(), Some("PSTR"));
+        assert_eq!(
+            fourcc("PSTR").map(fourcc_to_string).as_deref(),
+            Some("PSTR")
+        );
         assert_eq!(fourcc("TOOLONG"), None);
         assert_eq!(fourcc("abc"), None);
     }
@@ -224,10 +254,19 @@ mod tests {
     #[test]
     fn decode_ints() {
         assert_eq!(decode(fourcc("ui8 ").unwrap_or(0), &[7]), Some(7.0));
-        assert_eq!(decode(fourcc("ui16").unwrap_or(0), &[0x2f, 0x20]), Some(8239.0));
+        assert_eq!(
+            decode(fourcc("ui16").unwrap_or(0), &[0x2f, 0x20]),
+            Some(8239.0)
+        );
         assert_eq!(decode(fourcc("ui16").unwrap_or(0), &[1, 2]), Some(513.0));
-        assert_eq!(decode(fourcc("ui32").unwrap_or(0), &[0, 1, 0, 0]), Some(256.0));
-        assert_eq!(decode(fourcc("si16").unwrap_or(0), &[0x8b, 0xfe]), Some(-373.0));
+        assert_eq!(
+            decode(fourcc("ui32").unwrap_or(0), &[0, 1, 0, 0]),
+            Some(256.0)
+        );
+        assert_eq!(
+            decode(fourcc("si16").unwrap_or(0), &[0x8b, 0xfe]),
+            Some(-373.0)
+        );
         assert_eq!(decode(fourcc("si8 ").unwrap_or(0), &[0xff]), Some(-1.0));
         assert_eq!(decode(fourcc("ch8*").unwrap_or(0), &[1]), None);
     }

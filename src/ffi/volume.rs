@@ -3,8 +3,9 @@
 use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::AnyObject;
 use objc2_foundation::{
-    NSArray, NSFileManager, NSNumber, NSString, NSURLResourceKey, NSURLVolumeAvailableCapacityForImportantUsageKey,
-    NSURLVolumeIsBrowsableKey, NSURLVolumeIsLocalKey, NSURLVolumeIsRootFileSystemKey, NSURLVolumeLocalizedNameKey,
+    NSArray, NSFileManager, NSNumber, NSString, NSURLResourceKey,
+    NSURLVolumeAvailableCapacityForImportantUsageKey, NSURLVolumeIsBrowsableKey,
+    NSURLVolumeIsLocalKey, NSURLVolumeIsRootFileSystemKey, NSURLVolumeLocalizedNameKey,
     NSURLVolumeTotalCapacityKey, NSVolumeEnumerationOptions,
 };
 
@@ -25,7 +26,8 @@ fn number(v: Option<Retained<AnyObject>>) -> Option<u64> {
 }
 
 fn flag(v: Option<Retained<AnyObject>>) -> bool {
-    v.and_then(|v| v.downcast_ref::<NSNumber>().map(|n| n.boolValue())).unwrap_or(false)
+    v.and_then(|v| v.downcast_ref::<NSNumber>().map(|n| n.boolValue()))
+        .unwrap_or(false)
 }
 
 /// 列出用户可见的卷（跳过隐藏卷和不可浏览的系统卷）。失败返回 None。
@@ -45,7 +47,8 @@ pub fn volumes() -> Option<Vec<RawVolume>> {
         let keys: Retained<NSArray<NSURLResourceKey>> =
             NSArray::from_slice(&[k_name, k_total, k_avail, k_browse, k_root, k_local]);
         // 枚举时只预取“是否本地、是否可浏览”；网络卷读容量可能阻塞，直接跳过。
-        let filter_keys: Retained<NSArray<NSURLResourceKey>> = NSArray::from_slice(&[k_browse, k_local]);
+        let filter_keys: Retained<NSArray<NSURLResourceKey>> =
+            NSArray::from_slice(&[k_browse, k_local]);
         let fm = NSFileManager::defaultManager();
         let urls = fm.mountedVolumeURLsIncludingResourceValuesForKeys_options(
             Some(&filter_keys),

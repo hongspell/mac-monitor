@@ -52,7 +52,11 @@ pub const REFRESH_DEFAULT: u8 = 3;
 
 /// 不在允许范围内的值一律回到默认。
 pub fn sanitize_refresh(v: i64) -> u8 {
-    REFRESH_CHOICES.iter().copied().find(|c| i64::from(*c) == v).unwrap_or(REFRESH_DEFAULT)
+    REFRESH_CHOICES
+        .iter()
+        .copied()
+        .find(|c| i64::from(*c) == v)
+        .unwrap_or(REFRESH_DEFAULT)
 }
 
 /// 每项的采样间隔；None 表示当前没有界面显示它，不采。
@@ -62,7 +66,11 @@ pub fn sanitize_refresh(v: i64) -> u8 {
 pub fn interval(job: Job, mode: Mode) -> Option<Duration> {
     let p = mode.panel_open;
     let shown = p || mode.desktop;
-    let base = u64::from(if mode.refresh == 0 { REFRESH_DEFAULT } else { mode.refresh });
+    let base = u64::from(if mode.refresh == 0 {
+        REFRESH_DEFAULT
+    } else {
+        mode.refresh
+    });
     let secs = |s: u64| Some(Duration::from_secs(s));
     let iv = match job {
         Job::Cpu | Job::Memory => secs(if p { 2 } else { base }),
@@ -81,7 +89,10 @@ pub fn interval(job: Job, mode: Mode) -> Option<Duration> {
 
 /// 定时器周期 = 当前启用的最短间隔（面板关闭时为刷新间隔，打开时 2 秒，低电量模式加倍）。
 pub fn period(mode: Mode) -> Duration {
-    JOBS.iter().filter_map(|j| interval(*j, mode)).min().unwrap_or(Duration::from_secs(2))
+    JOBS.iter()
+        .filter_map(|j| interval(*j, mode))
+        .min()
+        .unwrap_or(Duration::from_secs(2))
 }
 
 /// 定时器容差：周期的 10%（规则要求不小于 10%）。
@@ -127,7 +138,13 @@ impl Scheduler {
             s.next_due = Some(now + iv);
         } else {
             s.failures = s.failures.saturating_add(1);
-            s.next_due = Some(now + if s.failures >= FAIL_LIMIT { BACKOFF.max(iv) } else { iv });
+            s.next_due = Some(
+                now + if s.failures >= FAIL_LIMIT {
+                    BACKOFF.max(iv)
+                } else {
+                    iv
+                },
+            );
         }
     }
 
@@ -155,12 +172,30 @@ impl Scheduler {
 mod tests {
     use super::*;
 
-    const CLOSED: Mode = Mode { panel_open: false, desktop: false, low_power: false, refresh: 3 };
-    const DESK: Mode = Mode { panel_open: false, desktop: true, low_power: false, refresh: 3 };
-    const OPEN: Mode = Mode { panel_open: true, desktop: false, low_power: false, refresh: 3 };
+    const CLOSED: Mode = Mode {
+        panel_open: false,
+        desktop: false,
+        low_power: false,
+        refresh: 3,
+    };
+    const DESK: Mode = Mode {
+        panel_open: false,
+        desktop: true,
+        low_power: false,
+        refresh: 3,
+    };
+    const OPEN: Mode = Mode {
+        panel_open: true,
+        desktop: false,
+        low_power: false,
+        refresh: 3,
+    };
 
     fn enabled(mode: Mode) -> Vec<Job> {
-        JOBS.iter().copied().filter(|j| interval(*j, mode).is_some()).collect()
+        JOBS.iter()
+            .copied()
+            .filter(|j| interval(*j, mode).is_some())
+            .collect()
     }
 
     #[test]
@@ -177,25 +212,56 @@ mod tests {
     fn desktop_adds_its_rows_but_not_panel_only_jobs() {
         assert_eq!(
             enabled(DESK),
-            vec![Job::Cpu, Job::Memory, Job::Disk, Job::Network, Job::Thermal, Job::Battery]
+            vec![
+                Job::Cpu,
+                Job::Memory,
+                Job::Disk,
+                Job::Network,
+                Job::Thermal,
+                Job::Battery
+            ]
         );
         assert_eq!(interval(Job::Network, DESK), Some(Duration::from_secs(3)));
-        assert_eq!(period(DESK), Duration::from_secs(3), "桌面窗口不提高唤醒频率");
+        assert_eq!(
+            period(DESK),
+            Duration::from_secs(3),
+            "桌面窗口不提高唤醒频率"
+        );
         assert_eq!(enabled(OPEN), JOBS.to_vec());
         assert_eq!(interval(Job::Power, OPEN), Some(Duration::from_secs(5)));
         assert_eq!(interval(Job::Process, OPEN), Some(Duration::from_secs(5)));
-        assert_eq!(interval(Job::Process, DESK), None, "进程列表只在面板打开时采");
+        assert_eq!(
+            interval(Job::Process, DESK),
+            None,
+            "进程列表只在面板打开时采"
+        );
     }
 
     #[test]
     fn refresh_setting_applies_only_when_panel_closed() {
-        let slow = Mode { refresh: 10, ..DESK };
+        let slow = Mode {
+            refresh: 10,
+            ..DESK
+        };
         assert_eq!(interval(Job::Cpu, slow), Some(Duration::from_secs(10)));
         assert_eq!(interval(Job::Network, slow), Some(Duration::from_secs(10)));
         assert_eq!(period(slow), Duration::from_secs(10));
-        let open = Mode { panel_open: true, ..slow };
+        let open = Mode {
+            panel_open: true,
+            ..slow
+        };
         assert_eq!(period(open), Duration::from_secs(2));
-        assert_eq!(interval(Job::Cpu, Mode { refresh: 0, ..CLOSED }), Some(Duration::from_secs(3)), "0 表示默认");
+        assert_eq!(
+            interval(
+                Job::Cpu,
+                Mode {
+                    refresh: 0,
+                    ..CLOSED
+                }
+            ),
+            Some(Duration::from_secs(3)),
+            "0 表示默认"
+        );
         assert_eq!(sanitize_refresh(5), 5);
         assert_eq!(sanitize_refresh(1), 3, "不提供 1 秒");
         assert_eq!(sanitize_refresh(2), 3);
@@ -204,11 +270,22 @@ mod tests {
 
     #[test]
     fn low_power_doubles_everything() {
-        let lp = Mode { panel_open: true, desktop: false, low_power: true, refresh: 3 };
+        let lp = Mode {
+            panel_open: true,
+            desktop: false,
+            low_power: true,
+            refresh: 3,
+        };
         assert_eq!(interval(Job::Disk, lp), Some(Duration::from_secs(120)));
         assert_eq!(interval(Job::Thermal, lp), Some(Duration::from_secs(8)));
         assert_eq!(period(lp), Duration::from_secs(4));
-        assert_eq!(period(Mode { low_power: true, ..CLOSED }), Duration::from_secs(6));
+        assert_eq!(
+            period(Mode {
+                low_power: true,
+                ..CLOSED
+            }),
+            Duration::from_secs(6)
+        );
         assert!(leeway(Duration::from_secs(2)) >= Duration::from_millis(200));
     }
 
@@ -222,22 +299,50 @@ mod tests {
         }
         // 定时器早到 0.2 秒也算到期（容差 1/4 周期）。
         let t1 = t0 + Duration::from_millis(1800);
-        assert_eq!(s.due(t1, OPEN), vec![Job::Cpu, Job::Memory, Job::Network, Job::Gpu, Job::DiskIo]);
-        assert!(s.due(t0 + Duration::from_millis(1400), OPEN).is_empty(), "太早不算");
+        assert_eq!(
+            s.due(t1, OPEN),
+            vec![Job::Cpu, Job::Memory, Job::Network, Job::Gpu, Job::DiskIo]
+        );
+        assert!(
+            s.due(t0 + Duration::from_millis(1400), OPEN).is_empty(),
+            "太早不算"
+        );
         for j in [Job::Cpu, Job::Memory, Job::Network, Job::Gpu, Job::DiskIo] {
             s.record(j, t1, true, OPEN);
         }
         let t2 = t0 + Duration::from_millis(4000);
-        assert_eq!(s.due(t2, OPEN), vec![Job::Cpu, Job::Memory, Job::Network, Job::Thermal, Job::Gpu, Job::DiskIo]);
-        assert!(s.due(t0 + Duration::from_secs(5), OPEN).contains(&Job::Process));
-        assert!(!s.due(t0 + Duration::from_secs(59), OPEN).contains(&Job::Disk));
-        assert!(s.due(t0 + Duration::from_secs(60), OPEN).contains(&Job::Disk));
+        assert_eq!(
+            s.due(t2, OPEN),
+            vec![
+                Job::Cpu,
+                Job::Memory,
+                Job::Network,
+                Job::Thermal,
+                Job::Gpu,
+                Job::DiskIo
+            ]
+        );
+        assert!(
+            s.due(t0 + Duration::from_secs(5), OPEN)
+                .contains(&Job::Process)
+        );
+        assert!(
+            !s.due(t0 + Duration::from_secs(59), OPEN)
+                .contains(&Job::Disk)
+        );
+        assert!(
+            s.due(t0 + Duration::from_secs(60), OPEN)
+                .contains(&Job::Disk)
+        );
     }
 
     #[test]
     fn closing_panel_stops_panel_jobs() {
         let s = Scheduler::default();
-        assert_eq!(s.due(Instant::now(), CLOSED), vec![Job::Cpu, Job::Memory, Job::Thermal]);
+        assert_eq!(
+            s.due(Instant::now(), CLOSED),
+            vec![Job::Cpu, Job::Memory, Job::Thermal]
+        );
     }
 
     #[test]
@@ -253,17 +358,32 @@ mod tests {
         }
         s.record(Job::Cpu, t, false, CLOSED);
         assert!(s.backing_off(Job::Cpu));
-        assert!(!s.due(t + Duration::from_secs(3), CLOSED).contains(&Job::Cpu));
-        assert!(!s.due(t + Duration::from_secs(50), CLOSED).contains(&Job::Cpu));
-        assert!(s.due(t + Duration::from_secs(60), CLOSED).contains(&Job::Cpu));
+        assert!(
+            !s.due(t + Duration::from_secs(3), CLOSED)
+                .contains(&Job::Cpu)
+        );
+        assert!(
+            !s.due(t + Duration::from_secs(50), CLOSED)
+                .contains(&Job::Cpu)
+        );
+        assert!(
+            s.due(t + Duration::from_secs(60), CLOSED)
+                .contains(&Job::Cpu)
+        );
         // 可见性变化不打断退避。
         s.make_due_now();
-        assert!(!s.due(t + Duration::from_secs(1), CLOSED).contains(&Job::Cpu));
+        assert!(
+            !s.due(t + Duration::from_secs(1), CLOSED)
+                .contains(&Job::Cpu)
+        );
         // 一次成功即恢复正常间隔。
         let t2 = t + Duration::from_secs(60);
         s.record(Job::Cpu, t2, true, CLOSED);
         assert_eq!(s.failures(Job::Cpu), 0);
-        assert!(s.due(t2 + Duration::from_secs(3), CLOSED).contains(&Job::Cpu));
+        assert!(
+            s.due(t2 + Duration::from_secs(3), CLOSED)
+                .contains(&Job::Cpu)
+        );
     }
 
     #[test]

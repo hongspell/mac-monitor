@@ -8,6 +8,8 @@ use objc2::rc::autoreleasepool;
 use objc2_foundation::NSProcessInfo;
 use serde::Serialize;
 
+use crate::dash::{self, DashModel, DeskModel};
+use crate::format::MenuItems;
 use crate::log;
 use crate::sampler::battery::BatteryCollector;
 use crate::sampler::cpu::CpuCollector;
@@ -20,8 +22,6 @@ use crate::sampler::process::ProcessCollector;
 use crate::sampler::temperature::{ThermalCollector, ThermalLevel};
 use crate::scheduler::{self, JOBS, Job, Mode, Scheduler};
 use crate::store::Snapshot;
-use crate::format::MenuItems;
-use crate::dash::{self, DashModel, DeskModel};
 use crate::view::{self, Alert};
 
 /// 菜单栏最快每 2 秒更新一次（留 5% 余量抵消定时器抖动）。
@@ -119,8 +119,14 @@ impl Engine {
             battery: BatteryCollector::new(),
             disk_io: DiskIoCollector::new(),
             procs: ProcessCollector::new(),
-            snap: Snapshot { thermal_state: current_thermal_state(), ..Snapshot::default() },
-            stats: JOBS.map(|j| JobStats { job: Some(j), ..Default::default() }),
+            snap: Snapshot {
+                thermal_state: current_thermal_state(),
+                ..Snapshot::default()
+            },
+            stats: JOBS.map(|j| JobStats {
+                job: Some(j),
+                ..Default::default()
+            }),
             tick_stats: TickStats::default(),
             mode: Mode::default(),
             paused: 0,
@@ -154,7 +160,10 @@ impl Engine {
             return;
         }
         for j in JOBS {
-            let (was, will) = (scheduler::interval(j, old).is_some(), scheduler::interval(j, new).is_some());
+            let (was, will) = (
+                scheduler::interval(j, old).is_some(),
+                scheduler::interval(j, new).is_some(),
+            );
             if !was && will {
                 self.clear_job(j);
             }
@@ -204,7 +213,10 @@ impl Engine {
 
     /// 面板关闭时菜单栏和桌面窗口的刷新间隔（3、5、10 秒）。
     pub fn set_refresh(&mut self, secs: u8) {
-        self.set_mode(Mode { refresh: scheduler::sanitize_refresh(i64::from(secs)), ..self.mode });
+        self.set_mode(Mode {
+            refresh: scheduler::sanitize_refresh(i64::from(secs)),
+            ..self.mode
+        });
     }
 
     /// 菜单栏显示哪些指标；变了就尽快重发菜单栏文字。
@@ -225,12 +237,18 @@ impl Engine {
     }
 
     pub fn set_panel_open(&mut self, open: bool) {
-        self.set_mode(Mode { panel_open: open, ..self.mode });
+        self.set_mode(Mode {
+            panel_open: open,
+            ..self.mode
+        });
     }
 
     /// 桌面窗口开着且至少部分可见。
     pub fn set_desktop_visible(&mut self, visible: bool) {
-        self.set_mode(Mode { desktop: visible, ..self.mode });
+        self.set_mode(Mode {
+            desktop: visible,
+            ..self.mode
+        });
     }
 
     pub fn set_thermal_state(&mut self, t: Option<ThermalLevel>) {
@@ -379,7 +397,8 @@ impl Engine {
         if let Some((prev, prev_expected)) = ts.last
             && prev_expected == expected
         {
-            let dev = (now.duration_since(prev).as_secs_f64() - expected.as_secs_f64()).abs() * 1000.0;
+            let dev =
+                (now.duration_since(prev).as_secs_f64() - expected.as_secs_f64()).abs() * 1000.0;
             ts.jitter_sum_ms += dev;
             ts.jitter_n += 1;
             ts.jitter_mean_ms = ts.jitter_sum_ms / ts.jitter_n as f64;
@@ -412,10 +431,16 @@ impl Engine {
         let Some(sink) = &self.sink else { return };
         let mut up = UiUpdate::default();
 
-        let title = (view::menu_vals(&self.snap, self.menu_items), view::alert(&self.snap));
+        let title = (
+            view::menu_vals(&self.snap, self.menu_items),
+            view::alert(&self.snap),
+        );
         let changed = self.last_menu.as_ref().is_none_or(|(t, _)| *t != title);
         if changed || self.pending_menu {
-            let too_soon = self.last_menu.as_ref().is_some_and(|(_, at)| now.duration_since(*at) < MENU_MIN_GAP);
+            let too_soon = self
+                .last_menu
+                .as_ref()
+                .is_some_and(|(_, at)| now.duration_since(*at) < MENU_MIN_GAP);
             if too_soon {
                 self.pending_menu = true;
             } else if changed {
@@ -459,7 +484,13 @@ impl Engine {
         }
         std::thread::sleep(gap);
         let now = Instant::now();
-        for j in [Job::Cpu, Job::Memory, Job::Network, Job::DiskIo, Job::Process] {
+        for j in [
+            Job::Cpu,
+            Job::Memory,
+            Job::Network,
+            Job::DiskIo,
+            Job::Process,
+        ] {
             self.run_guarded(j, now);
         }
     }

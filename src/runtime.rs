@@ -167,7 +167,10 @@ impl Runtime {
     }
 
     /// 在采集队列上同步读取引擎状态（selftest 结束时用）。
-    pub fn inspect<R: Send + 'static>(&self, f: impl FnOnce(&Engine) -> R + Send + 'static) -> Option<R> {
+    pub fn inspect<R: Send + 'static>(
+        &self,
+        f: impl FnOnce(&Engine) -> R + Send + 'static,
+    ) -> Option<R> {
         let out = Arc::new(Mutex::new(None));
         let o = Arc::clone(&out);
         let s = Arc::clone(&self.shared);
