@@ -194,6 +194,16 @@ impl PanelRenderer for Panel {
         let big = font(Face::Digits, 21.0, W::Light);
         for i in 0..7 {
             let r = l.rows[i];
+            // 曲线下面的尺度标注：跨度，网络再加峰值（曲线按峰值归一化，不标看不出量级）。
+            let scale_note = match row_card(m, i) {
+                Some(cd) if !cd.span.is_empty() && !cd.peak.is_empty() => format!(
+                    "{} · {}",
+                    cd.span,
+                    crate::i18n::tf(m.lang, Key::PeakFmt, &[&cd.peak])
+                ),
+                Some(cd) => cd.span.clone(),
+                None => m.cpu.span.clone(),
+            };
             let (title, value, u, sub, lv, viz): (
                 &str,
                 &str,
@@ -246,7 +256,16 @@ impl PanelRenderer for Panel {
             text(&sub, &note, p.ink2, VAL_X, r.origin.y + 29.0);
             let g = rect(W_PANEL - PAD - G_W, r.origin.y + 10.0, G_W, 16.0);
             match viz {
-                Viz::Hist(h) => spark(&h, g, p.data(lv), 1.3),
+                Viz::Hist(h) => {
+                    spark(&h, g, p.data(lv), 1.3);
+                    text_r(
+                        &scale_note,
+                        &font(Face::Sans, 9.5, W::Regular),
+                        p.ink3,
+                        W_PANEL - PAD,
+                        r.origin.y + 31.0,
+                    );
+                }
                 Viz::Frac(f) => {
                     if row_id(i) == CardId::Battery {
                         fill(

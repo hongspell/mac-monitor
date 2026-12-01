@@ -520,9 +520,36 @@ pub fn attrs(font: &NSFont, t: Tok) -> Attrs {
     )
 }
 
+/// 全角标点：字形只占格子的左半边，右半边是空的。夹在句子中间时这半格空白很显眼
+/// （“10%，　温度 48°，　不用担心”），所以把它后面收紧一些（标点挤压的简化版）。
+const FULLWIDTH_PUNCT: [char; 7] = ['，', '。', '：', '；', '、', '！', '？'];
+/// 收紧多少（字号的倍数）。全角标点右边约有半个字宽的空白，收掉其中大部分，留一点当词距。
+const PUNCT_TIGHTEN: f64 = 0.24;
+
 pub fn astr(s: &str, font: &NSFont, t: Tok) -> Retained<NSAttributedString> {
     // SAFETY: 属性字典的值类型与键匹配（NSFont、NSColor）。
-    unsafe { NSAttributedString::new_with_attributes(&NSString::from_str(s), &attrs(font, t)) }
+    let plain =
+        unsafe { NSAttributedString::new_with_attributes(&NSString::from_str(s), &attrs(font, t)) };
+    if !s.contains(FULLWIDTH_PUNCT) {
+        return plain;
+    }
+    let out = NSMutableAttributedString::from_attributed_nsstring(&plain);
+    let kern = objc2_foundation::NSNumber::new_f64(-PUNCT_TIGHTEN * font.pointSize());
+    let mut at = 0usize;
+    for ch in s.chars() {
+        if FULLWIDTH_PUNCT.contains(&ch) {
+            // SAFETY: 读取 AppKit 导出的属性键常量；值是 NSNumber；范围在字符串内（按 UTF-16 计）。
+            unsafe {
+                out.addAttribute_value_range(
+                    objc2_app_kit::NSKernAttributeName,
+                    &kern,
+                    objc2_foundation::NSRange::new(at, 1),
+                );
+            }
+        }
+        at += ch.len_utf16();
+    }
+    Retained::into_super(out)
 }
 
 /// 画字（左上角对齐），返回宽度。

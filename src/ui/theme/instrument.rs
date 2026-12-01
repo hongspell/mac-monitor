@@ -782,6 +782,8 @@ fn cell(i: usize, card: &Card, r: NSRect, c: &Ctx, active: bool) {
                 spark(h, s, p.clay, 1.1);
             }
             text(&card.sub, &sub_f, p.ink2, x + PAD, y + 75.0);
+            // 曲线的时间跨度（右对齐，更淡）；峰值在展开的明细里。
+            text_r(&card.span, &sub_f, p.ink3, x + w - PAD, y + 75.0);
             return;
         }
         CardId::Disk => {
