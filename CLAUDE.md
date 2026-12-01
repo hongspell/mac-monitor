@@ -24,7 +24,7 @@
 
 ## 规则
 - 每期结束：提交、更新 `.claude/context/progress.md`、按验收标准报告实测值，然后停下等用户确认。
-- 不 push。资源预算达不到如实报告，不降标准。
+- 只 push 到 origin（hongspell/mac-monitor，公开仓库）；push 前检查有无隐私数据（本机路径、邮箱、序列号、令牌）。提交身份用 GitHub noreply 邮箱。资源预算达不到如实报告，不降标准。
 - 接口细节与实机不符时以实机为准，记到 `decisions.md`。
 
 ## 项目记忆（新会话先读）
@@ -32,4 +32,4 @@
 - `.claude/context/decisions.md` 实施中的决定和理由
 - `.claude/context/sensors.md` 第 0 期探测结论：用哪些传感器、剔除哪些
 - `.claude/context/progress.md` 当前进度、下一步、已知问题
-- 原始方案：`Mac 系统监控工具：确认方案与 Claude Code 提示词.md`
+- 原始方案：`docs/history/original-plan-and-agent-prompt.zh-CN.md`
