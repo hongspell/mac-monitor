@@ -81,7 +81,13 @@ keys! {
     PCores => "性能核", "P-cores";
     ECores => "能效核", "E-cores";
     UsedFmt => "已用 {}", "{} used";
-    FreeOfFmt => "可用 · 共 {}", "free · of {}";
+    FreeOfFmt => "可用 {} / {}", "{} free / {}";
+    Peak => "峰值", "Peak";
+    PeakFmt => "峰值 {}", "peak {}";
+    ChartSpan => "曲线", "Chart";
+    LastFmt => "最近 {}", "last {}";
+    SecsShortFmt => "{} 秒", "{} s";
+    MinsShortFmt => "{} 分钟", "{} min";
     LeftFmt => "剩余 {}", "{} left";
     ChargingFullFmt => "充电中 · {} 充满", "Charging · full in {}";
     Charging => "充电中", "Charging";
