@@ -7,7 +7,6 @@ A lightweight, read-only system monitor for Apple Silicon Macs — a menu bar re
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Platform: macOS 27+ · Apple Silicon](https://img.shields.io/badge/platform-macOS%2027%2B%20%C2%B7%20Apple%20Silicon-lightgrey.svg)](#install)
 [![Rust 2024](https://img.shields.io/badge/rust-2024%20edition-orange.svg)](https://www.rust-lang.org/)
-[![CI](https://github.com/hongspell/mac-monitor/actions/workflows/ci.yml/badge.svg)](https://github.com/hongspell/mac-monitor/actions/workflows/ci.yml)
 
 <p align="center"><img src="docs/images/styles-panel-en.png" alt="Detail panel in the three styles (Instrument, Field, Correspondence), dark and light" width="860"></p>
 <p align="center"><sub>Detail panel — left to right: <b>Instrument</b> (default), <b>Field</b>, <b>Correspondence</b>; top dark, bottom light. Rendered with <code>--render-preview</code> over a stand-in wallpaper.</sub></p>

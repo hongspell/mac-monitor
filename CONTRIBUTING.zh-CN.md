@@ -18,7 +18,7 @@
 
 ```bash
 cargo build --release
-cargo test                          # 纯逻辑单元测试（CI 会跑）
+cargo test                          # 纯逻辑单元测试
 cargo test --release -- --ignored   # 依赖硬件的测试（在 Mac 上本地跑）
 cargo clippy -- -D warnings
 cargo fmt --check
