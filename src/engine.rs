@@ -16,10 +16,12 @@ use crate::sampler::diskio::DiskIoCollector;
 use crate::sampler::gpu::GpuCollector;
 use crate::sampler::memory::MemoryCollector;
 use crate::sampler::network::NetworkCollector;
+use crate::sampler::process::ProcessCollector;
 use crate::sampler::temperature::{ThermalCollector, ThermalLevel};
 use crate::scheduler::{self, JOBS, Job, Mode, Scheduler};
 use crate::store::Snapshot;
-use crate::view::{self, DesktopModel, PanelModel};
+use crate::format::MenuItems;
+use crate::view::{self, Alert, DesktopModel, PanelModel};
 
 /// 菜单栏最快每 2 秒更新一次（留 5% 余量抵消定时器抖动）。
 const MENU_MIN_GAP: Duration = Duration::from_millis(1900);
@@ -35,7 +37,8 @@ pub mod pause {
 /// 发给主线程的更新；None 表示该部分不变。
 #[derive(Debug, Clone, Default)]
 pub struct UiUpdate {
-    pub menu: Option<String>,
+    /// 菜单栏文字和告警级别（决定文字颜色）。
+    pub menu: Option<(String, Alert)>,
     pub panel: Option<PanelModel>,
     pub desktop: Option<DesktopModel>,
 }
@@ -76,6 +79,7 @@ pub struct Engine {
     gpu: GpuCollector,
     battery: BatteryCollector,
     disk_io: DiskIoCollector,
+    procs: ProcessCollector,
     pub snap: Snapshot,
     pub stats: [JobStats; JOBS.len()],
     pub tick_stats: TickStats,
@@ -83,7 +87,8 @@ pub struct Engine {
     paused: u8,
     /// 低电量模式下所有间隔加倍；selftest 时可关掉检测以测固定节奏。
     pub follow_low_power: bool,
-    last_menu: Option<(String, Instant)>,
+    last_menu: Option<((String, Alert), Instant)>,
+    menu_items: MenuItems,
     pending_menu: bool,
     last_panel: Option<PanelModel>,
     last_desktop: Option<DesktopModel>,
@@ -111,6 +116,7 @@ impl Engine {
             gpu: GpuCollector::new(),
             battery: BatteryCollector::new(),
             disk_io: DiskIoCollector::new(),
+            procs: ProcessCollector::new(),
             snap: Snapshot { thermal_state: current_thermal_state(), ..Snapshot::default() },
             stats: JOBS.map(|j| JobStats { job: Some(j), ..Default::default() }),
             tick_stats: TickStats::default(),
@@ -118,6 +124,7 @@ impl Engine {
             paused: 0,
             follow_low_power: true,
             last_menu: None,
+            menu_items: MenuItems::default(),
             pending_menu: false,
             last_panel: None,
             last_desktop: None,
@@ -144,14 +151,21 @@ impl Engine {
             return;
         }
         for j in JOBS {
-            if scheduler::interval(j, old).is_none() && scheduler::interval(j, new).is_some() {
+            let (was, will) = (scheduler::interval(j, old).is_some(), scheduler::interval(j, new).is_some());
+            if !was && will {
                 self.clear_job(j);
+            }
+            if was && !will && j == Job::Process {
+                // 面板关了：结束还没取结果的 ps，释放缓冲和旧结果。
+                self.procs.reset();
+                self.snap.processes = None;
             }
         }
         if new.panel_open && !old.panel_open {
             self.last_panel = None;
         }
-        if new.desktop && !old.desktop {
+        // 桌面窗口重新可见，或面板关上（面板打开期间桌面窗口不更新）：下一轮整体重发。
+        if (new.desktop && !old.desktop) || (old.panel_open && !new.panel_open) {
             self.last_desktop = None;
         }
         self.mode = new;
@@ -178,6 +192,23 @@ impl Engine {
                 self.disk_io.reset();
                 self.snap.disk_io = None;
             }
+            Job::Process => {
+                self.procs.reset();
+                self.snap.processes = None;
+            }
+        }
+    }
+
+    /// 面板关闭时菜单栏和桌面窗口的刷新间隔（3、5、10 秒）。
+    pub fn set_refresh(&mut self, secs: u8) {
+        self.set_mode(Mode { refresh: scheduler::sanitize_refresh(i64::from(secs)), ..self.mode });
+    }
+
+    /// 菜单栏显示哪些指标；变了就尽快重发菜单栏文字。
+    pub fn set_menu_items(&mut self, items: MenuItems) {
+        if self.menu_items != items {
+            self.menu_items = items;
+            self.last_menu = None;
         }
     }
 
@@ -203,6 +234,7 @@ impl Engine {
             self.paused &= !reason;
         }
         if was && self.paused == 0 {
+            crate::log::trace("resume: CPU/网速/磁盘读写基线清空，第一轮只建基线");
             self.cpu.reset();
             self.net.reset();
             self.disk_io.reset();
@@ -223,7 +255,7 @@ impl Engine {
                 }
                 match r {
                     Ok(Some(c)) => self.snap.cpu = Some(c),
-                    Ok(None) => {}
+                    Ok(None) => crate::log::trace("cpu: 只建立基线，本轮不出差值"),
                     Err(e) => {
                         self.snap.cpu = None;
                         return Err(e);
@@ -287,6 +319,14 @@ impl Engine {
                     return Err(e);
                 }
             },
+            Job::Process => match self.procs.sample() {
+                Ok(Some(p)) => self.snap.processes = Some(p),
+                Ok(None) => {}
+                Err(e) => {
+                    self.snap.processes = None;
+                    return Err(e);
+                }
+            },
         }
         Ok(())
     }
@@ -296,6 +336,9 @@ impl Engine {
         let t0 = Instant::now();
         let r = catch_unwind(AssertUnwindSafe(|| self.run_job(job)));
         let us = t0.elapsed().as_micros() as u64;
+        if matches!(job, Job::Disk | Job::Battery | Job::Process) {
+            crate::log::trace(&format!("job {job:?} {us} us"));
+        }
         let st = &mut self.stats[job_index(job)];
         st.calls += 1;
         st.total_us += us;
@@ -357,7 +400,7 @@ impl Engine {
         let Some(sink) = &self.sink else { return };
         let mut up = UiUpdate::default();
 
-        let title = view::menu_title(&self.snap);
+        let title = (view::menu_title(&self.snap, self.menu_items), view::alert(&self.snap));
         let changed = self.last_menu.as_ref().is_none_or(|(t, _)| *t != title);
         if changed || self.pending_menu {
             let too_soon = self.last_menu.as_ref().is_some_and(|(_, at)| now.duration_since(*at) < MENU_MIN_GAP);
@@ -380,7 +423,8 @@ impl Engine {
             }
         }
 
-        if self.mode.desktop {
+        // 面板打开时桌面窗口暂停更新：两个窗口同时重绘时 Core Animation 的缓冲一起被弄脏，是内存峰值的来源（D-029）。
+        if self.mode.desktop && !self.mode.panel_open {
             let d = view::desktop(&self.snap);
             if self.last_desktop.as_ref() != Some(&d) {
                 self.last_desktop = Some(d.clone());
@@ -403,7 +447,7 @@ impl Engine {
         }
         std::thread::sleep(gap);
         let now = Instant::now();
-        for j in [Job::Cpu, Job::Memory, Job::Network, Job::DiskIo] {
+        for j in [Job::Cpu, Job::Memory, Job::Network, Job::DiskIo, Job::Process] {
             self.run_guarded(j, now);
         }
     }

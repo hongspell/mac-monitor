@@ -5,5 +5,6 @@ pub mod diskio;
 pub mod gpu;
 pub mod memory;
 pub mod network;
+pub mod process;
 pub mod temperature;
 pub mod thermal;

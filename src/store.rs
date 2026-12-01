@@ -8,6 +8,7 @@ use crate::sampler::disk::VolumeSnap;
 use crate::sampler::diskio::DiskIoSnap;
 use crate::sampler::memory::MemSnap;
 use crate::sampler::network::NetSnap;
+use crate::sampler::process::ProcRow;
 use crate::sampler::temperature::{ThermalLevel, ThermalSnap};
 
 pub const HISTORY_LEN: usize = 60;
@@ -88,6 +89,8 @@ pub struct Snapshot {
     /// 整机功耗，瓦。
     pub power: Option<f64>,
     pub disk_io: Option<DiskIoSnap>,
+    /// 进程前 5（按 CPU），只在面板打开时有。
+    pub processes: Option<Vec<ProcRow>>,
     pub history: History,
 }
 

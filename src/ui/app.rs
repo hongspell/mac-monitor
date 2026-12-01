@@ -26,7 +26,7 @@ use objc2_app_kit::{
 use objc2_foundation::{
     MainThreadMarker, NSAttributedString, NSAttributedStringKey, NSDictionary, NSDistributedNotificationCenter,
     NSNotification, NSNotificationCenter, NSNotificationName, NSObject, NSObjectProtocol, NSPoint, NSProcessInfo,
-    NSProcessInfoThermalStateDidChangeNotification, NSRect, NSSize, NSString, NSUserDefaults, ns_string,
+    NSProcessInfoThermalStateDidChangeNotification, NSRect, NSSize, NSString, ns_string,
 };
 
 use super::desktop::{self, DesktopView};
@@ -37,11 +37,21 @@ use crate::geometry::{self, Rect};
 use crate::runtime::Runtime;
 use crate::sampler::temperature::ThermalLevel;
 
-const KEY_DESKTOP_X: &str = "DesktopWindowX";
-const KEY_DESKTOP_Y: &str = "DesktopWindowY";
+use crate::config::{self, Settings};
+use crate::view::Alert;
 
 const SCREEN_LOCKED: &str = "com.apple.screenIsLocked";
 const SCREEN_UNLOCKED: &str = "com.apple.screenIsUnlocked";
+
+/// 设置菜单里需要改勾选状态的项。
+struct MenuRefs {
+    cpu: Retained<NSMenuItem>,
+    temp: Retained<NSMenuItem>,
+    desktop: Retained<NSMenuItem>,
+    edit: Retained<NSMenuItem>,
+    refresh: Vec<(u8, Retained<NSMenuItem>)>,
+    login: Retained<NSMenuItem>,
+}
 
 pub struct Ivars {
     runtime: Runtime,
@@ -54,11 +64,12 @@ pub struct Ivars {
     panel: OnceCell<Retained<PanelView>>,
     menu: OnceCell<Retained<NSMenu>>,
     options: OnceCell<Retained<NSButton>>,
-    title: RefCell<String>,
+    title: RefCell<(String, Alert)>,
+    settings: Cell<Settings>,
+    items: OnceCell<MenuRefs>,
     desktop_window: OnceCell<Retained<NSWindow>>,
     desktop_view: OnceCell<Retained<DesktopView>>,
     desktop_visible: Cell<bool>,
-    edit_item: OnceCell<Retained<NSMenuItem>>,
     editing: Cell<bool>,
     /// 热状态通知的观察者令牌，保活到进程结束。
     thermal_observer: OnceCell<Retained<ProtocolObject<dyn NSObjectProtocol>>>,
@@ -113,6 +124,48 @@ define_class!(
             self.set_editing(!self.ivars().editing.get());
         }
 
+        #[unsafe(method(toggleMenuCPU:))]
+        fn toggle_menu_cpu(&self, _sender: Option<&AnyObject>) {
+            let mut s = self.ivars().settings.get();
+            s.menu.cpu = !s.menu.cpu;
+            self.change_settings(s);
+        }
+
+        #[unsafe(method(toggleMenuTemp:))]
+        fn toggle_menu_temp(&self, _sender: Option<&AnyObject>) {
+            let mut s = self.ivars().settings.get();
+            s.menu.temp = !s.menu.temp;
+            self.change_settings(s);
+        }
+
+        #[unsafe(method(toggleDesktop:))]
+        fn toggle_desktop(&self, _sender: Option<&AnyObject>) {
+            let mut s = self.ivars().settings.get();
+            s.desktop = !s.desktop;
+            self.change_settings(s);
+        }
+
+        #[unsafe(method(setRefresh:))]
+        fn set_refresh(&self, sender: Option<&AnyObject>) {
+            let Some(item) = sender.and_then(|s| s.downcast_ref::<NSMenuItem>()) else { return };
+            let mut s = self.ivars().settings.get();
+            s.refresh = u8::try_from(item.tag()).unwrap_or(0);
+            self.change_settings(s);
+        }
+
+        #[unsafe(method(toggleLogin:))]
+        fn toggle_login(&self, _sender: Option<&AnyObject>) {
+            let r = if crate::login::current().is_some() {
+                crate::login::disable().map(|_| None)
+            } else {
+                crate::login::enable().map(Some)
+            };
+            if let Err(e) = r {
+                crate::log::error("login", &e);
+            }
+            self.refresh_menu_state();
+        }
+
         #[unsafe(method(desktopOcclusionChanged:))]
         fn desktop_occlusion_changed(&self, _n: &NSNotification) {
             self.update_desktop_visibility();
@@ -139,14 +192,41 @@ fn menu_font() -> Retained<NSFont> {
     NSFont::monospacedDigitSystemFontOfSize_weight(size, unsafe { NSFontWeightRegular })
 }
 
-fn menu_title(s: &str) -> Retained<NSAttributedString> {
+/// 菜单栏文字；告警时用橙色/红色（阈值变色，不发通知）。
+fn menu_title(s: &str, alert: Alert) -> Retained<NSAttributedString> {
     // SAFETY: 读取 AppKit 导出的属性键常量。
-    let k: &NSAttributedStringKey = unsafe { NSFontAttributeName };
+    let (kf, kc): (&NSAttributedStringKey, &NSAttributedStringKey) =
+        unsafe { (NSFontAttributeName, objc2_app_kit::NSForegroundColorAttributeName) };
     let font = menu_font();
-    let attrs: Retained<NSDictionary<NSAttributedStringKey, AnyObject>> =
-        NSDictionary::from_slices(&[k], &[font.as_ref() as &AnyObject]);
-    // SAFETY: 属性值类型是 NSFont，与键匹配。
+    let color = match alert {
+        Alert::Normal => None,
+        Alert::Warn => Some(objc2_app_kit::NSColor::systemOrangeColor()),
+        Alert::Critical => Some(objc2_app_kit::NSColor::systemRedColor()),
+    };
+    let attrs: Retained<NSDictionary<NSAttributedStringKey, AnyObject>> = match &color {
+        Some(c) => NSDictionary::from_slices(&[kf, kc], &[font.as_ref() as &AnyObject, c.as_ref() as &AnyObject]),
+        None => NSDictionary::from_slices(&[kf], &[font.as_ref() as &AnyObject]),
+    };
+    // SAFETY: 属性值类型与键匹配（NSFont、NSColor）。
     unsafe { NSAttributedString::new_with_attributes(&NSString::from_str(s), &attrs) }
+}
+
+fn menu_item(mtm: MainThreadMarker, title: &str, action: Option<Sel>, target: Option<&AnyObject>) -> Retained<NSMenuItem> {
+    // SAFETY: 动作方法都在 AppDelegate 里定义；目标由 APP 单例保活到进程结束。
+    unsafe {
+        let it = NSMenuItem::initWithTitle_action_keyEquivalent(
+            NSMenuItem::alloc(mtm),
+            &NSString::from_str(title),
+            action,
+            ns_string!(""),
+        );
+        it.setTarget(target);
+        it
+    }
+}
+
+fn on_off(b: bool) -> isize {
+    if b { NSControlStateValueOn } else { NSControlStateValueOff }
 }
 
 impl AppDelegate {
@@ -160,11 +240,12 @@ impl AppDelegate {
             panel: OnceCell::new(),
             menu: OnceCell::new(),
             options: OnceCell::new(),
-            title: RefCell::new(String::new()),
+            title: RefCell::new((String::new(), Alert::Normal)),
+            settings: Cell::new(config::load()),
+            items: OnceCell::new(),
             desktop_window: OnceCell::new(),
             desktop_view: OnceCell::new(),
             desktop_visible: Cell::new(false),
-            edit_item: OnceCell::new(),
             editing: Cell::new(false),
             thermal_observer: OnceCell::new(),
         });
@@ -175,22 +256,35 @@ impl AppDelegate {
     fn setup(&self) {
         let mtm = self.mtm();
 
-        // 菜单：编辑桌面窗口位置、退出（其余设置第 3 期加）。
+        // 设置菜单：右键菜单栏项，或点面板里的“选项…”。
+        let target: &AnyObject = self.as_ref();
         let menu = NSMenu::new(mtm);
-        // SAFETY: 动作方法已在上面定义；目标由 APP 单例保活。
-        let edit = unsafe {
-            NSMenuItem::initWithTitle_action_keyEquivalent(
-                NSMenuItem::alloc(mtm),
-                ns_string!("编辑桌面窗口位置"),
-                Some(sel!(toggleEditPosition:)),
-                ns_string!(""),
-            )
-        };
-        // SAFETY: 目标由 APP 单例保活到进程结束。
-        unsafe { edit.setTarget(Some(self)) };
+        let show = menu_item(mtm, "菜单栏显示", None, None);
+        let sub = NSMenu::new(mtm);
+        let cpu = menu_item(mtm, "CPU 使用率", Some(sel!(toggleMenuCPU:)), Some(target));
+        let temp = menu_item(mtm, "CPU 温度", Some(sel!(toggleMenuTemp:)), Some(target));
+        sub.addItem(&cpu);
+        sub.addItem(&temp);
+        show.setSubmenu(Some(&sub));
+        menu.addItem(&show);
+        let desk = menu_item(mtm, "显示桌面窗口", Some(sel!(toggleDesktop:)), Some(target));
+        menu.addItem(&desk);
+        let edit = menu_item(mtm, "编辑桌面窗口位置", Some(sel!(toggleEditPosition:)), Some(target));
         menu.addItem(&edit);
+        let rf = menu_item(mtm, "刷新间隔（面板关闭时）", None, None);
+        let rsub = NSMenu::new(mtm);
+        let mut refresh = Vec::new();
+        for secs in crate::scheduler::REFRESH_CHOICES {
+            let it = menu_item(mtm, &format!("{secs} 秒"), Some(sel!(setRefresh:)), Some(target));
+            it.setTag(isize::from(secs));
+            rsub.addItem(&it);
+            refresh.push((secs, it));
+        }
+        rf.setSubmenu(Some(&rsub));
+        menu.addItem(&rf);
+        let login = menu_item(mtm, "登录时启动", Some(sel!(toggleLogin:)), Some(target));
+        menu.addItem(&login);
         menu.addItem(&NSMenuItem::separatorItem(mtm));
-        let _ = self.ivars().edit_item.set(edit);
         // SAFETY: terminate: 由 NSApplication 实现，目标为 nil 时沿响应链找到它。
         let quit = unsafe {
             NSMenuItem::initWithTitle_action_keyEquivalent(
@@ -202,14 +296,15 @@ impl AppDelegate {
         };
         menu.addItem(&quit);
         let _ = self.ivars().menu.set(menu);
+        let _ = self.ivars().items.set(MenuRefs { cpu, temp, desktop: desk, edit, refresh, login });
 
-        // 菜单栏项：宽度按最宽文本固定，之后不再改变。
-        let width = (menu_title(format::MENU_TITLE_WIDEST).size().width + 12.0).ceil();
-        let item = NSStatusBar::systemStatusBar().statusItemWithLength(width);
+        // 菜单栏项：宽度按当前显示项的最宽文本固定，只在设置改变时重算。
+        let st = self.ivars().settings.get();
+        let item = NSStatusBar::systemStatusBar().statusItemWithLength(menu_width(st.menu));
         if let Some(button) = item.button(mtm) {
-            let initial = format::menu_title(None, None);
-            button.setAttributedTitle(&menu_title(&initial));
-            *self.ivars().title.borrow_mut() = initial;
+            let initial = format::menu_title_with(None, None, st.menu);
+            button.setAttributedTitle(&menu_title(&initial, Alert::Normal));
+            *self.ivars().title.borrow_mut() = (initial, Alert::Normal);
             // SAFETY: 目标是 self（由 APP 单例保活），动作方法已在上面定义。
             unsafe {
                 button.setTarget(Some(self));
@@ -218,6 +313,9 @@ impl AppDelegate {
             button.sendActionOn(NSEventMask::LeftMouseUp | NSEventMask::RightMouseUp);
         }
         let _ = self.ivars().item.set(item);
+        self.ivars().runtime.set_menu_items(st.menu);
+        self.ivars().runtime.set_refresh(st.refresh);
+        crate::log::trace(&format!("settings loaded: {st:?}"));
 
         // 详情面板。
         let view = PanelView::new(mtm);
@@ -233,7 +331,9 @@ impl AppDelegate {
         let window = NSPanel::initWithContentRect_styleMask_backing_defer(
             NSPanel::alloc(mtm),
             view.bounds(),
-            NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel,
+            // 不用 NonactivatingPanel：显示器亮着时，带这个样式的面板每次重绘都让本进程临时多占约 55 MB 的
+            // GPU 内存（footprint 的 “Owned physical footprint (unmapped) (graphics)”），去掉后没有（D-034）。
+            NSWindowStyleMask::Borderless,
             NSBackingStoreType::Buffered,
             true,
         );
@@ -259,13 +359,16 @@ impl AppDelegate {
         let (dw, dv) = desktop::create(mtm);
         let _ = self.ivars().desktop_window.set(dw);
         let _ = self.ivars().desktop_view.set(dv);
-        self.place_desktop(saved_origin());
-        if let Some(w) = self.ivars().desktop_window.get() {
+        self.place_desktop(config::desktop_origin());
+        if let Some(w) = self.ivars().desktop_window.get()
+            && st.desktop
+        {
             w.orderFrontRegardless();
         }
 
         self.observe_system_events();
         self.update_desktop_visibility();
+        self.refresh_menu_state();
         // 启动时已经锁屏：锁屏通知早就发过了，这里补一次暂停。
         // 测量模式（--ui-open-panel / --ui-desktop-visible / --ui-all）不做这个检查，锁屏时也能测出“正常运行”的开销。
         if !MEASURE.with(|m| m.get()) && crate::ffi::session::screen_locked() {
@@ -300,16 +403,71 @@ impl AppDelegate {
 
     fn set_editing(&self, on: bool) {
         let (Some(w), Some(v)) = (self.ivars().desktop_window.get(), self.ivars().desktop_view.get()) else { return };
-        self.ivars().editing.set(on);
-        desktop::set_editing(w, v, on);
-        if let Some(item) = self.ivars().edit_item.get() {
-            item.setState(if on { NSControlStateValueOn } else { NSControlStateValueOff });
+        if on && !self.ivars().settings.get().desktop {
+            return;
         }
-        if !on {
+        let was = self.ivars().editing.replace(on);
+        desktop::set_editing(w, v, on);
+        if was && !on {
             self.place_desktop(None);
             let o = w.frame().origin;
-            save_origin(o.x, o.y);
+            config::save_desktop_origin(o.x, o.y);
         }
+        self.refresh_menu_state();
+    }
+
+    /// 应用并保存新设置。
+    fn change_settings(&self, new: Settings) {
+        let new = new.sanitized();
+        let old = self.ivars().settings.replace(new);
+        config::save(&new);
+        crate::log::trace(&format!("settings saved: {new:?}"));
+        let rt = &self.ivars().runtime;
+        if old.menu != new.menu {
+            if let Some(item) = self.ivars().item.get() {
+                item.setLength(menu_width(new.menu));
+            }
+            rt.set_menu_items(new.menu);
+        }
+        if old.refresh != new.refresh {
+            rt.set_refresh(new.refresh);
+        }
+        if old.desktop != new.desktop
+            && let Some(w) = self.ivars().desktop_window.get()
+        {
+            if new.desktop {
+                self.place_desktop(None);
+                w.orderFrontRegardless();
+            } else {
+                self.set_editing(false);
+                w.orderOut(None);
+            }
+            self.update_desktop_visibility();
+        }
+        self.refresh_menu_state();
+    }
+
+    /// 菜单勾选状态与当前设置一致。
+    fn refresh_menu_state(&self) {
+        let Some(m) = self.ivars().items.get() else { return };
+        let s = self.ivars().settings.get();
+        m.cpu.setState(on_off(s.menu.cpu));
+        m.temp.setState(on_off(s.menu.temp));
+        // 只剩一项时不能再关掉它。
+        m.cpu.setEnabled(!(s.menu.cpu && !s.menu.temp));
+        m.temp.setEnabled(!(s.menu.temp && !s.menu.cpu));
+        m.desktop.setState(on_off(s.desktop));
+        m.edit.setState(on_off(self.ivars().editing.get()));
+        m.edit.setEnabled(s.desktop);
+        for (secs, it) in &m.refresh {
+            it.setState(on_off(*secs == s.refresh));
+        }
+        let login = crate::login::current();
+        m.login.setState(on_off(login.is_some()));
+        m.login.setTitle(&NSString::from_str(match login {
+            Some(crate::login::Method::SmAppServicePending) => "登录时启动（待在系统设置里允许）",
+            _ => "登录时启动",
+        }));
     }
 
     /// 遮挡状态变化：通知引擎启停桌面窗口专用的采集；重新可见时补画一次。
@@ -414,6 +572,7 @@ impl AppDelegate {
             SCREEN_UNLOCKED => (pause::LOCKED, false),
             _ => return,
         };
+        crate::log::trace(&format!("system event {name}: pause reason {reason} = {on}"));
         if on {
             self.close_panel();
         }
@@ -534,7 +693,7 @@ impl AppDelegate {
             && *self.ivars().title.borrow() != t
             && let Some(button) = self.ivars().item.get().and_then(|i| i.button(mtm))
         {
-            button.setAttributedTitle(&menu_title(&t));
+            button.setAttributedTitle(&menu_title(&t.0, t.1));
             *self.ivars().title.borrow_mut() = t;
         }
         if let (Some(d), Some(v)) = (up.desktop, self.ivars().desktop_view.get()) {
@@ -553,20 +712,8 @@ impl AppDelegate {
     }
 }
 
-fn saved_origin() -> Option<(f64, f64)> {
-    let d = NSUserDefaults::standardUserDefaults();
-    let (kx, ky) = (NSString::from_str(KEY_DESKTOP_X), NSString::from_str(KEY_DESKTOP_Y));
-    if d.objectForKey(&kx).is_none() || d.objectForKey(&ky).is_none() {
-        return None;
-    }
-    let (x, y) = (d.doubleForKey(&kx), d.doubleForKey(&ky));
-    (x.is_finite() && y.is_finite()).then_some((x, y))
-}
-
-fn save_origin(x: f64, y: f64) {
-    let d = NSUserDefaults::standardUserDefaults();
-    d.setDouble_forKey(x, &NSString::from_str(KEY_DESKTOP_X));
-    d.setDouble_forKey(y, &NSString::from_str(KEY_DESKTOP_Y));
+fn menu_width(items: format::MenuItems) -> f64 {
+    (menu_title(&format::menu_widest(items), Alert::Normal).size().width + 12.0).ceil()
 }
 
 /// 从任意线程调用：把更新投递到主线程。
