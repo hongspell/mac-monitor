@@ -8,6 +8,7 @@ mod i18n;
 mod insight;
 mod log;
 mod login;
+mod modules;
 mod probe;
 mod runtime;
 mod sampler;

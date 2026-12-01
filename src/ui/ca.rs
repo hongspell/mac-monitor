@@ -310,3 +310,20 @@ pub fn no_actions(f: impl FnOnce()) {
         let _: () = msg_send![cls, commit];
     }
 }
+
+/// 在一个事务里执行 `body`（加动画），事务里的动画全部结束后在主线程调用 `done`。
+pub fn with_completion(body: impl FnOnce(), done: impl Fn() + 'static) {
+    let Some(cls) = class(c"CATransaction") else {
+        body();
+        return;
+    };
+    let block = block2::RcBlock::new(done);
+    unsafe {
+        let _: () = msg_send![cls, begin];
+        let _: () = msg_send![cls, setCompletionBlock: &*block];
+    }
+    body();
+    unsafe {
+        let _: () = msg_send![cls, commit];
+    }
+}

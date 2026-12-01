@@ -8,6 +8,8 @@
 pub mod correspondence;
 pub mod field;
 pub mod instrument;
+pub mod menubar;
+pub mod widget;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -83,12 +85,8 @@ impl Style {
             Style::Correspondence => Box::new(correspondence::Panel::default()),
         }
     }
-    pub fn desk(self) -> Box<dyn DeskRenderer> {
-        match self {
-            Style::Instrument => Box::new(instrument::Desk::default()),
-            Style::Field => Box::new(field::Desk::default()),
-            Style::Correspondence => Box::new(correspondence::Desk::default()),
-        }
+    pub fn desk(self, layout: widget::Layout, mods: crate::modules::Mods) -> Box<dyn DeskRenderer> {
+        Box::new(widget::Widget::new(self, layout, mods))
     }
 }
 
@@ -103,6 +101,23 @@ pub struct Ctx {
     pub mat: Material,
     /// 系统“降低透明度”：外层和数据区都不透明，只留明度差和描边。
     pub opaque: bool,
+    /// 背景不透明度滑块 0–100（只作用于底色和数据区色调；文字、数字、图形不变）。
+    pub bg: u8,
+}
+
+/// 外层底色的透明度：滑块 0 只剩系统模糊，50（默认）= 0.1 的色调，100 接近不透明（0.96）。
+pub fn bg_alpha(base: f64, slider: u8) -> f64 {
+    let s = f64::from(slider.min(100)) / 100.0;
+    if s <= 0.5 {
+        base * s / 0.5
+    } else {
+        base + (0.96 - base) * (s - 0.5) / 0.5
+    }
+}
+
+/// 数据区色调的透明度：滑块 0–50 线性淡出到 0，50 以上保持原值（外层已经变实，数据区的明度差不变）。
+pub fn glass_alpha(base: f64, slider: u8) -> f64 {
+    base * (f64::from(slider.min(100)) / 50.0).min(1.0)
 }
 
 /// 数据区“第二层玻璃”的实现方案。外层总是一层 behindWindow 的 NSVisualEffectView（“降低透明度”时系统自动变不透明）。
@@ -598,7 +613,16 @@ pub fn ruler(r: NSRect, frac: f32, n: usize, major: usize, p: &Palette, on: Tok)
 
 /// 外层：盖在毛玻璃上的纸色；“降低透明度”时直接画不透明底。
 pub fn panel_base(r: NSRect, radius: f64, c: &Ctx) {
-    fill(r, radius, if c.opaque { c.p.solid } else { c.p.tint });
+    let t = c.p.tint;
+    fill(
+        r,
+        radius,
+        if c.opaque {
+            c.p.solid
+        } else {
+            t.a(bg_alpha(t.1, c.bg))
+        },
+    );
 }
 
 /// 数据区的“第二层玻璃”：色调（按方案）+ 极淡内阴影（上沿往下 4 pt 渐隐）+ 上亮下暗的 1 px 渐变内描边。
@@ -613,6 +637,7 @@ pub fn glass(r: NSRect, radius: f64, c: &Ctx) {
             Material::B => None,
             Material::C => Some(p.glass_c),
         }
+        .map(|t| t.a(glass_alpha(t.1, c.bg)))
     };
     if let Some(t) = tint {
         fill(r, radius, t);
@@ -666,7 +691,11 @@ pub fn edge(r: NSRect, radius: f64, p: &Palette) {
 
 /// “场”的读数底：从中心往外渐隐到 0 的径向柔光，没有硬边。
 pub fn soft_glow(r: NSRect, c: &Ctx) {
-    let t = if c.opaque { c.p.glass_solid } else { c.p.glow };
+    let t = if c.opaque {
+        c.p.glass_solid
+    } else {
+        c.p.glow.a(glass_alpha(c.p.glow.1, c.bg))
+    };
     // 径向半径到矩形的角，所以在约 2/3 处就要渐隐到 0，矩形各边中点才是完全透明（没有方框边）。
     let (a, m, b) = (t.color(), t.a(t.1 * 0.55).color(), t.a(0.0).color());
     let cols = NSArray::from_slice(&[&*a, &*m, &*b, &*b]);
@@ -1053,7 +1082,20 @@ impl Odo {
                 });
                 self.color = color;
             }
-            for (c, ch) in self.cols.iter_mut().zip(s.chars()) {
+            // 滚动结束后把每一位重新钉到模型位置并清掉动画（D-046）：桌面窗口在动画进行中被遮挡、
+            // 显示器睡眠或换桌面空间时，窗口服务器可能停在动画中途的一帧（“00⁵ 下面挂一道横”）；
+            // 结束时再提交一次最终状态，下一帧一定是对的。
+            if !animate {
+                // 不动画的同步（重新可见、换外观）：顺手清掉可能卡住的旧动画。
+                ca::no_actions(|| {
+                    for c in &self.cols {
+                        ca::remove_all_animations(&c.strip);
+                    }
+                });
+            }
+            let mut moved: Vec<(Layer, NSRect)> = vec![];
+            let mut changes: Vec<(usize, f64, f64)> = vec![];
+            for (i, (c, ch)) in self.cols.iter_mut().zip(s.chars()).enumerate() {
                 if ch == c.ch || !ch.is_ascii_digit() {
                     continue;
                 }
@@ -1061,21 +1103,45 @@ impl Odo {
                     c.ch.to_digit(10).map_or(0.0, f64::from),
                     f64::from(ch.to_digit(10).unwrap_or(0)),
                 );
-                let h = lh * 10.0;
-                ca::no_actions(|| ca::set_frame(&c.strip, rect(0.0, -to * lh, dw, h)));
-                if animate {
-                    // 位置是锚点（中心）：y = -idx*lh + h/2
-                    ca::animate_at(
-                        &c.strip,
-                        "position.y",
-                        -from * lh + h / 2.0,
-                        -to * lh + h / 2.0,
-                        0.28,
-                        0.0,
-                        true,
-                    );
-                }
+                let fr = rect(0.0, -to * lh, dw, lh * 10.0);
+                ca::no_actions(|| {
+                    ca::remove_all_animations(&c.strip);
+                    ca::set_frame(&c.strip, fr);
+                });
+                moved.push((c.strip.clone(), fr));
+                changes.push((i, from, to));
                 c.ch = ch;
+            }
+            if animate && !changes.is_empty() {
+                let cols: Vec<Layer> = changes
+                    .iter()
+                    .filter_map(|(i, _, _)| self.cols.get(*i).map(|c| c.strip.clone()))
+                    .collect();
+                let h = lh * 10.0;
+                ca::with_completion(
+                    || {
+                        for (l, (_, from, to)) in cols.iter().zip(&changes) {
+                            // 位置是锚点（中心）：y = -idx*lh + h/2
+                            ca::animate_at(
+                                l,
+                                "position.y",
+                                -from * lh + h / 2.0,
+                                -to * lh + h / 2.0,
+                                0.28,
+                                0.0,
+                                true,
+                            );
+                        }
+                    },
+                    move || {
+                        ca::no_actions(|| {
+                            for (l, fr) in &moved {
+                                ca::remove_all_animations(l);
+                                ca::set_frame(l, *fr);
+                            }
+                        });
+                    },
+                );
             }
         }
         let total: f64 = self.width(s);
@@ -1146,153 +1212,6 @@ impl Touch {
                 ca::no_actions(|| ca::set_opacity(&self.press, 0.0));
             }
         }
-    }
-}
-
-// ================= 菜单栏文字（纯文字、固定宽度、不做动画） =================
-
-/// 菜单栏的一段：文字、字体、颜色（None = 系统菜单栏文字色）。
-pub struct MenuSeg {
-    pub text: String,
-    /// 直接指定含这个字形的字体（✻ 在 Zapf Dingbats、盲文在 Apple Braille），省掉每次重绘的字体回退查找（D-039）。
-    pub named: Option<&'static str>,
-    pub face: Face,
-    pub size_delta: f64,
-    pub weight: W,
-    pub color: Option<Tok>,
-}
-
-pub fn menu_segments(
-    style: Style,
-    v: &crate::view::MenuVals,
-    alert: Level,
-    p: &Palette,
-) -> Vec<MenuSeg> {
-    let warn = match alert {
-        Level::Warn => Some(p.amber),
-        Level::Crit => Some(p.brick),
-        _ => None,
-    };
-    let seg = |t: String, face, d, w, c| MenuSeg {
-        text: t,
-        named: None,
-        face,
-        size_delta: d,
-        weight: w,
-        color: c,
-    };
-    let dash = crate::format::DASH;
-    let mut out = vec![
-        MenuSeg {
-            named: Some("ZapfDingbatsITC"),
-            ..seg("✻".into(), Face::Sans, -1.0, W::Regular, Some(p.clay))
-        },
-        seg(" ".into(), Face::Sans, 0.0, W::Regular, None),
-    ];
-    let show_cpu = v.items.cpu || !v.items.temp;
-    let show_temp = v.items.temp || !v.items.cpu;
-    match style {
-        Style::Instrument => {
-            if show_cpu {
-                out.push(seg(
-                    v.cpu
-                        .map_or(format!("{dash}{dash}{dash}%"), |c| format!("{c:03}%")),
-                    Face::Mono,
-                    -1.0,
-                    W::Medium,
-                    warn,
-                ));
-            }
-            if show_cpu && show_temp {
-                out.push(seg(
-                    " | ".into(),
-                    Face::Mono,
-                    -1.0,
-                    W::Regular,
-                    Some(p.ink3),
-                ));
-            }
-            if show_temp {
-                out.push(seg(
-                    v.temp.map_or(format!(" {dash}°"), |t| format!("{t:>3}°")),
-                    Face::Mono,
-                    -1.0,
-                    W::Medium,
-                    warn,
-                ));
-            }
-        }
-        Style::Field => {
-            if show_cpu {
-                let bars = ['⣀', '⣄', '⣤', '⣦', '⣶', '⣷', '⣿'];
-                let b = v
-                    .cpu
-                    .map_or(' ', |c| bars[((c.clamp(0, 100) as usize) * 7 / 101).min(6)]);
-                out.push(MenuSeg {
-                    named: Some("AppleBraille"),
-                    ..seg(
-                        b.to_string(),
-                        Face::Sans,
-                        0.0,
-                        W::Regular,
-                        Some(warn.unwrap_or(p.clay)),
-                    )
-                });
-                out.push(seg(" ".into(), Face::Sans, 0.0, W::Regular, None));
-                out.push(seg(
-                    v.cpu.map_or(format!("{dash}%"), |c| format!("{c:>3}%")),
-                    Face::Digits,
-                    0.0,
-                    W::Medium,
-                    warn,
-                ));
-            }
-            if show_cpu && show_temp {
-                out.push(seg("  ".into(), Face::Digits, 0.0, W::Regular, None));
-            }
-            if show_temp {
-                out.push(seg(
-                    v.temp.map_or(format!("{dash}°"), |t| format!("{t:>3}°")),
-                    Face::Digits,
-                    0.0,
-                    W::Medium,
-                    warn,
-                ));
-            }
-        }
-        Style::Correspondence => {
-            if show_cpu {
-                out.push(seg(
-                    v.cpu.map_or(format!("{dash}%"), |c| format!("{c:>3}%")),
-                    Face::Digits,
-                    0.0,
-                    W::Medium,
-                    warn,
-                ));
-            }
-            if show_cpu && show_temp {
-                out.push(seg(" · ".into(), Face::Sans, 0.0, W::Regular, Some(p.ink3)));
-            }
-            if show_temp {
-                out.push(seg(
-                    v.temp.map_or(format!("{dash}°"), |t| format!("{t:>3}°")),
-                    Face::Digits,
-                    0.0,
-                    W::Medium,
-                    warn,
-                ));
-            }
-        }
-    }
-    out
-}
-
-/// 测宽用的最宽值。
-pub fn menu_widest(items: crate::format::MenuItems) -> crate::view::MenuVals {
-    crate::view::MenuVals {
-        cpu: Some(100),
-        temp: Some(100),
-        items,
     }
 }
 

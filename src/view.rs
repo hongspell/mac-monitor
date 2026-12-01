@@ -2,6 +2,8 @@
 //! 面板和桌面窗口的显示模型在 dash.rs（新版界面，docs/design/spec.md）。
 
 use crate::format;
+use crate::modules::{Mods, Module};
+use crate::sampler::battery::ChargeState;
 use crate::sampler::memory::Pressure;
 use crate::sampler::process::ProcRow;
 use crate::sampler::temperature::ThermalLevel;
@@ -39,23 +41,121 @@ pub fn alert(s: &Snapshot) -> Alert {
     t.max(m).max(th)
 }
 
-/// 菜单栏要显示的值（取整后比较，变了才推送）；具体文字和样式由当前界面风格决定。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+/// 网速：紧凑数字和单位字母。
+pub type Rate = (String, &'static str);
+
+/// 菜单栏要显示的值（取整/量化后比较，变了才推送）；具体排版由菜单栏样式决定（ui::theme::menubar）。
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct MenuVals {
+    pub mods: Mods,
     pub cpu: Option<i64>,
+    pub mem: Option<i64>,
     pub temp: Option<i64>,
-    pub items: format::MenuItems,
+    pub gpu: Option<i64>,
+    /// 下载、上传：紧凑数字和单位（“1.2”“M”）。
+    pub net: Option<(Rate, Rate)>,
+    pub bat: Option<i64>,
+    pub charging: bool,
+    /// 整机功耗，0.1 W。
+    pub power: Option<i64>,
+    /// 启动卷可用空间，GB。
+    pub disk: Option<i64>,
+    /// 每个模块的告警级别（按 Module 的顺序）：只给数值上色。
+    pub lv: [Alert; 8],
 }
 
-pub fn menu_vals(s: &Snapshot, items: format::MenuItems) -> MenuVals {
+impl MenuVals {
+    pub fn level(&self, m: Module) -> Alert {
+        self.lv[m as usize]
+    }
+}
+
+/// 网速的菜单栏写法：数字最多 3 位、单位一个字母（B/K/M/G）。
+pub fn rate_short(v: Option<f64>) -> Option<(String, &'static str)> {
+    let (n, u) = format::rate_compact(v);
+    if n == format::DASH {
+        return None;
+    }
+    Some((n, u.trim_end_matches("/s")))
+}
+
+pub fn menu_vals(s: &Snapshot, mods: Mods) -> MenuVals {
     let r = |v: Option<f64>| {
         v.filter(|x| x.is_finite())
             .map(|x| x.clamp(0.0, 999.0).round() as i64)
     };
+    let temp_alert = {
+        let t = match s.thermal.as_ref().map(|t| t.cpu_max) {
+            Some(c) if c >= TEMP_CRIT_C => Alert::Critical,
+            Some(c) if c >= TEMP_WARN_C => Alert::Warn,
+            _ => Alert::Normal,
+        };
+        let th = match s.thermal_state {
+            Some(ThermalLevel::Critical) => Alert::Critical,
+            Some(ThermalLevel::Serious) => Alert::Warn,
+            _ => Alert::Normal,
+        };
+        t.max(th)
+    };
+    let mem_alert = match s.memory.as_ref().and_then(|m| m.pressure) {
+        Some(Pressure::Critical) => Alert::Critical,
+        Some(Pressure::Warning) => Alert::Warn,
+        _ => Alert::Normal,
+    };
+    let bat = s.battery.as_ref();
+    let discharging = bat.is_some_and(|b| b.state == ChargeState::Discharging);
+    let bat_alert = match bat.map(|b| b.percent) {
+        Some(p) if discharging && p < 10.0 => Alert::Critical,
+        Some(p) if discharging && p < 20.0 => Alert::Warn,
+        _ => Alert::Normal,
+    };
+    let mut lv = [Alert::Normal; 8];
+    lv[Module::Cpu as usize] = temp_alert;
+    lv[Module::Temp as usize] = temp_alert;
+    lv[Module::Mem as usize] = mem_alert;
+    lv[Module::Bat as usize] = bat_alert;
+    let has = |m: Module| mods.has(m);
+    for m in Module::ALL {
+        if !has(m) {
+            lv[m as usize] = Alert::Normal;
+        }
+    }
     MenuVals {
-        cpu: r(s.cpu.as_ref().map(|c| c.total.min(100.0))),
-        temp: r(s.thermal.as_ref().map(|t| t.cpu_max)),
-        items,
+        mods,
+        cpu: r(s
+            .cpu
+            .as_ref()
+            .filter(|_| has(Module::Cpu))
+            .map(|c| c.total.min(100.0))),
+        mem: s
+            .memory
+            .as_ref()
+            .filter(|m| m.total > 0 && has(Module::Mem))
+            .map(|m| ((m.used as f64 / m.total as f64) * 100.0).round() as i64),
+        temp: r(s
+            .thermal
+            .as_ref()
+            .filter(|_| has(Module::Temp))
+            .map(|t| t.cpu_max)),
+        gpu: r(s.gpu.filter(|_| has(Module::Gpu)).map(|g| g.min(100.0))),
+        net: s
+            .network
+            .as_ref()
+            .filter(|_| has(Module::Net))
+            .and_then(|n| Some((rate_short(Some(n.rx_rate))?, rate_short(Some(n.tx_rate))?))),
+        bat: r(bat.filter(|_| has(Module::Bat)).map(|b| b.percent)),
+        charging: bat.is_some_and(|b| b.state != ChargeState::Discharging),
+        power: s
+            .power
+            .filter(|p| p.is_finite() && has(Module::Power))
+            .map(|p| (p.clamp(0.0, 999.0) * 10.0).round() as i64),
+        disk: s
+            .volumes
+            .as_ref()
+            .and_then(|v| v.first())
+            .filter(|_| has(Module::Disk))
+            .map(|v| (v.available as f64 / 1e9).round() as i64),
+        lv,
     }
 }
 
