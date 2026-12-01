@@ -285,7 +285,7 @@ impl PanelRenderer for Panel {
     fn draw(&self, m: &DashModel, _ex: Option<CardId>, basis: bool, c: &Ctx) {
         let p = c.p;
         let l = &self.l;
-        fill(rect(0.0, 0.0, W_PANEL, l.h), 16.0, p.tint);
+        panel_base(rect(0.0, 0.0, W_PANEL, l.h), 16.0, c);
         if basis {
             text(&m.insight.basis, &font(Face::Mono, 9.5, W::Regular), p.ink3, l.voice.origin.x, l.basis_y);
         }
@@ -308,7 +308,8 @@ impl PanelRenderer for Panel {
         let v = font(Face::Digits, VALUE_SIZE, W::Regular);
         for i in 0..7 {
             let pr = l.pills[i];
-            fill(pr, 9.0, p.paper.a(if p.dark { 0.55 } else { 0.62 }));
+            // 径向柔光底：从读数中心往外渐隐到 0，没有硬边
+            soft_glow(rect(pr.origin.x - 10.0, pr.origin.y - 8.0, pr.size.width + 26.0, pr.size.height + 18.0), c);
             let (title, val, unit, sub) = Self::pill_text(m, i);
             text(title, &k, p.ink2, pr.origin.x + 9.0, pr.origin.y + 7.0);
             if loading {
@@ -320,7 +321,7 @@ impl PanelRenderer for Panel {
             text(&sub, &u, p.ink2, pr.origin.x + 9.0, pr.origin.y + 47.0);
         }
         if let Some((reg, r)) = l.detail {
-            fill(r, 10.0, p.paper.a(if p.dark { 0.6 } else { 0.7 }));
+            glass(r, 4.0, c);
             let (id, rows) = match reg {
                 None => (CardId::Cpu, &m.cpu.detail),
                 Some(k) => (CARD_ORDER[k], &m.cards[k].detail),
@@ -434,6 +435,10 @@ impl PanelRenderer for Panel {
         wind_sweep(&pt.wind_clip, &pt.wind, l.field, p, animate && !loading, 0.16);
     }
 
+    fn glass_rects(&self) -> Vec<(NSRect, f64)> {
+        self.l.detail.map(|d| vec![(d.1, 4.0)]).unwrap_or_default()
+    }
+
     fn opened(&mut self, _m: &DashModel, c: &Ctx) {
         if let Some(pt) = &self.parts
             && c.motion
@@ -494,7 +499,7 @@ impl DeskRenderer for Desk {
     fn draw(&self, m: &DeskModel, editing: bool, c: &Ctx) {
         let p = c.p;
         let r = rect(0.0, 0.0, DESK.width, DESK.height);
-        fill(r, 18.0, p.tint);
+        panel_base(r, 18.0, c);
         if editing {
             stroke(r, 18.0, 2.0, p.clay);
         }
@@ -525,7 +530,7 @@ impl DeskRenderer for Desk {
             };
             draw_region(rr, &d, &holes, p, true);
         }
-        fill(cpu_pill, 9.0, p.paper.a(if p.dark { 0.55 } else { 0.62 }));
+        soft_glow(rect(cpu_pill.origin.x - 8.0, cpu_pill.origin.y - 6.0, cpu_pill.size.width + 20.0, cpu_pill.size.height + 14.0), c);
         text("CPU", &font(Face::Sans, 10.5, W::Medium), p.ink2, cpu_pill.origin.x + 26.0, cpu_pill.origin.y + 8.0);
         let k = font(Face::Sans, 10.5, W::Regular);
         let v = font(Face::Digits, 13.0, W::Medium);

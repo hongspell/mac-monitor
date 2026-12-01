@@ -97,6 +97,58 @@ pub struct Ctx {
     /// 系统“减少动态效果”关闭、且界面可见时为真。
     pub motion: bool,
     pub scale: f64,
+    /// 数据区的材质方案（docs/design/material-bench.md）。
+    pub mat: Material,
+    /// 系统“降低透明度”：外层和数据区都不透明，只留明度差和描边。
+    pub opaque: bool,
+}
+
+/// 数据区“第二层玻璃”的实现方案。外层总是一层 behindWindow 的 NSVisualEffectView（“降低透明度”时系统自动变不透明）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Material {
+    /// 半透明色调填充 + 上亮下暗的渐变内描边 + 极淡内阴影；全窗口只有一次模糊。
+    #[default]
+    A,
+    /// A 的描边和阴影 + 一层设了 compositingFilter（softLight）的色调图层，“更密的玻璃”，不额外模糊。
+    B,
+    /// 数据区各自嵌一层 withinWindow 的 NSVisualEffectView（磨砂叠磨砂），色调更淡。
+    C,
+    /// 只用于桌面窗口：读壁纸、按窗口位置裁剪、Core Image 模糊一次作为静态背景；动态壁纸或读不到时回退 A。
+    D,
+}
+
+impl Material {
+    pub fn parse(s: &str) -> Option<Material> {
+        match s.to_ascii_uppercase().as_str() {
+            "A" => Some(Material::A),
+            "B" => Some(Material::B),
+            "C" => Some(Material::C),
+            "D" => Some(Material::D),
+            _ => None,
+        }
+    }
+}
+
+/// --bench-material 指定的方案。
+pub static BENCH_MATERIAL: std::sync::OnceLock<Material> = std::sync::OnceLock::new();
+
+/// 当前材质：--bench-material、环境变量 MACMON_MATERIAL（测量用）优先，其次 NSUserDefaults 键 Material，默认 A。
+/// `desktop` 为假时 D 不适用，按 A 处理。
+pub fn material(desktop: bool) -> Material {
+    let pick = BENCH_MATERIAL
+        .get()
+        .copied()
+        .or_else(|| std::env::var("MACMON_MATERIAL").ok().and_then(|v| Material::parse(&v)))
+        .or_else(|| crate::config::material().and_then(|v| Material::parse(&v)))
+        .unwrap_or_default();
+    if pick == Material::D && !desktop { Material::A } else { pick }
+}
+
+/// 系统“降低透明度”。
+pub fn reduce_transparency() -> bool {
+    let ws = objc2_app_kit::NSWorkspace::sharedWorkspace();
+    // SAFETY: NSWorkspace 的公开属性（macOS 10.10+），返回 BOOL。
+    unsafe { msg_send![&*ws, accessibilityDisplayShouldReduceTransparency] }
 }
 
 /// 点击命中。
@@ -127,6 +179,10 @@ pub trait PanelRenderer {
     /// 面板打开（播放打开时的一次性动画）/ 关闭（停掉动画）。
     fn opened(&mut self, m: &DashModel, c: &Ctx);
     fn closed(&mut self);
+    /// 数据区（玻璃）的矩形和圆角：B/C 方案由宿主在内容视图下面放混合图层或嵌套毛玻璃。
+    fn glass_rects(&self) -> Vec<(NSRect, f64)> {
+        vec![]
+    }
 }
 
 /// 桌面窗口渲染器：常驻可见，只在数值变化时做一次过渡，没有循环动画。
@@ -158,6 +214,8 @@ impl Tok {
 #[derive(Clone, Copy, Debug)]
 pub struct Palette {
     pub dark: bool,
+    /// 纸色（色板基准，规范第 2 节；其他 token 由它派生）。
+    #[allow(dead_code)]
     pub paper: Tok,
     pub ink: Tok,
     pub ink2: Tok,
@@ -168,19 +226,39 @@ pub struct Palette {
     pub sage: Tok,
     /// 盖在毛玻璃上的一层纸色（让材质带一点暖色）。
     pub tint: Tok,
+    /// 数据区：A 的色调、C 的色调（下面已经有一层模糊，更淡）、“降低透明度”时的不透明底。
+    pub glass: Tok,
+    pub glass_c: Tok,
+    pub glass_solid: Tok,
+    /// 不透明时外层的底色。
+    pub solid: Tok,
+    /// 玻璃边缘：上沿高光、下沿、内阴影。
+    pub edge_t: Tok,
+    pub edge_b: Tok,
+    pub ishadow: Tok,
+    /// “场”读数下的径向柔光。
+    pub glow: Tok,
 }
 
 pub const LIGHT: Palette = Palette {
     dark: false,
     paper: Tok(0xFAF9F5, 1.0),
     ink: Tok(0x1F1E1D, 1.0),
-    ink2: Tok(0x6B6A63, 1.0),
-    ink3: Tok(0xA3A099, 1.0),
+    ink2: Tok(0x5C5B55, 1.0),
+    ink3: Tok(0x8E8B84, 1.0),
     clay: Tok(0xD97757, 1.0),
     amber: Tok(0xC98A2B, 1.0),
     brick: Tok(0xB5452E, 1.0),
     sage: Tok(0x7D9A6B, 1.0),
     tint: Tok(0xFAF9F5, 0.45),
+    glass: Tok(0xFFFFFF, 0.42),
+    glass_c: Tok(0xFFFFFF, 0.20),
+    glass_solid: Tok(0xECE9E2, 1.0),
+    solid: Tok(0xF4F2EC, 1.0),
+    edge_t: Tok(0xFFFFFF, 0.55),
+    edge_b: Tok(0xFFFFFF, 0.06),
+    ishadow: Tok(0x50381E, 0.10),
+    glow: Tok(0xFFFFFF, 0.55),
 };
 
 pub const DARK: Palette = Palette {
@@ -194,6 +272,14 @@ pub const DARK: Palette = Palette {
     brick: Tok(0xD0644B, 1.0),
     sage: Tok(0x93AE80, 1.0),
     tint: Tok(0x1F1E1D, 0.40),
+    glass: Tok(0x000000, 0.26),
+    glass_c: Tok(0x000000, 0.14),
+    glass_solid: Tok(0x2C2B28, 1.0),
+    solid: Tok(0x24231F, 1.0),
+    edge_t: Tok(0xFFFFFF, 0.12),
+    edge_b: Tok(0xFFFFFF, 0.02),
+    ishadow: Tok(0x000000, 0.35),
+    glow: Tok(0x141312, 0.62),
 };
 
 impl Palette {
@@ -449,6 +535,69 @@ pub fn ruler(r: NSRect, frac: f32, n: usize, major: usize, p: &Palette, on: Tok)
         let y0 = r.origin.y + if tall { 0.0 } else { 3.0 };
         vline(x - 0.5, y0, r.origin.y + 8.0 - y0, if lit { on } else { p.inka(0.28) });
     }
+}
+
+// ================= 玻璃（数据区） =================
+
+/// 外层：盖在毛玻璃上的纸色；“降低透明度”时直接画不透明底。
+pub fn panel_base(r: NSRect, radius: f64, c: &Ctx) {
+    fill(r, radius, if c.opaque { c.p.solid } else { c.p.tint });
+}
+
+/// 数据区的“第二层玻璃”：色调（按方案）+ 极淡内阴影（上沿往下 4 pt 渐隐）+ 上亮下暗的 1 px 渐变内描边。
+/// B 方案的色调由宿主的混合图层提供、C 方案下面已有一层嵌套毛玻璃，这里只画更淡的色调或不画。
+pub fn glass(r: NSRect, radius: f64, c: &Ctx) {
+    let p = c.p;
+    let tint = if c.opaque {
+        Some(p.glass_solid)
+    } else {
+        match c.mat {
+            Material::A | Material::D => Some(p.glass),
+            Material::B => None,
+            Material::C => Some(p.glass_c),
+        }
+    };
+    if let Some(t) = tint {
+        fill(r, radius, t);
+    }
+    // 内阴影：裁到圆角矩形里，上沿一条 4 pt 的渐隐带
+    NSGraphicsContext::saveGraphicsState_class();
+    round(r, radius).addClip();
+    if let Some(g) = objc2_app_kit::NSGradient::initWithStartingColor_endingColor(objc2_app_kit::NSGradient::alloc(), &p.ishadow.color(), &p.ishadow.a(0.0).color()) {
+        g.drawFromPoint_toPoint_options(r.origin, NSPoint::new(r.origin.x, r.origin.y + 4.0), objc2_app_kit::NSGradientDrawingOptions(0));
+    }
+    NSGraphicsContext::restoreGraphicsState_class();
+    edge(r, radius, p);
+}
+
+/// 1 px 渐变内描边：上沿最亮、往下渐弱。
+pub fn edge(r: NSRect, radius: f64, p: &Palette) {
+    NSGraphicsContext::saveGraphicsState_class();
+    let outer = round(r, radius);
+    let inner = round(rect(r.origin.x + 1.0, r.origin.y + 1.0, r.size.width - 2.0, r.size.height - 2.0), (radius - 1.0).max(0.0));
+    outer.appendBezierPath(&inner.bezierPathByReversingPath());
+    outer.addClip();
+    if let Some(g) = objc2_app_kit::NSGradient::initWithStartingColor_endingColor(objc2_app_kit::NSGradient::alloc(), &p.edge_t.color(), &p.edge_b.color()) {
+        g.drawFromPoint_toPoint_options(r.origin, NSPoint::new(r.origin.x, r.origin.y + r.size.height), objc2_app_kit::NSGradientDrawingOptions(0));
+    }
+    NSGraphicsContext::restoreGraphicsState_class();
+}
+
+/// “场”的读数底：从中心往外渐隐到 0 的径向柔光，没有硬边。
+pub fn soft_glow(r: NSRect, c: &Ctx) {
+    let t = if c.opaque { c.p.glass_solid } else { c.p.glow };
+    // 径向半径到矩形的角，所以在约 2/3 处就要渐隐到 0，矩形各边中点才是完全透明（没有方框边）。
+    let (a, m, b) = (t.color(), t.a(t.1 * 0.55).color(), t.a(0.0).color());
+    let cols = NSArray::from_slice(&[&*a, &*m, &*b, &*b]);
+    if let Some(g) = objc2_app_kit::NSGradient::initWithColors(objc2_app_kit::NSGradient::alloc(), &cols) {
+        g.drawInRect_relativeCenterPosition(r, NSPoint::new(-0.1, -0.05));
+    }
+}
+
+/// 发丝线 + 下面一条极淡的高光（“仪器”的表头边框：不是实色硬边）。
+pub fn hair_bevel(x: f64, y: f64, w: f64, p: &Palette) {
+    hline(x, y, w, p.inka(if p.dark { 0.16 } else { 0.14 }));
+    hline(x, y + 1.0, w, p.edge_t.a(p.edge_t.1 * 0.5));
 }
 
 // ================= 星芒 ✻ =================

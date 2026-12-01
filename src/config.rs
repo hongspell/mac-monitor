@@ -99,6 +99,12 @@ pub fn save(s: &Settings) {
     save_to(&NSUserDefaults::standardUserDefaults(), s);
 }
 
+/// 开发/测量用的隐藏设置：数据区材质方案（A/B/C/D），没有菜单项。
+pub fn material() -> Option<String> {
+    let d = NSUserDefaults::standardUserDefaults();
+    d.stringForKey(&NSString::from_str("Material")).map(|s| s.to_string())
+}
+
 pub fn desktop_origin() -> Option<(f64, f64)> {
     let d = NSUserDefaults::standardUserDefaults();
     if !has(&d, K_DESKTOP_X) || !has(&d, K_DESKTOP_Y) {

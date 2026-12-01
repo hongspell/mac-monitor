@@ -38,6 +38,7 @@ pub struct Ivars {
     height: Cell<f64>,
     hover: Cell<Option<CardId>>,
     pressed: Cell<bool>,
+    underlay: RefCell<Option<super::material::Underlay>>,
 }
 
 define_class!(
@@ -122,6 +123,7 @@ define_class!(
         fn appearance_changed(&self) {
             self.ivars().palette.set(theme::palette_for(&self.effectiveAppearance()));
             self.rebuild_layers();
+            self.sync_underlay();
             self.setNeedsDisplay(true);
         }
     }
@@ -152,6 +154,7 @@ impl PanelView {
             height: Cell::new(h),
             hover: Cell::new(None),
             pressed: Cell::new(false),
+            underlay: RefCell::new(None),
         });
         // SAFETY: NSView 的 initWithFrame: 签名正确。
         let v: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: frame] };
@@ -185,6 +188,8 @@ impl PanelView {
             p: self.ivars().palette.get(),
             motion: !reduce_motion() && self.window().is_some_and(|w| w.isVisible()),
             scale: self.scale(),
+            mat: theme::material(false),
+            opaque: theme::reduce_transparency(),
         }
     }
 
@@ -218,6 +223,22 @@ impl PanelView {
         self.setNeedsDisplay(true);
     }
 
+    /// 放进外层毛玻璃之后调用：在自己下面建衬底（材质方案 B/C）。
+    pub fn attach_underlay(&self, outer: &NSView) {
+        let mtm = self.mtm();
+        *self.ivars().underlay.borrow_mut() = Some(super::material::Underlay::new(mtm, outer, self));
+        self.sync_underlay();
+    }
+
+    fn sync_underlay(&self) {
+        let c = self.ctx();
+        let rects = self.ivars().renderer.borrow().glass_rects();
+        let h = self.ivars().height.get();
+        if let Some(u) = self.ivars().underlay.borrow_mut().as_mut() {
+            u.sync(&rects, c.mat, c.p, c.opaque, h);
+        }
+    }
+
     /// 换外观（预览用）。
     pub fn set_palette(&self, p: &'static theme::Palette) {
         self.ivars().palette.set(p);
@@ -244,6 +265,7 @@ impl PanelView {
         if let Some(o) = self.ivars().overlay.borrow().as_ref() {
             ca::no_actions(|| ca::set_frame(o, NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(w, h))));
         }
+        self.sync_underlay();
         h
     }
 
@@ -279,7 +301,7 @@ impl PanelView {
             self.setNeedsDisplay(true);
             return Some(h);
         }
-        let rects = self.ivars().renderer.borrow().dirty(&old, &self.ivars().model.borrow());
+        let rects = if super::full_redraw() { None } else { self.ivars().renderer.borrow().dirty(&old, &self.ivars().model.borrow()) };
         match rects {
             Some(v) => {
                 for r in v {

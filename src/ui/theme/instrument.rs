@@ -133,7 +133,7 @@ impl PanelRenderer for Panel {
         let top = 12.0;
         let inner = 12.0 + 10.0 + 8.0;
         let bh = if basis { 18.0 } else { 0.0 };
-        l.display = rect(12.0, top, W_PANEL - 24.0, inner + th + bh + 12.0);
+        l.display = rect(10.0, top - 2.0, W_PANEL - 20.0, inner + th + bh + 14.0);
         l.star = NSPoint::new(12.0 + 13.0 + 6.0, top + 12.0 + 4.5);
         l.lamp = NSPoint::new(W_PANEL - 12.0 - 13.0 - 3.0, top + 12.0 + 4.5);
         l.voice = rect(12.0 + 13.0, top + inner, vw, th);
@@ -175,11 +175,11 @@ impl PanelRenderer for Panel {
         let p = c.p;
         let l = &self.l;
         let hl = hair(p);
-        fill(rect(0.0, 0.0, W_PANEL, l.h), 16.0, p.tint);
+        panel_base(rect(0.0, 0.0, W_PANEL, l.h), 16.0, c);
         // 状态窗：凹进去的显示窗
         let d = l.display;
-        fill(d, 9.0, p.inka(0.05));
-        stroke(d, 9.0, 1.0, p.inka(0.09));
+        // 内层圆角 = 外层 16 − 内边距 10
+        glass(d, 6.0, c);
         let mf = font(Face::Mono, 9.5, W::Medium);
         text("STATUS / 00", &mf, p.ink3, l.star.x + 11.0, d.origin.y + 12.0);
         p.lamp(m.insight.level).color().setFill();
@@ -193,7 +193,7 @@ impl PanelRenderer for Panel {
         }
         // CPU / 01
         let cp = l.cpu;
-        hline(0.0, cp.origin.y, W_PANEL, hl);
+        hair_bevel(0.0, cp.origin.y, W_PANEL, p);
         tag("CPU", "01", p, PAD, cp.origin.y + 12.0, W_PANEL - PAD);
         let dw = text_w("0", &font(Face::Mono, 40.0, W::Light)).ceil();
         text("%", &font(Face::Mono, 12.0, W::Regular), p.ink2, PAD + 3.0 * dw + 4.0, cp.origin.y + 54.0);
@@ -224,13 +224,13 @@ impl PanelRenderer for Panel {
             detail_block(r, &detail_summary(CardId::Cpu, m), &m.cpu.detail, c);
         }
         // 6 个表头
-        hline(0.0, l.cells[0].origin.y, W_PANEL, hl);
+        hair_bevel(0.0, l.cells[0].origin.y, W_PANEL, p);
         for (i, card) in m.cards.iter().enumerate() {
             cell(i, card, l.cells[i], c, ex == Some(CARD_ORDER[i]));
         }
         for row in 0..3 {
             let a = l.cells[row * 2];
-            hline(0.0, a.origin.y + CELL_H, W_PANEL, hl);
+            hair_bevel(0.0, a.origin.y + CELL_H, W_PANEL, p);
             vline(W_PANEL / 2.0, a.origin.y, CELL_H, hl);
             // 十字定位标（格线交点）
             let (cx, cy) = (W_PANEL / 2.0 + 0.5, a.origin.y + CELL_H + 0.5);
@@ -497,6 +497,14 @@ impl PanelRenderer for Panel {
         }
     }
 
+    fn glass_rects(&self) -> Vec<(NSRect, f64)> {
+        let mut v = vec![(self.l.display, 6.0)];
+        for r in [self.l.cpu_detail, self.l.detail.map(|d| d.1)].into_iter().flatten() {
+            v.push((detail_glass(r), 6.0));
+        }
+        v
+    }
+
     fn opened(&mut self, _m: &DashModel, c: &Ctx) {
         if let Some(pt) = &self.parts
             && c.motion
@@ -582,9 +590,14 @@ fn cell(i: usize, card: &Card, r: NSRect, c: &Ctx, active: bool) {
 
 fn detail_block(r: NSRect, summary: &str, rows: &[(String, String)], c: &Ctx) {
     let p = c.p;
-    fill(r, 0.0, p.inka(0.025));
+    glass(detail_glass(r), 6.0, c);
     text(summary, &font(Face::Serif, 13.0, W::Regular), p.ink, PAD, r.origin.y + 10.0);
     detail_rows(rows, c, PAD, r.origin.y + 32.0, W_PANEL - 2.0 * PAD, ROW, 16.0);
+}
+
+/// 明细块的玻璃：左右离面板边 10（圆角 6 与外层 16 同心），上下各收 4。
+fn detail_glass(r: NSRect) -> NSRect {
+    rect(10.0, r.origin.y + 4.0, W_PANEL - 20.0, r.size.height - 8.0)
 }
 
 /// 刻度尺下方的小三角指针：x 位置随比例变化（回弹）。
@@ -650,7 +663,7 @@ impl DeskRenderer for Desk {
     fn draw(&self, m: &DeskModel, editing: bool, c: &Ctx) {
         let p = c.p;
         let r = rect(0.0, 0.0, DESK.width, DESK.height);
-        fill(r, 16.0, p.tint);
+        panel_base(r, 16.0, c);
         stroke(r, 16.0, if editing { 2.0 } else { 1.0 }, if editing { p.clay } else { hair(p) });
         let f = font(Face::Mono, 9.5, W::Medium);
         text("CPU / 01", &f, p.ink3, PAD + 16.0, 12.0);
