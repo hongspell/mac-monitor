@@ -18,7 +18,7 @@ Thanks for your interest! mac-monitor is a small, opinionated project: native, r
 
 ```bash
 cargo build --release
-cargo test                      # pure-logic unit tests (run in CI)
+cargo test                      # pure-logic unit tests
 cargo test --release -- --ignored   # hardware-dependent tests (run locally on a Mac)
 cargo clippy -- -D warnings
 cargo fmt --check

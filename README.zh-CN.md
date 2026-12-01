@@ -7,7 +7,6 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Platform: macOS 27+ · Apple Silicon](https://img.shields.io/badge/platform-macOS%2027%2B%20%C2%B7%20Apple%20Silicon-lightgrey.svg)](#安装)
 [![Rust 2024](https://img.shields.io/badge/rust-2024%20edition-orange.svg)](https://www.rust-lang.org/)
-[![CI](https://github.com/hongspell/mac-monitor/actions/workflows/ci.yml/badge.svg)](https://github.com/hongspell/mac-monitor/actions/workflows/ci.yml)
 
 <p align="center"><img src="docs/images/styles-panel-zh.png" alt="三套风格（仪器、场、来信）的详情面板，深色和浅色" width="860"></p>
 <p align="center"><sub>详情面板，从左到右：<b>仪器</b>（默认）、<b>场</b>、<b>来信</b>；上面深色、下面浅色。用 <code>--render-preview</code> 在假壁纸上渲染。</sub></p>
