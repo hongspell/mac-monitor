@@ -136,6 +136,18 @@ impl Track {
             .collect()
     }
 
+    /// 最新点和 `window` 之内最早的点：(最早的值, 最新的值, 两点相隔多久)。少于两个点时为 None。
+    /// 断档之前的点不算（睡眠前的温度不能拿来和现在比）。
+    pub fn change_over(&self, window: Duration) -> Option<(f32, f32, Duration)> {
+        let run = self.run();
+        let last = *run.last()?;
+        let first = run
+            .iter()
+            .find(|p| last.at.saturating_duration_since(p.at) <= window)?;
+        let span = last.at.saturating_duration_since(first.at);
+        (span > Duration::ZERO).then_some((first.v, last.v, span))
+    }
+
     /// 均匀时间轴上的曲线：以最新点为右端，每 `SLOT` 一格，最多 `HISTORY_LEN` 格，从旧到新。
     /// 每格取该时刻之前最近的一个点（采得慢时是阶梯）；早于第一个点的格不出。
     pub fn series(&self) -> Vec<f32> {
@@ -169,8 +181,45 @@ impl Serialize for Track {
     }
 }
 
+/// 温度告警线的可选值（°C）和默认值；“危急”线比它高 10。
+pub const TEMP_WARN_CHOICES: [u8; 3] = [75, 85, 95];
+pub const TEMP_WARN_DEFAULT: u8 = 85;
+
+/// 不在可选值里的一律回默认。
+pub fn sanitize_temp_warn(v: i64) -> u8 {
+    TEMP_WARN_CHOICES
+        .iter()
+        .copied()
+        .find(|c| i64::from(*c) == v)
+        .unwrap_or(TEMP_WARN_DEFAULT)
+}
+
+/// 用户可调的阈值（D-055）。放在快照里：告警、显示模型、摘要都是快照的纯函数，跟着它走。
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Limits {
+    /// CPU 温度“偏高”的线，°C。
+    pub temp_warn: f64,
+}
+
+impl Limits {
+    /// “危急”的线。
+    pub fn temp_crit(&self) -> f64 {
+        self.temp_warn + 10.0
+    }
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Limits {
+            temp_warn: f64::from(TEMP_WARN_DEFAULT),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct History {
+    /// CPU 最高温度，°C（摘要用它说趋势）。
+    pub temp: Track,
     pub cpu: Track,
     pub mem_used: Track,
     pub net_rx: Track,
@@ -196,6 +245,7 @@ pub struct Snapshot {
     /// 进程前 5（按 CPU），只在面板打开时有。
     pub processes: Option<Vec<ProcRow>>,
     pub history: History,
+    pub limits: Limits,
 }
 
 #[cfg(test)]
@@ -272,6 +322,34 @@ mod tests {
         assert_eq!(t.series().len(), 12);
         assert!(Track::default().series().is_empty());
         assert!(Track::default().recent(SLOT).is_empty());
+    }
+
+    #[test]
+    fn track_change_over_window() {
+        let t0 = Instant::now();
+        let at = |s: u64| t0 + Duration::from_secs(s);
+        let mut t = Track::default();
+        assert!(t.change_over(Duration::from_secs(120)).is_none());
+        t.push_at(at(0), 50.0);
+        assert!(
+            t.change_over(Duration::from_secs(120)).is_none(),
+            "一个点没有变化可言"
+        );
+        // 每 10 秒一个点（隔得比 MAX_GAP 久会被当成断档），每点升 1°。
+        for i in 1..=15u64 {
+            t.push_at(at(i * 10), 50.0 + i as f32);
+        }
+        // 窗口 120 秒：最新是 150 秒的 65°，最早的是 30 秒的 53°。
+        assert_eq!(
+            t.change_over(Duration::from_secs(120)),
+            Some((53.0, 65.0, Duration::from_secs(120)))
+        );
+        // 断档之前的不算。
+        t.push_at(at(900), 40.0);
+        assert!(t.change_over(Duration::from_secs(120)).is_none());
+        assert_eq!(sanitize_temp_warn(75), 75);
+        assert_eq!(sanitize_temp_warn(80), 85);
+        assert_eq!(Limits::default().temp_crit(), 95.0);
     }
 
     #[test]

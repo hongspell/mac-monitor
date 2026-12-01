@@ -67,6 +67,35 @@ fn cpu_recent(s: &Snapshot) -> Option<(f64, usize)> {
     ))
 }
 
+/// 温度趋势看多长一段、变化多少才值得说、至少要隔多久的两个点。
+const TREND_WINDOW: std::time::Duration = std::time::Duration::from_secs(120);
+const TREND_MIN_C: f32 = 8.0;
+const TREND_MIN_SPAN: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// 最近两分钟温度的变化（°C，升为正）和两点相隔的秒数；变化不到 8° 或相隔太短不算。
+fn temp_trend(s: &Snapshot) -> Option<(f32, u64)> {
+    let (from, to, span) = s.history.temp.change_over(TREND_WINDOW)?;
+    let d = to - from;
+    (span >= TREND_MIN_SPAN && d.abs() >= TREND_MIN_C).then_some((d, span.as_secs()))
+}
+
+/// 这段时间的说法：“2 分钟”“1 分钟”“40 秒” / “2 min”“1 min”“40 s”。
+fn span_words(secs: u64, zh: bool) -> String {
+    let (n, minutes) = if secs >= 90 {
+        (2, true)
+    } else if secs >= 50 {
+        (1, true)
+    } else {
+        ((secs / 10) * 10, false)
+    };
+    match (zh, minutes) {
+        (true, true) => format!("{n} 分钟"),
+        (true, false) => format!("{n} 秒"),
+        (false, true) => format!("{n} min"),
+        (false, false) => format!("{n} s"),
+    }
+}
+
 fn short_name(n: &str) -> String {
     if n.chars().count() <= NAME_MAX {
         n.to_string()
@@ -178,7 +207,7 @@ fn leads(s: &Snapshot, zh: bool) -> Vec<Lead> {
                 (false, None) => vec![txt("It's running hot and macOS has started throttling.")],
             },
         }),
-        (_, Some(t)) if t >= crate::view::TEMP_CRIT_C => v.push(Lead {
+        (_, Some(t)) if t >= s.limits.temp_crit() => v.push(Lead {
             level: Level::Crit,
             id: 6,
             toks: if zh {
@@ -187,7 +216,7 @@ fn leads(s: &Snapshot, zh: bool) -> Vec<Lead> {
                 vec![txt("The CPU hit "), deg(t), txt(" — that's hot.")]
             },
         }),
-        (_, Some(t)) if t >= crate::view::TEMP_WARN_C => v.push(Lead {
+        (_, Some(t)) if t >= s.limits.temp_warn => v.push(Lead {
             level: Level::Warn,
             id: 7,
             toks: if zh {
@@ -295,7 +324,7 @@ pub fn summarize(s: &Snapshot, lang: Lang) -> Insight {
         .filter(|p| p.cpu >= TOP_PROC_MIN);
     let most = top.is_some_and(|p| p.cpu / ncores >= recent * 0.5);
     let tmax = s.thermal.as_ref().map(|t| t.cpu_max);
-    let temp_ok = tmax.is_some_and(|t| t < crate::view::TEMP_WARN_C)
+    let temp_ok = tmax.is_some_and(|t| t < s.limits.temp_warn)
         && !matches!(
             s.thermal_state,
             Some(ThermalLevel::Serious | ThermalLevel::Critical)
@@ -355,10 +384,44 @@ pub fn summarize(s: &Snapshot, lang: Lang) -> Insight {
             }));
         }
     }
+    // 趋势：最近两分钟里温度变了多少（有时间戳的历史才说得出来，D-048）。0 不提、1 升、2 降。
+    let trend = temp_trend(s);
     if temp_ok && let Some(t) = tmax {
         out.push(txt(if zh { "，温度 " } else { ", and it's " }));
         out.push(deg(t));
+        if let Some((delta, secs)) = trend {
+            let span = span_words(secs, zh);
+            let n = Tok::Num {
+                text: format!("{}", delta.abs().round() as i64),
+                unit: "°",
+            };
+            match (zh, delta > 0.0) {
+                (true, true) => {
+                    out.push(txt(format!("，{span}里升了 ")));
+                    out.push(n);
+                }
+                (true, false) => {
+                    out.push(txt(format!("，{span}里降了 ")));
+                    out.push(n);
+                }
+                (false, true) => {
+                    out.push(txt(", up "));
+                    out.push(n);
+                    out.push(txt(format!(" in {span}")));
+                }
+                (false, false) => {
+                    out.push(txt(", down "));
+                    out.push(n);
+                    out.push(txt(format!(" in {span}")));
+                }
+            }
+        }
     }
+    let trend_dir: u64 = match trend {
+        Some((d, _)) if temp_ok && d > 0.0 => 1,
+        Some(_) if temp_ok => 2,
+        _ => 0,
+    };
     let pressured = s
         .memory
         .as_ref()
@@ -449,6 +512,7 @@ pub fn summarize(s: &Snapshot, lang: Lang) -> Insight {
     key = key * 7 + u64::from(cpu_lv);
     key = key * 3 + u64::from(temp_ok);
     key = key * 3 + u64::from(most);
+    key = key * 3 + trend_dir;
     for b in name.as_deref().unwrap_or("").bytes() {
         key = key.wrapping_mul(131).wrapping_add(u64::from(b));
     }
@@ -516,6 +580,71 @@ mod tests {
         let i = summarize(&with_cpu([92.0, 92.0, 5.0]), Lang::En);
         assert_eq!(i.level, Level::Busy);
         assert!(i.text().contains("fairly busy at 63%"), "{}", i.text());
+    }
+
+    #[test]
+    fn temperature_trend_and_custom_threshold() {
+        use std::time::{Duration, Instant};
+        let t0 = Instant::now();
+        // 每 4 秒一个点（面板打开时的温度采样间隔），从 `from` 匀速变到 `to`，共 `secs` 秒。
+        let ramp = |s: &mut Snapshot, from: f32, to: f32, secs: u64| {
+            let n = secs / 4;
+            for i in 0..=n {
+                let v = from + (to - from) * i as f32 / n as f32;
+                s.history.temp.push_at(t0 + Duration::from_secs(i * 4), v);
+            }
+            if let Some(t) = s.thermal.as_mut() {
+                t.cpu_max = f64::from(to);
+            }
+        };
+        // 两分钟里从 48° 升到 62°。
+        let mut s = base();
+        ramp(&mut s, 48.0, 62.0, 120);
+        let zh = summarize(&s, Lang::Zh);
+        assert!(
+            zh.text().contains("温度 62°，2 分钟里升了 14°"),
+            "{}",
+            zh.text()
+        );
+        let en = summarize(&s, Lang::En);
+        assert!(
+            en.text().contains("it's 62°, up 14° in 2 min"),
+            "{}",
+            en.text()
+        );
+        assert_ne!(
+            zh.key,
+            summarize(&base(), Lang::Zh).key,
+            "出现趋势时措辞算变了"
+        );
+        // 变化不到 8° 不提；相隔不到 30 秒不提。
+        let mut flat = base();
+        ramp(&mut flat, 48.0, 53.0, 100);
+        assert!(!summarize(&flat, Lang::Zh).text().contains("升了"));
+        let mut quick = base();
+        ramp(&mut quick, 40.0, 60.0, 8);
+        assert!(!summarize(&quick, Lang::Zh).text().contains("升了"));
+        // 降温。
+        let mut cool = base();
+        ramp(&mut cool, 70.0, 58.0, 60);
+        assert!(
+            summarize(&cool, Lang::Zh)
+                .text()
+                .contains("1 分钟里降了 12°"),
+            "{}",
+            summarize(&cool, Lang::Zh).text()
+        );
+        // 告警线调到 75：78° 就算偏高；默认 85 时不算。
+        let mut warm = base();
+        if let Some(t) = warm.thermal.as_mut() {
+            t.cpu_max = 78.0;
+        }
+        assert_eq!(summarize(&warm, Lang::Zh).level, Level::Calm);
+        warm.limits.temp_warn = 75.0;
+        let i = summarize(&warm, Lang::Zh);
+        assert_eq!(i.level, Level::Warn);
+        assert!(i.text().starts_with("温度偏高，78°"), "{}", i.text());
+        assert_eq!(crate::view::alert(&warm), crate::view::Alert::Warn);
     }
 
     #[test]

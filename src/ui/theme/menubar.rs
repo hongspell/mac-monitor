@@ -476,9 +476,15 @@ pub fn draw(style: MenuStyle, v: &MenuVals, w: f64, h: f64, dark: bool, scale: f
     let r = row(STAR, &ws, style.gap(), PAD);
     // 整行在固定宽度里居中（取整，文字落在整点上）。
     let off = ((w - r.width) / 2.0).max(0.0).floor();
-    // ✻：0.1 的品牌记号，陶土橙。
+    // ✻：0.1 的品牌记号，平时陶土橙；有告警时琥珀/砖红——哪怕出问题的那一项没显示在菜单栏（D-055）。
     let sr = 5.2;
-    p.clay.color().setStroke();
+    match v.star {
+        Alert::Normal => p.clay,
+        Alert::Warn => p.amber,
+        Alert::Critical => p.brick,
+    }
+    .color()
+    .setStroke();
     let star = star_path(off + PAD + STAR / 2.0, (h / 2.0).round(), sr);
     star.setLineWidth(1.5);
     star.stroke();
