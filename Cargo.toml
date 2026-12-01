@@ -1,6 +1,6 @@
 [package]
 name = "mac-monitor"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 description = "A lightweight, read-only system monitor for Apple Silicon Macs: menu bar, detail panel and desktop widget, native AppKit in Rust"
 license = "MIT"

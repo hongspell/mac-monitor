@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.2.1] — 2026-12-01
+
+### Fixed
+- Expanded details: long names (e.g. "Macintosh HD") overlapped their values. Rows now fall back to one item per line when two columns don't fit (D-047).
+- The summary's basis line was cut off when long; it now wraps.
+- Instrument style: detail text sat about 3 pt from the edge of its glass background; it now has a 12 pt inset like the other styles.
+
 ## [0.2.0] — 2026-12-01
 
 ### Added
@@ -54,6 +61,7 @@ First public release. Developed and measured on a MacBook Air M4 (macOS 27.2.1).
 ### Known issues
 - Panel-open memory peak 29–34 MB exceeds the 30 MB budget; panel-closed CPU sits at the 0.5% budget. WindowServer/GPU cost on a lit screen is unverified. See the README.
 
+[0.2.1]: https://github.com/hongspell/mac-monitor/releases/tag/v0.2.1
 [0.2.0]: https://github.com/hongspell/mac-monitor/releases/tag/v0.2.0
 [0.1.1]: https://github.com/hongspell/mac-monitor/releases/tag/v0.1.1
 [0.1.0]: https://github.com/hongspell/mac-monitor/releases/tag/v0.1.0
