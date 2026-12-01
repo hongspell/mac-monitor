@@ -9,7 +9,7 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject};
 use objc2::msg_send;
 use objc2_app_kit::{NSBezierPath, NSColor};
-use objc2_foundation::{NSNumber, NSPoint, NSRect, NSSize, NSString};
+use objc2_foundation::{NSNumber, NSPoint, NSRect, NSString};
 
 /// CGPathRef / CGColorRef 的不透明结构（只为让 msg_send 的类型编码正确）。
 #[repr(C)]
@@ -79,6 +79,79 @@ fn cg(c: &NSColor) -> *const CGColor {
 pub fn set_rgba8(l: &AnyObject) {
     unsafe { msg_send![l, setContentsFormat: &*NSString::from_str("RGBA8")] }
 }
+#[link(name = "QuartzCore", kind = "framework")]
+unsafe extern "C" {
+    fn CACurrentMediaTime() -> f64;
+}
+
+/// 当前媒体时间（动画 beginTime 用）。
+pub fn now() -> f64 {
+    // SAFETY: 无参数的纯查询函数。
+    unsafe { CACurrentMediaTime() }
+}
+
+pub fn remove(l: &AnyObject) {
+    unsafe { msg_send![l, removeFromSuperlayer] }
+}
+/// 图层内容设成一张 CGImage（由调用方保活；多个图层可以共用同一张）。
+pub fn set_contents(l: &AnyObject, image: *const std::ffi::c_void) {
+    unsafe {
+        let _: () = msg_send![l, setContents: image.cast::<AnyObject>()];
+    }
+}
+/// 用 KVC 直接设置（例如 "transform.rotation.z"、"instanceCount"）。
+pub fn set_kv(l: &AnyObject, key: &str, v: f64) {
+    unsafe {
+        let _: () = msg_send![l, setValue: &*NSNumber::new_f64(v), forKeyPath: &*NSString::from_str(key)];
+    }
+}
+pub fn set_position(l: &AnyObject, p: NSPoint) {
+    unsafe { msg_send![l, setPosition: p] }
+}
+pub fn set_bounds(l: &AnyObject, r: NSRect) {
+    unsafe { msg_send![l, setBounds: r] }
+}
+pub fn set_geometry_flipped(l: &AnyObject, f: bool) {
+    unsafe { msg_send![l, setGeometryFlipped: f] }
+}
+
+/// 回弹：用 CASpringAnimation 近似 UI Moments 的 cubic-bezier(.2,.9,.34,1.16)（轻微过冲后停住，约 0.3 秒；MIT，见 D-038）。
+const SPRING_STIFFNESS: f64 = 320.0;
+const SPRING_DAMPING: f64 = 24.0;
+
+/// 一次性动画：`delay` 秒后开始（之前保持 from 值），时间曲线用名字或 SPRING。
+pub fn animate_at(l: &AnyObject, key: &str, from: f64, to: f64, secs: f64, delay: f64, spring: bool) {
+    let Some(cls) = class(c"CABasicAnimation") else { return };
+    unsafe {
+        let spring_cls = if spring { class(c"CASpringAnimation") } else { None };
+        let a: Option<Retained<AnyObject>> = match spring_cls {
+            Some(sc) => msg_send![sc, animationWithKeyPath: &*NSString::from_str(key)],
+            None => msg_send![cls, animationWithKeyPath: &*NSString::from_str(key)],
+        };
+        let Some(a) = a else { return };
+        let _: () = msg_send![&a, setFromValue: &*NSNumber::new_f64(from)];
+        let _: () = msg_send![&a, setToValue: &*NSNumber::new_f64(to)];
+        if spring_cls.is_some() {
+            let _: () = msg_send![&a, setStiffness: SPRING_STIFFNESS];
+            let _: () = msg_send![&a, setDamping: SPRING_DAMPING];
+            let _: () = msg_send![&a, setMass: 1.0f64];
+            let settle: f64 = msg_send![&a, settlingDuration];
+            let _: () = msg_send![&a, setDuration: settle.min(secs * 1.6)];
+        } else {
+            let _: () = msg_send![&a, setDuration: secs];
+            if let Some(t) = timing("easeOut") {
+                let _: () = msg_send![&a, setTimingFunction: &*t];
+            }
+        }
+        if delay > 0.0 {
+            let _: () = msg_send![&a, setBeginTime: now() + delay];
+            let _: () = msg_send![&a, setFillMode: &*NSString::from_str("backwards")];
+        }
+        let k = format!("{key}.{}", (delay * 1000.0) as u32);
+        let _: () = msg_send![l, addAnimation: &*a, forKey: &*NSString::from_str(&k)];
+    }
+}
+
 pub fn add(parent: &AnyObject, child: &AnyObject) {
     unsafe { msg_send![parent, addSublayer: child] }
 }
@@ -128,23 +201,6 @@ pub fn set_fill(l: &AnyObject, c: Option<&NSColor>) {
 pub fn set_stroke_end(l: &AnyObject, v: f64) {
     unsafe { msg_send![l, setStrokeEnd: v] }
 }
-/// 锥形渐变：绕中心一圈。接缝放在 12 点钟逆时针 10° 处，避开从 12 点钟开始的弧线起点圆头。
-pub fn set_conic(l: &AnyObject, colors: &[&NSColor]) {
-    let a = 10f64.to_radians();
-    set_gradient(l, colors, (0.5, 0.5), (0.5 - 0.5 * a.sin(), 0.5 - 0.5 * a.cos()), false);
-    unsafe {
-        let _: () = msg_send![l, setType: &*NSString::from_str("conic")];
-    }
-}
-/// 柔光：图层阴影（偏移 0）。
-pub fn set_glow(l: &AnyObject, c: &NSColor, radius: f64, opacity: f32) {
-    unsafe {
-        let _: () = msg_send![l, setShadowColor: cg(c)];
-        let _: () = msg_send![l, setShadowRadius: radius];
-        let _: () = msg_send![l, setShadowOpacity: F32(opacity)];
-        let _: () = msg_send![l, setShadowOffset: NSSize::new(0.0, 0.0)];
-    }
-}
 
 /// 渐变层：颜色、起止点（单位坐标），`radial` 为径向渐变。
 pub fn set_gradient(l: &AnyObject, colors: &[&NSColor], start: (f64, f64), end: (f64, f64), radial: bool) {
@@ -193,20 +249,6 @@ pub fn animate(l: &AnyObject, key: &str, from: f64, to: f64, secs: f64, ease: &s
     }
 }
 
-/// 内容淡化过渡：在下一次内容改变时，新旧内容交叉淡化 `secs` 秒。
-pub fn fade(l: &AnyObject, secs: f64) {
-    let Some(cls) = class(c"CATransition") else { return };
-    unsafe {
-        let t: Option<Retained<AnyObject>> = msg_send![cls, animation];
-        let Some(t) = t else { return };
-        let _: () = msg_send![&t, setType: &*NSString::from_str("fade")];
-        let _: () = msg_send![&t, setDuration: secs];
-        if let Some(f) = timing("easeInEaseOut") {
-            let _: () = msg_send![&t, setTimingFunction: &*f];
-        }
-        let _: () = msg_send![l, addAnimation: &*t, forKey: &*NSString::from_str("fade")];
-    }
-}
 
 /// 在指定时长的事务里执行 f（属性改动按这个时长做隐式动画）。
 pub fn with_duration(secs: f64, f: impl FnOnce()) {

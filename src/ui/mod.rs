@@ -2,11 +2,43 @@
 
 mod app;
 mod ca;
-mod dash_draw;
 mod desktop;
-mod live;
 mod panel;
 pub mod preview;
-mod theme;
+pub mod theme;
 
 pub use app::{post_update, run};
+
+use objc2::MainThreadOnly;
+use objc2::rc::Retained;
+use objc2_app_kit::{NSAutoresizingMaskOptions, NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView};
+use objc2_foundation::{MainThreadMarker, NSRect};
+
+/// 在视图的后备图层上建一个覆盖层（与视图同为左上原点），会动的图层都放在它里面。
+fn flipped_overlay(root: &ca::Layer, bounds: NSRect, scale: f64) -> Option<ca::Layer> {
+    let o = ca::plain(scale)?;
+    // SAFETY: contentsAreFlipped 是 CALayer 的公开接口。
+    let flipped: bool = unsafe { objc2::msg_send![&**root, contentsAreFlipped] };
+    ca::set_geometry_flipped(&o, !flipped);
+    ca::no_actions(|| ca::set_frame(&o, bounds));
+    ca::add(root, &o);
+    Some(o)
+}
+
+/// 毛玻璃底（NSVisualEffectView）：跟随系统透明度设置，“降低透明度”时系统自动换成不透明。
+fn vibrant(mtm: MainThreadMarker, frame: NSRect, radius: f64) -> Retained<NSVisualEffectView> {
+    let v = NSVisualEffectView::initWithFrame(NSVisualEffectView::alloc(mtm), frame);
+    v.setMaterial(NSVisualEffectMaterial::Popover);
+    v.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
+    v.setState(NSVisualEffectState::Active);
+    v.setWantsLayer(true);
+    // SAFETY: 层支持的视图，layer 属性返回它的后备图层。
+    let layer: Option<ca::Layer> = unsafe { objc2::msg_send![&*v, layer] };
+    if let Some(l) = layer {
+        ca::set_corner_radius(&l, radius);
+        ca::set_masks_to_bounds(&l, true);
+    }
+    v.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable);
+    let _: &NSView = &v;
+    v
+}
