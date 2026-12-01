@@ -52,13 +52,19 @@ impl Insight {
 pub const TOP_PROC_MIN: f64 = 10.0;
 const NAME_MAX: usize = 16;
 
-fn cpu_recent(s: &Snapshot) -> Option<f64> {
-    let h: Vec<f32> = s.history.cpu.iter().collect();
+/// “最近”的时间窗：面板打开时 2 秒一采，6 秒多一点正好含 3 个点（留出定时器抖动）。
+const RECENT: std::time::Duration = std::time::Duration::from_millis(6500);
+
+/// 最近一小段的 CPU 平均和用到的点数；措辞的档位按它定。
+fn cpu_recent(s: &Snapshot) -> Option<(f64, usize)> {
+    let h = s.history.cpu.recent(RECENT);
     if h.is_empty() {
-        return s.cpu.as_ref().map(|c| c.total);
+        return s.cpu.as_ref().map(|c| (c.total, 1));
     }
-    let tail = &h[h.len().saturating_sub(3)..];
-    Some(tail.iter().map(|v| f64::from(*v)).sum::<f64>() / tail.len() as f64)
+    Some((
+        h.iter().map(|v| f64::from(*v)).sum::<f64>() / h.len() as f64,
+        h.len(),
+    ))
 }
 
 fn short_name(n: &str) -> String {
@@ -246,7 +252,7 @@ fn leads(s: &Snapshot, zh: bool) -> Vec<Lead> {
 
 pub fn summarize(s: &Snapshot, lang: Lang) -> Insight {
     let zh = lang == Lang::Zh;
-    let Some(recent) = cpu_recent(s) else {
+    let Some((recent, recent_n)) = cpu_recent(s) else {
         return Insight {
             level: Level::Calm,
             tokens: vec![txt(crate::i18n::t(lang, crate::i18n::Key::Collecting))],
@@ -254,14 +260,24 @@ pub fn summarize(s: &Snapshot, lang: Lang) -> Insight {
             key: 0,
         };
     };
-    let cpu_now = s.cpu.as_ref().map_or(recent, |c| c.total);
-    let cpu_lv: u8 = if recent < 50.0 {
-        0
-    } else if recent < 85.0 {
-        1
-    } else {
-        2
+    let bucket = |v: f64| -> u8 {
+        if v < 50.0 {
+            0
+        } else if v < 85.0 {
+            1
+        } else {
+            2
+        }
     };
+    let cpu_lv = bucket(recent);
+    // 句子里的数字：平时用当前值（和卡片上的大数字一致）；当前值和最近平均不在同一档（突刺、刚降下来）时
+    // 用平均值，否则会写出“只用了 92%”这种和措辞矛盾的话（D-048）。
+    let cpu_shown = s
+        .cpu
+        .as_ref()
+        .map(|c| c.total)
+        .filter(|now| bucket(*now) == cpu_lv)
+        .unwrap_or(recent);
     let ls = leads(s, zh);
     let mut level = match cpu_lv {
         0 => Level::Calm,
@@ -285,7 +301,7 @@ pub fn summarize(s: &Snapshot, lang: Lang) -> Insight {
             Some(ThermalLevel::Serious | ThermalLevel::Critical)
         );
     let cpu_tok = Tok::Num {
-        text: format!("{}", cpu_now.clamp(0.0, 100.0).round() as i64),
+        text: format!("{}", cpu_shown.clamp(0.0, 100.0).round() as i64),
         unit: "%",
     };
 
@@ -406,15 +422,21 @@ pub fn summarize(s: &Snapshot, lang: Lang) -> Insight {
         format!(" · {} {:.1}%", short_name(&p.name), p.cpu)
     });
     let press = pr(s.memory.as_ref().and_then(|m| m.pressure));
+    // 窗口里只有一个点（采得慢，或刚恢复）时就是当前值，不叫“平均”。
+    let avg = match (zh, recent_n > 1) {
+        (true, true) => " 6 秒平均",
+        (false, true) => " 6 s avg",
+        _ => "",
+    };
     let basis = if zh {
         format!(
-            "CPU 6 秒平均 {}% · 最高 {tm} °C · 热状态 {}{topb} · 内存压力 {press}",
+            "CPU{avg} {}% · 最高 {tm} °C · 热状态 {}{topb} · 内存压力 {press}",
             recent.round() as i64,
             th(s.thermal_state)
         )
     } else {
         format!(
-            "CPU 6 s avg {}% · max {tm} °C · thermal {}{topb} · memory {press}",
+            "CPU{avg} {}% · max {tm} °C · thermal {}{topb} · memory {press}",
             recent.round() as i64,
             th(s.thermal_state)
         )
@@ -461,6 +483,64 @@ mod tests {
         });
         s.thermal_state = Some(ThermalLevel::Nominal);
         s
+    }
+
+    fn with_cpu(hist: [f32; 3]) -> Snapshot {
+        let mut s = base();
+        s.history = Default::default();
+        for v in hist {
+            s.history.cpu.push(v);
+        }
+        s.cpu = Some(crate::sampler::cpu::summarize(
+            vec![
+                crate::sampler::cpu::CoreUsage {
+                    user: f64::from(hist[2]),
+                    system: 0.0
+                };
+                10
+            ],
+            &[crate::sampler::cpu::CoreKind::Perf; 10],
+            None,
+        ));
+        s
+    }
+
+    #[test]
+    fn wording_and_number_agree_on_a_spike() {
+        // 一次突刺：档位按最近平均算是“平稳”，句子里的数字也得是这个平均，不能是瞬时的 92。
+        let i = summarize(&with_cpu([5.0, 5.0, 92.0]), Lang::Zh);
+        assert_eq!(i.level, Level::Calm);
+        assert!(i.text().contains("CPU 只用了 34%"), "{}", i.text());
+        assert!(i.basis.starts_with("CPU 6 秒平均 34%"), "{}", i.basis);
+        // 刚降下来：还是“有点忙”，数字是 63 而不是 5。
+        let i = summarize(&with_cpu([92.0, 92.0, 5.0]), Lang::En);
+        assert_eq!(i.level, Level::Busy);
+        assert!(i.text().contains("fairly busy at 63%"), "{}", i.text());
+    }
+
+    #[test]
+    fn recent_ignores_points_before_a_gap() {
+        use std::time::{Duration, Instant};
+        // 睡前满载，唤醒后第一个点是 5%：不能把睡前的值算进“最近”。
+        let mut s = base();
+        s.history = Default::default();
+        let t0 = Instant::now();
+        s.history.cpu.push_at(t0, 95.0);
+        s.history.cpu.push_at(t0 + Duration::from_secs(2), 95.0);
+        s.history.cpu.push_at(t0 + Duration::from_secs(900), 5.0);
+        let i = summarize(&s, Lang::Zh);
+        assert_eq!(i.level, Level::Calm);
+        assert!(
+            i.basis.starts_with("CPU 5%"),
+            "只有一个点时不叫平均：{}",
+            i.basis
+        );
+        // 10 秒一采：窗口里也只有最新一个点。
+        let mut s = base();
+        s.history = Default::default();
+        s.history.cpu.push_at(t0, 80.0);
+        s.history.cpu.push_at(t0 + Duration::from_secs(10), 20.0);
+        assert!(summarize(&s, Lang::En).basis.starts_with("CPU 20%"));
     }
 
     fn proc(name: &str, cpu: f64, rss: u64) -> ProcRow {

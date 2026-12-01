@@ -184,7 +184,8 @@ fn cpu_card(s: &Snapshot, l: Lang) -> CpuCard {
         history: s
             .history
             .cpu
-            .iter()
+            .series()
+            .into_iter()
             .map(|v| q(f64::from(v / 100.0)))
             .collect(),
         ..Default::default()
@@ -322,7 +323,7 @@ fn net_card(s: &Snapshot, l: Lang) -> Card {
         } else {
             format!("↑ {tx} {tx_unit}")
         },
-        viz: Viz::Hist(normalize(s.history.net_rx.iter(), 50_000.0)),
+        viz: Viz::Hist(normalize(s.history.net_rx.series().into_iter(), 50_000.0)),
         level: Level::Calm,
         detail: vec![
             (

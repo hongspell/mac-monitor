@@ -255,7 +255,10 @@ define_class!(
 
         #[unsafe(method(screensChanged:))]
         fn screens_changed(&self, _n: &NSNotification) {
-            self.place_desktop(None);
+            // 从保存的位置重新摆：外接屏拔掉时被拉回内屏的窗口，接回去后能回到原处（D-048）。
+            // 正在编辑位置时不动它。
+            let saved = if self.ivars().editing.get() { None } else { config::desktop_origin() };
+            self.place_desktop(saved);
         }
     }
 );
@@ -1080,7 +1083,11 @@ impl AppDelegate {
             .iter()
             .find(|s| {
                 let f = s.frame();
-                a.origin.x >= f.origin.x && a.origin.x < f.origin.x + f.size.width
+                geometry::Rect::new(f.origin.x, f.origin.y, f.size.width, f.size.height)
+                    .contains_point(
+                        a.origin.x + a.size.width / 2.0,
+                        a.origin.y + a.size.height / 2.0,
+                    )
             })
             .or_else(|| NSScreen::mainScreen(mtm));
         let mut x = a.origin.x + a.size.width / 2.0 - size.width / 2.0;

@@ -33,6 +33,17 @@ const OFF_INDEX: usize = offset_of!(libc::if_msghdr2, ifm_index);
 const HDR_LEN: usize = size_of::<libc::if_msghdr2>();
 /// 每隔多少次采样重新取一次全量列表。
 const RESCAN_EVERY: u32 = 30;
+/// 跟踪中的接口完全没有流量时，每隔多少次采样提前重扫一次（第一次立刻）。
+const IDLE_RESCAN_EVERY: u32 = 5;
+
+/// 这一轮要不要取全量列表（纯函数）。
+/// `idle`：跟踪中的接口已经连续多少轮收发都是 0——多半是流量换到了别的接口（关 Wi-Fi 插网线、
+/// 换成 iPhone 共享），不能等满 30 轮（10 秒刷新时是 5 分钟）才发现它（D-048）。
+pub fn should_rescan(tracked_empty: bool, samples: u32, idle: u32) -> bool {
+    tracked_empty
+        || samples.is_multiple_of(RESCAN_EVERY)
+        || (idle > 0 && (idle - 1).is_multiple_of(IDLE_RESCAN_EVERY))
+}
 
 fn u16_at(b: &[u8], o: usize) -> Option<u16> {
     b.get(o..o + 2)
@@ -112,6 +123,8 @@ pub struct NetworkCollector {
     prev: Option<(Instant, Counters)>,
     tracked: Vec<(String, u16)>,
     samples: u32,
+    /// 连续多少轮差值为 0。
+    idle: u32,
 }
 
 impl NetworkCollector {
@@ -120,12 +133,14 @@ impl NetworkCollector {
             prev: None,
             tracked: Vec::new(),
             samples: 0,
+            idle: 0,
         }
     }
 
     pub fn reset(&mut self) {
         self.prev = None;
         self.tracked.clear();
+        self.idle = 0;
     }
 
     /// 只取跟踪中的接口；任何一个取不到或名字对不上（序号被重用）就返回 None，改走全量。
@@ -145,7 +160,7 @@ impl NetworkCollector {
     }
 
     fn read(&mut self) -> Result<Vec<IfCounters>, String> {
-        let rescan = self.tracked.is_empty() || self.samples.is_multiple_of(RESCAN_EVERY);
+        let rescan = should_rescan(self.tracked.is_empty(), self.samples, self.idle);
         self.samples = self.samples.wrapping_add(1);
         if !rescan && let Some(v) = self.read_tracked() {
             return Ok(v);
@@ -177,6 +192,11 @@ impl NetworkCollector {
             return Ok(None);
         }
         let (rx, tx) = delta(&prev_map, &cur);
+        self.idle = if rx == 0 && tx == 0 {
+            self.idle.saturating_add(1)
+        } else {
+            0
+        };
         let mut interfaces: Vec<String> = cur
             .iter()
             .filter(|c| included(&c.name) && (c.rx > 0 || c.tx > 0))
@@ -195,6 +215,17 @@ impl NetworkCollector {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rescans_early_when_tracked_interfaces_go_silent() {
+        assert!(should_rescan(true, 7, 0), "还没有跟踪的接口");
+        assert!(should_rescan(false, 30, 0), "定期重扫");
+        assert!(!should_rescan(false, 7, 0), "有流量：只读跟踪中的接口");
+        // 流量停了：下一轮立刻重扫，之后每 5 轮一次，不是每轮都扫。
+        assert!(should_rescan(false, 7, 1));
+        let n = (1..=20).filter(|i| should_rescan(false, 7, *i)).count();
+        assert_eq!(n, 4);
+    }
 
     fn msg(name: &str, rx: u64, tx: u64) -> Vec<u8> {
         let sdl_len = 8 + name.len().max(12);

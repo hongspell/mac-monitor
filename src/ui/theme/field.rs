@@ -292,14 +292,18 @@ impl PanelRenderer for Panel {
                 REG.iter().position(|r| r.0 == Some(k))
             }
         });
-        let detail_n = ex_reg.map_or(0, |ri| {
-            let rows = match REG[ri].0 {
-                None => &m.cpu.detail,
-                Some(k) => &m.cards[k].detail,
+        let dw = W_PANEL - 2.0 * PAD - 20.0;
+        let (detail_n, extra) = ex_reg.map_or((0, 0.0), |ri| {
+            let (id, rows) = match REG[ri].0 {
+                None => (CardId::Cpu, &m.cpu.detail),
+                Some(k) => (CARD_ORDER[k], &m.cards[k].detail),
             };
-            detail_lines(rows, W_PANEL - 2.0 * PAD - 20.0, 16.0)
+            (
+                detail_lines(rows, dw, 16.0),
+                detail_summary_extra(&detail_summary(id, m), dw),
+            )
         });
-        let dh = 12.0 + 22.0 + detail_n as f64 * ROW + 8.0;
+        let dh = 12.0 + 22.0 + extra + detail_n as f64 * ROW + 8.0;
         let ex_row = ex_reg.map(|ri| REG_ROW[ri]);
         let row_bottom = |row: usize| {
             REG.iter()
@@ -431,18 +435,18 @@ impl PanelRenderer for Panel {
                 None => (CardId::Cpu, &m.cpu.detail),
                 Some(k) => (CARD_ORDER[k], &m.cards[k].detail),
             };
-            text(
+            let extra = draw_detail_summary(
                 &detail_summary(id, m),
-                &font(Face::Serif, 13.0, W::Regular),
                 p.ink,
                 r.origin.x + 10.0,
                 r.origin.y + 10.0,
+                r.size.width - 20.0,
             );
             detail_rows(
                 rows,
                 c,
                 r.origin.x + 10.0,
-                r.origin.y + 34.0,
+                r.origin.y + 34.0 + extra,
                 r.size.width - 20.0,
                 ROW,
                 16.0,
@@ -544,11 +548,14 @@ impl PanelRenderer for Panel {
 
     fn dirty(&self, _a: &DashModel, _b: &DashModel) -> Option<Vec<NSRect>> {
         // 点阵每次都要整片重画（D-039：一次约 1–2 ms，2 秒一次）。
-        Some(vec![
+        let mut v = vec![
             self.l.field,
             self.l.foot,
             rect(0.0, 0.0, W_PANEL, self.l.field.origin.y),
-        ])
+        ];
+        // 展开的进程列表在底栏下面，也要跟着数据重画。
+        v.extend(self.l.procs);
+        Some(v)
     }
 
     fn attach(&mut self, overlay: &Layer, c: &Ctx) {
