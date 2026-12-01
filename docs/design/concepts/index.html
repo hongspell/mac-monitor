@@ -193,8 +193,8 @@ body { font-family: var(--sans); background: #111; color: #eee; -webkit-font-smo
 /* ================= 概念 3：场 ================= */
 .c3 { position: relative; }
 .c3 canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-.c3 .layer { position: relative; padding: 16px; }
-.c3 .mind { display: flex; gap: 11px; align-items: flex-start; padding: 4px 4px 14px; }
+.c3 .layer { position: relative; padding: 14px; }
+.c3 .mind { display: flex; gap: 11px; align-items: flex-start; padding: 2px 2px 12px; }
 .c3 .mind .star { font-size: 22px; margin-top: 2px; flex: none; }
 .c3 .mind p { margin: 0; font: 400 15px/1.5 var(--serif); color: var(--ink); text-shadow: 0 0 12px var(--paper); }
 .c3 .mind .basis { margin-top: 6px; font: 10.5px/1.4 var(--mono); color: var(--ink3); }
@@ -203,6 +203,21 @@ body { font-family: var(--sans); background: #111; color: #eee; -webkit-font-smo
 .c3 .chip { padding: 8px 6px 10px; border-radius: 10px; min-height: 78px; position: relative; }
 .c3 .chip::before { content: ""; position: absolute; inset: 0; border-radius: 10px; background: rgba(var(--ink-a), .05); opacity: 0; transition: opacity .2s; }
 .c3 .chip:hover::before { opacity: 1; }
+.c3 .field { position: relative; }
+.c3 .reg { position: absolute; border-radius: 10px; }
+.c3 .reg.on { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--clay) 55%, transparent); }
+.c3 .pill { position: absolute; left: 6px; top: 6px; padding: 6px 9px 7px; border-radius: 9px; background: color-mix(in srgb, var(--paper) 52%, transparent);
+  -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); box-shadow: 0 0 0 .5px rgba(var(--ink-a), .08); }
+.rt .c3 .pill { background: color-mix(in srgb, var(--paper) 90%, transparent); }
+.c3 .pill .k { font: 500 10.5px/1 var(--sans); color: var(--ink2); letter-spacing: .05em; display: flex; align-items: center; gap: 5px; }
+.c3 .pill .v { margin-top: 5px; font: 400 22px/1 var(--mono); color: var(--ink); white-space: nowrap; }
+.c3 .pill .v small { font: 400 10.5px/1 var(--sans); color: var(--ink2); margin-left: 2px; }
+.c3 .pill .s { margin-top: 4px; font: 400 10.5px/1.2 var(--sans); color: var(--ink2); white-space: nowrap; }
+.c3 .reg:hover .pill .k { color: var(--clay); }
+.c3 .pill.sm { left: 2px; top: 4px; padding: 3px 5px; background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.c3 .pill.sm .v, .c3d .reg .pill.sm .v { font-size: 14px; margin-top: 4px; text-shadow: 0 0 6px var(--paper), 0 0 2px var(--paper); }
+.c3d .reg .pill .v { font-size: 26px; }
+.c3 .detail { margin: 2px 0 8px; }
 .c3 .hero { position: relative; height: 150px; margin: 0 0 8px; border-radius: 12px; cursor: pointer; }
 .c3 .hero .txt { position: absolute; left: 8px; top: 6px; }
 .c3 .hero .k { font: 500 10.5px/1 var(--sans); color: var(--ink2); letter-spacing: .06em; }
@@ -224,6 +239,7 @@ body { font-family: var(--sans); background: #111; color: #eee; -webkit-font-smo
 .c3 .detail b { float: right; color: var(--ink); font: 400 11.5px/1.7 var(--mono); }
 .c3 .detail .sum { grid-column: 1/3; font: italic 13px/1.5 var(--serif); color: var(--ink); }
 .c3d { width: 290px; height: 134px; position: relative; }
+.c3d .reg .pill .k .star { font-size: 12px; }
 .c3d .over { position: absolute; inset: 0; padding: 14px 16px; display: flex; flex-direction: column; justify-content: space-between; }
 .c3d .top { display: flex; align-items: baseline; gap: 8px; }
 .c3d .top .star { font-size: 15px; }
@@ -291,7 +307,7 @@ function makeSnap(sc, prev) {
   const s = SCEN[sc];
   const j = !!prev;
   const cpu = j ? jitter(s.cpu, s.cpu * .35 + 2, 1, 100) : s.cpu;
-  const hist = prev ? prev.hist.slice(1).concat([cpu]) : baseHistory();
+  const hist = prev ? prev.hist.slice(1).concat([cpu]) : baseHistory().map(v => Math.min(100, v * s.cpu / 10));
   const rx = j ? jitter(s.rx, s.rx * .6, 2e3, 9e7) : s.rx;
   const nh = prev ? prev.nhist.slice(1).concat([rx]) : netHistory();
   const memTotal = 16 * 2 ** 30, used = memTotal * (j ? jitter(s.mem, .01, .2, .99) : s.mem);
@@ -344,7 +360,7 @@ const T = {
   en: {
     cpu: "CPU", mem: "Memory", temp: "Temp", net: "Network", disk: "Storage", bat: "Battery", gpu: "GPU", proc: "Processes",
     perf: "P-cores", eff: "E-cores", used: "used", free: "free", of: "of", thermal: "Thermal", thermN: ["nominal", "fair", "serious (throttling)", "critical"],
-    pressN: ["normal", "warning", "critical"], up: "up", down: "down", left: m => `${m} left`, charging: "Charging", power: "System",
+    pressN: ["normal", "warning", "critical"], up: "Up", down: "Down", left: m => `${m} left`, charging: "Charging", power: "System",
     fromMac: "From your Mac", now: "just now", sign: "— your MacBook Air", ps: "P.S.", basis: "Basis", tapBasis: "tap for the numbers",
     readsTitle: "Readings", app: "App", wired: "Wired", comp: "Compressed", cached: "Cached", swap: "Swap", pressure: "Pressure", unused: "unused",
     avg: "avg", load: "Load", user: "User", sys: "System", read: "Read", write: "Write", health: "Health", cycles: "Cycles", watts: "Power", volts: "Voltage",
@@ -617,117 +633,97 @@ const C2 = {
    ===================================================================== */
 const C3 = {
   name: { zh: "场", en: "Field" },
-  chips(d) { const t = L(); const memF = d.used / d.memTotal; const [rx, ru] = rateC(d.rx), [tx, tu] = rateC(d.tx);
-    const pa = d.p.reduce((a, b) => a + b) / 4, ea = d.e.reduce((a, b) => a + b) / 6;
-    return [
-      { id: "cpu", k: t.cpu, e: `${t.perf} ${pct(pa)} · ${t.eff} ${pct(ea)}`, v: pct(d.cpu), u: "%", s: `${t.perf} ×${d.p.length} · ${t.eff} ×${d.e.length}`, wide: true, load: d.cpu / 100, cores: true,
+  // 区域（相对面板，x/y 从摘要下方开始）：交错的宽窄形成一块“马赛克”，区域之间留 10 px 无点的空隙，不用边框
+  REG: [["cpu", 14, 0, 312, 132], ["mem", 14, 142, 178, 92], ["temp", 202, 142, 124, 92], ["net", 14, 244, 124, 92],
+        ["gpu", 148, 244, 178, 92], ["disk", 14, 346, 178, 78], ["bat", 202, 346, 124, 78]],
+  // 每个区域的“编码”：terrain 地形（时间 × 量）、waffle 按阅读顺序点亮比例、fill 从下往上、bar 从左往右
+  regs(d) { const t = L(); const memF = d.used / d.memTotal; const [rx, ru] = rateC(d.rx), [tx, tu] = rateC(d.tx);
+    const pa = d.p.reduce((a, b) => a + b) / d.p.length, ea = d.e.reduce((a, b) => a + b) / d.e.length;
+    return {
+      cpu: { k: t.cpu, v: pct(d.cpu), u: "%", s: `${t.perf} ${pct(pa)}% · ${t.eff} ${pct(ea)}%`, enc: "terrain", hist: d.hist, cores: d.p.concat(d.e), hot: d.cpu >= 60,
         more: [[t.user, pct(d.user) + "%"], [t.sys, pct(d.sys) + "%"], [t.load, d.load.map(x => x.toFixed(2)).join(" ")]] },
-      { id: "mem", k: t.mem, e: t.pressN[d.press], v: pct(memF * 100), u: "%", s: `${t.used} ${mem(d.used)}`, load: Math.max(0, (memF - .5) / .5) * .55 + d.press * .3, lv: d.press ? d.press + 1 : 0,
-        more: [[t.app, mem(d.app)], [t.wired, mem(d.wired)], [t.comp, mem(d.comp)], [t.swap, d.swap ? mem(d.swap) : t.unused]] },
-      { id: "temp", k: t.temp, e: t.thermN[d.therm].split(/[（ ]/)[0], v: pct(d.temp), u: "°C", s: `GPU ${pct(d.tgpu)}° · SSD ${pct(d.tssd)}°`, load: Math.max(0, Math.min(1, (d.temp - 35) / 60)), lv: tempLevel(d.temp),
+      mem: { k: t.mem, v: pct(memF * 100), u: "%", s: `${t.used} ${mem(d.used)}`, enc: "waffle", f: memF, hot: d.press > 0, lv: d.press ? d.press + 1 : 0,
+        more: [[t.app, mem(d.app)], [t.wired, mem(d.wired)], [t.comp, mem(d.comp)], [t.swap, d.swap ? mem(d.swap) : t.unused], [t.pressure, t.pressN[d.press]]] },
+      temp: { k: t.temp, v: pct(d.temp), u: "°", s: t.thermN[d.therm].split(/[（ (]/)[0], enc: "fill", f: Math.min(1, d.temp / 110), hot: d.temp >= 70, lv: tempLevel(d.temp),
         more: [[`CPU ${t.avg}`, pct(d.tavg) + " °C"], ["GPU", pct(d.tgpu) + " °C"], ["SSD", pct(d.tssd) + " °C"], [t.bat, pct(d.tbat) + " °C"]] },
-      { id: "net", k: t.net, e: "en0", v: rx, u: ru, s: `↑ ${tx} ${tu}`, load: Math.min(1, Math.log10(1 + d.rx / 1e3) / 6.5),
-        more: [[t.down, `${rx} ${ru}`], [t.up, `${tx} ${tu}`]] },
-      { id: "disk", k: t.disk, e: "HD", v: disk(d.diskAvail).split(" ")[0], u: "GB", s: `${t.free} · ${t.of} ${disk(d.diskTotal)}`, load: (1 - d.diskAvail / d.diskTotal) * .5,
+      net: { k: t.net, v: rx, u: ru, s: `↑ ${tx} ${tu}`, enc: "terrain", hist: d.nhist.map(x => x / Math.max(50e3, ...d.nhist) * 100), hot: d.rx > 5e6,
+        more: [[t.down, `${rx} ${ru}`], [t.up, `${tx} ${tu}`], ["IF", "en0"]] },
+      gpu: { k: t.gpu, v: pct(d.gpu), u: "%", s: `${t.power} ${d.pw.toFixed(1)} W`, enc: "waffle", f: d.gpu / 100, hot: d.gpu >= 60, more: [[t.watts, d.pw.toFixed(1) + " W"]] },
+      disk: { k: t.disk, v: disk(d.diskAvail).split(" ")[0], u: "GB", s: `${t.free} · ${t.of} ${disk(d.diskTotal)}`, enc: "waffle", f: 1 - d.diskAvail / d.diskTotal, hot: false,
         more: [[t.read, rateC(d.rd).join(" ")], [t.write, rateC(d.wr).join(" ")]] },
-      { id: "bat", k: t.bat, e: hm(d.batMin), v: pct(d.bat), u: "%", s: t.left(hm(d.batMin)), load: (1 - d.bat / 100) * .5,
+      bat: { k: t.bat, v: pct(d.bat), u: "%", s: t.left(hm(d.batMin)), enc: "waffle", f: d.bat / 100, hot: false, lv: d.bat < 10 ? 3 : d.bat < 20 ? 2 : 0,
         more: [[t.health, d.health + "%"], [t.cycles, d.cycles], [t.watts, d.batW + " W"], [t.volts, d.volts + " V"]] },
-      { id: "gpu", k: t.gpu, e: `${d.pw.toFixed(1)} W`, v: pct(d.gpu), u: "%", s: `${t.power} ${d.pw.toFixed(1)} W`, load: d.gpu / 100, more: [[t.watts, d.pw.toFixed(1) + " W"]] },
-    ]; },
+    }; },
   panel(d) { const t = L();
     if (S.loading) return `<div class="c3"><canvas data-field></canvas><div class="layer"><div class="mind">${star()}<div style="flex:1"><span class="skel" style="height:13px;width:95%"></span><span class="skel" style="height:13px;width:70%;margin-top:8px"></span></div></div>
-      <div class="chips"><div class="chip wide"><span class="skel" style="height:9px;width:40px"></span><span class="skel" style="height:24px;width:80px;margin-top:10px"></span></div>${[1,2,3,4,5,6].map(() => `<div class="chip"><span class="skel" style="height:9px;width:40px"></span><span class="skel" style="height:22px;width:60px;margin-top:10px"></span></div>`).join("")}</div></div></div>`;
-    const ins = insight(d, S.lang); const top = d.procs[0];
-    const chips = this.chips(d); let html = "";
-    const cpu = chips[0];
-    const hero = `<div class="hero press" data-x="cpu" data-hero><div class="txt"><div class="k">${cpu.k}</div><div class="v" data-v="cpu">${odoHTML(cpu.v)}<small>%</small></div><div class="s" data-s="cpu">${cpu.s}</div></div>
-      <div class="cores" data-cores></div></div>
-      ${S.expanded === "cpu" ? `<div class="detail fold" style="margin:4px 0 10px">${C2.sum("cpu", d).replace(/<\/?div[^>]*>/g, "")}${cpu.more.map(m => `<span>${m[0]}<b>${m[1]}</b></span>`).join("")}</div>` : ""}`;
-    chips.slice(1).forEach((c, j) => { const i = j + 1; html += `<div class="chip press" data-x="${c.id}" data-chip="${c.id}"><div class="k"><span>${c.k}</span><em data-e="${c.id}">${c.e}</em></div><div class="v ${levelCls(c.lv || 0)}" data-v="${c.id}">${odoHTML(c.v)}<small>${c.u}</small></div><div class="s" data-s="${c.id}">${c.s}</div></div>`;
-      const pairEnd = i % 2 === 0; if (pairEnd) { const grp = [chips[i - 1], c]; const ex = grp.find(g => g && g.id === S.expanded);
-        if (ex) html += `<div class="detail fold"><div class="sum">${C2.sum(ex.id, d).replace(/<\/?div[^>]*>/g, "")}</div>${ex.more.map(m => `<span>${m[0]}<b>${m[1]}</b></span>`).join("")}</div>`; } });
+      <div class="field" style="height:440px">${this.REG.map(([id, x, y, w, h]) => `<div class="reg" style="left:${x - 14}px;top:${y}px;width:${w}px;height:${h}px"><div class="pill"><span class="skel" style="height:9px;width:40px"></span><span class="skel" style="height:20px;width:60px;margin-top:7px"></span></div></div>`).join("")}</div></div></div>`;
+    const ins = insight(d, S.lang); const top = d.procs[0]; const R = this.regs(d);
+    const ex = S.expanded && R[S.expanded] ? S.expanded : null;
+    const regs = this.REG.map(([id, x, y, w, h]) => { const r = R[id];
+      return `<div class="reg press ${ex === id ? "on" : ""}" data-x="${id}" data-reg="${id}" style="left:${x - 14}px;top:${y}px;width:${w}px;height:${h}px">
+        <div class="pill"><div class="k">${r.k}</div><div class="v ${levelCls(r.lv || 0)}" data-v="${id}">${odoHTML(r.v)}<small>${r.u}</small></div><div class="s" data-s="${id}">${r.s}</div></div></div>`; }).join("");
+    const det = ex ? `<div class="detail fold"><div class="sum">${C2.sum(ex, d).replace(/<\/?div[^>]*>/g, "")}</div>${R[ex].more.map(m => `<span>${m[0]}<b>${m[1]}</b></span>`).join("")}</div>` : "";
     return `<div class="c3"><canvas data-field></canvas><div class="layer">
       <div class="mind press" data-letter-wrap>${star("s-main")}<div><p class="stream" data-letter>${streamHTML(ins.tokens, false)}</p>${S.basis ? `<div class="basis fold">${ins.basis}</div>` : ""}</div></div>
-      ${hero}<div class="chips">${html}</div>
+      <div class="field" style="height:424px">${regs}</div>${det}
       <div class="foot press" data-x="proc"><span>${t.proc} · <b>${top[0]}</b> <span data-pc>${top[1].toFixed(1)}%</span></span><span style="font:600 14px/1 var(--sans)">⋯</span></div>
       ${S.expanded === "proc" ? `<div class="detail fold" style="margin-top:8px;grid-template-columns:1fr">${d.procs.map(p => `<span>${p[0]}<b>${p[1].toFixed(1)}%  ${mem(p[2])}</b></span>`).join("")}</div>` : ""}
     </div></div>`; },
-  update(d) { const root = document.querySelector(".c3:not(.c3d)"); if (!root) return; const ins = insight(d, S.lang);
-    for (const c of this.chips(d)) { setOdo(root.querySelector(`[data-v="${c.id}"] .odo`), c.v); const s = root.querySelector(`[data-s="${c.id}"]`); if (s) s.textContent = c.s; const e = root.querySelector(`[data-e="${c.id}"]`); if (e) e.textContent = c.e; }
+  update(d) { const root = document.querySelector(".c3:not(.c3d)"); if (!root) return; const ins = insight(d, S.lang); const R = this.regs(d);
+    for (const id in R) { setOdo(root.querySelector(`[data-v="${id}"] .odo`), R[id].v); const s = root.querySelector(`[data-s="${id}"]`); if (s) s.textContent = R[id].s; }
     const letter = root.querySelector("[data-letter]");
     if (ins.key !== S.insightKey) { letter.innerHTML = streamHTML(ins.tokens, false); think(); } else letter.innerHTML = plainHTML(ins.tokens, false);
     S.insightKey = ins.key; const pc = root.querySelector("[data-pc]"); if (pc) pc.textContent = d.procs[0][1].toFixed(1) + "%"; },
-  desk(d) { const t = L(); const [rx, ru] = rateC(d.rx);
-    const inner = S.loading ? `<div class="over"><span class="skel" style="height:26px;width:100px"></span><span class="skel" style="height:10px;width:100%"></span></div>`
-      : `<div class="mini" data-hero style="position:absolute;right:10px;top:10px;width:150px;height:56px"></div><div class="over"><div class="top">${star("s-main")}<span class="k">CPU</span><span class="v" data-v="cpu">${odoHTML(pct(d.cpu))}<small>%</small></span></div>
-        <div class="four"><span>${t.mem}<b>${pct(d.used / d.memTotal * 100)}%</b></span><span>${t.temp}<b class="${levelCls(tempLevel(d.temp))}">${pct(d.temp)}°</b></span><span>${t.down}<b>${rx}${ru}</b></span><span>${t.bat}<b>${pct(d.bat)}%</b></span></div></div>`;
-    return `<div class="c3 c3d"><canvas data-field></canvas>${inner}</div>`; },
-  menubar() { const g = n => `<span class="dotg">${[...Array(10)].map((_, i) => `<i class="${i < n ? "on" : ""}"></i>`).join("")}</span>`;
-    return [`<span class="mi3">${star()} ${g(2)}<span class="n">10%</span> <span class="n">48°</span></span>`, `<span class="mi3">${star()} ${g(9)}<span class="n warn">86%</span> <span class="n warn">88°</span></span>`]; },
+  // 桌面：上面是 CPU 地形，下面 4 个小区域（waffle）
+  DREG: [["cpu", 10, 10, 270, 66], ["mem", 10, 84, 63, 40], ["temp", 79, 84, 63, 40], ["net", 148, 84, 63, 40], ["bat", 217, 84, 63, 40]],
+  desk(d) { const t = L(); const R = this.regs(d); const [rx, ru] = rateC(d.rx);
+    const lab = { cpu: ["CPU", pct(d.cpu) + "%"], mem: [t.mem, pct(d.used / d.memTotal * 100) + "%"], temp: [t.temp, pct(d.temp) + "°"], net: [t.down, rx + ru], bat: [t.bat, pct(d.bat) + "%"] };
+    return `<div class="c3 c3d"><canvas data-field></canvas>${this.DREG.map(([id, x, y, w, h]) => `<div class="reg" data-reg="${id}" data-small style="left:${x}px;top:${y}px;width:${w}px;height:${h}px">
+      ${S.loading ? "" : `<div class="pill ${id === "cpu" ? "" : "sm"}">${id === "cpu" ? `<div class="k">${star("s-main")} CPU</div><div class="v" data-v="cpu">${odoHTML(pct(d.cpu))}<small>%</small></div>` : `<div class="k">${lab[id][0]}</div><div class="v ${id === "temp" ? levelCls(tempLevel(d.temp)) : ""}">${lab[id][1]}</div>`}</div>`}</div>`).join("")}</div>`; },
+  menubar() { const b = v => "⣀⣄⣤⣦⣶⣷⣿"[Math.min(6, Math.floor(v / 100 * 7))];
+    return [`<span class="mi3">${star()} <span class="n">${b(10)} 10%</span> <span class="n">48°</span></span>`, `<span class="mi3">${star()} <span class="n warn">${b(86)} 86%</span> <span class="n warn">88°</span></span>`]; },
 };
 
-/* ---------- 点阵场：Canvas 只在“吹风”的 ~700 ms 和尺寸变化时画，平时静止 ---------- */
+/* ---------- 点阵场：每次数据变化把整张点阵画一次（原生里是一张位图），“风”是一次性的对角线高光 ---------- */
 const Field = {
-  els: [], wind: 0, windStart: 0, raf: 0,
+  els: [], raf: 0,
   attach() { this.els = [...document.querySelectorAll("canvas[data-field]")]; this.draw(0); },
-  // 每个点归属于离它最近的读数浮层（领地）；点的大小和亮度随该项负载变化；CPU 领地里的点按核分配
-  loadsFor(canvas) { const host = canvas.parentElement; const hr = host.getBoundingClientRect(); const d = S.d; if (!d) return null;
-    const terr = [], holes = [];
-    host.querySelectorAll("[data-chip]").forEach(ch => { const r = ch.getBoundingClientRect(); const id = ch.dataset.chip;
-      const c = C3.chips(d).find(x => x.id === id); terr.push({ id, x: r.left - hr.left + r.width / 2, y: r.top - hr.top + r.height / 2, w: r.width, h: r.height, load: c ? c.load : .2, lv: c && c.lv || 0, cores: c && c.cores }); });
-    host.querySelectorAll(".chip .v, .chip .k span, .chip .k em, .chip .s, .mind p, .mind .basis, .foot, .detail, .hero .txt > *, .over .top, .over .four > span").forEach(e => {
-      const rg = document.createRange(); rg.selectNodeContents(e); const r = rg.getBoundingClientRect(); if (!r.width) return;
-      holes.push([r.left - hr.left - 5, r.top - hr.top - 3, r.width + 10, r.height + 6]); });
-    const he = host.querySelector("[data-hero]"); const hero = he ? (r => [r.left - hr.left, r.top - hr.top, r.width, r.height])(he.getBoundingClientRect()) : null;
-    const ce = host.querySelector("[data-cores]"); const coresR = ce ? (r => [r.left - hr.left, r.top - hr.top, r.width, r.height])(ce.getBoundingClientRect()) : null;
-    const mind = host.querySelector(".mind"); if (mind) { const r = mind.getBoundingClientRect(); terr.push({ id: "mind", x: r.left - hr.left + 24, y: r.top - hr.top + 16, w: r.width, h: r.height, load: .3, lv: 0, mind: true }); }
-    if (!terr.length) terr.push({ id: "cpu", x: hr.width * .5, y: hr.height * .4, w: hr.width, h: hr.height * .6, load: d.cpu / 100, lv: 0, cores: true });
-    return { terr, holes, hero, coresR }; },
   draw(t) { const d = S.d; const css = getComputedStyle(document.getElementById("stage"));
+    const ink = css.getPropertyValue("--ink-a").trim(); const col = { clay: css.getPropertyValue("--clay").trim(), amber: css.getPropertyValue("--amber").trim(), brick: css.getPropertyValue("--brick").trim() };
     for (const cv of this.els) { const host = cv.parentElement; const w = host.clientWidth, h = host.clientHeight; const dpr = devicePixelRatio || 1;
       if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
       const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
-      if (!d) continue; const { terr, holes, hero, coresR } = this.loadsFor(cv); const ink = css.getPropertyValue("--ink-a").trim();
-      const col = { clay: css.getPropertyValue("--clay").trim(), amber: css.getPropertyValue("--amber").trim(), brick: css.getPropertyValue("--brick").trim() };
-      const pitch = cv.closest(".c3d") ? 10 : 12; const cores = d.p.concat(d.e);
-      const inHero = (x, y) => hero && x > hero[0] && x < hero[0] + hero[2] && y > hero[1] && y < hero[1] + hero[3] - 22;
-      const bump = (x, y) => { if (!(t > 0)) return 0; const front = (x + y) / (w + h); const p = (t - front * .55) / .3; return (p > 0 && p < 1) ? Math.sin(p * Math.PI) : 0; };
-      if (hero) { // CPU 地形：横轴时间（最近的样本在右），纵轴占用；最新一列顶端是陶土橙
-        const hx0 = hero[0] + 6, hy1 = hero[1] + hero[3] - (coresR ? 26 : 4), hy0 = hero[1] + 6; const cols = Math.floor((hero[2] - 12) / pitch), rows = Math.floor((hy1 - hy0) / pitch);
-        for (let c = 0; c < cols; c++) { const top_ = Math.max(25, ...d.hist) * 1.1; const hv = d.hist[d.hist.length - cols + c] ?? 0; const litN = Math.max(1, Math.round(hv / top_ * rows));
-          for (let rr = 0; rr < rows; rr++) { const x = hx0 + pitch / 2 + c * pitch, y = hy1 - pitch / 2 - rr * pitch; const lit = rr < litN;
-            let hole = false; for (const [qx, qy, qw, qh] of holes) if (x > qx && x < qx + qw && y > qy && y < qy + qh) { hole = true; break; }
-            let r = lit ? 1.55 : .8, a = lit ? .3 + .55 * (rr + 1) / litN * (c / cols * .6 + .4) : .2; if (hole) { r = Math.min(r, .7); a *= .3; }
-            const b = bump(x, y); r *= 1 + .6 * b; a = Math.min(1, a + .2 * b);
-            const top = lit && rr === litN - 1 && c === cols - 1;
-            g.fillStyle = top ? col.clay : `rgba(${ink},${a.toFixed(3)})`; g.beginPath(); g.arc(x, y, top ? 2.4 : r, 0, Math.PI * 2); g.fill(); } } }
-      if (coresR) { const n = cores.length; for (let i = 0; i < n; i++) { const L_ = cores[i] / 100; const x = coresR[0] + (i + .5) * coresR[2] / n, y = coresR[1] + coresR[3] / 2;
-        const b = bump(x, y); g.fillStyle = L_ >= .3 ? col.clay : `rgba(${ink},${(.3 + .6 * L_).toFixed(2)})`; g.beginPath(); g.arc(x, y, (2 + 3.2 * L_) * (1 + .4 * b), 0, Math.PI * 2); g.fill(); } }
-      for (let y = pitch / 2; y < h; y += pitch) for (let x = pitch / 2; x < w; x += pitch) {
-        if (inHero(x, y) || (hero && y > hero[1] && y < hero[1] + hero[3])) continue;
-        let best = terr[0], bd = 1e9; for (const T_ of terr) { const dx = (x - T_.x) / (T_.w * .5 + 24), dy = (y - T_.y) / (T_.h * .5 + 24); const dd = dx * dx + dy * dy; if (dd < bd) { bd = dd; best = T_; } }
-        let load = best.load; let lit = false; let colMode = false;
-        if (best.cores) { // CPU 领地右半边：10 列点，每列从下往上点亮到该核的占用（点阵柱）
-          const x0 = best.x - best.w / 2 + Math.min(150, best.w * .42), x1 = best.x + best.w / 2 - 6, y0 = best.y - best.h / 2 + 6, y1 = best.y + best.h / 2 - 4;
-          if (x >= x0 && x <= x1 && y >= y0 && y <= y1) { colMode = true; const ci = Math.min(cores.length - 1, Math.floor((x - x0) / ((x1 - x0) / cores.length)));
-            const fromBottom = (y1 - y) / (y1 - y0); load = cores[ci] / 100; lit = fromBottom <= Math.max(.08, load); }
-          else load = d.cpu / 100 * .6; }
-        if (best.mind) load = .22 + .12 * Math.sin(x * .06 + y * .04);
-        const fall = Math.max(0, 1 - Math.sqrt(bd) * .45);
-        let r = .75 + 1.5 * load * (.55 + .45 * fall); let a = .16 + .5 * load * (.45 + .55 * fall);
-        if (colMode) { r = lit ? 1.75 : .8; a = lit ? .95 : .16; }
-        let hole = false; for (const [hx, hy, hw, hh] of holes) if (x > hx && x < hx + hw && y > hy && y < hy + hh) { hole = true; break; }
-        if (hole) { r = Math.min(r, .7); a *= .25; }
-        { const b = bump(x, y); r *= 1 + .6 * b; a = Math.min(1, a + .22 * b); }
-        const hot = !hole && ((colMode ? lit && load >= .3 : load >= .72) || best.lv >= 2);
-        if (hot) { g.fillStyle = best.lv >= 3 ? col.brick : best.lv === 2 ? col.amber : col.clay; g.globalAlpha = Math.min(1, .3 + a); }
-        else { g.fillStyle = `rgba(${ink},${a.toFixed(3)})`; g.globalAlpha = 1; }
-        g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); }
-      g.globalAlpha = 1; } },
-  // 风：沿对角线扫过一次（约 700 ms），然后停
+      if (!d) continue; const hr = host.getBoundingClientRect(); const R = C3.regs(d); const small = !!host.closest(".c3d");
+      const pitch = small ? 7 : 9;
+      const bump = (x, y) => { if (!(t > 0)) return 0; const p = (t - (x + y) / (w + h) * .6) / .28; return (p > 0 && p < 1) ? Math.sin(p * Math.PI) : 0; };
+      const dot = (x, y, lit, hot, lv, hole) => { let r, a, c;
+        if (lit) { r = hot ? (small ? 2.0 : 2.5) : (small ? 1.45 : 1.75); a = hot ? .95 : .62; } else { r = small ? .85 : 1.05; a = .2; }
+        if (hole) { r *= .7; a *= .35; }
+        const b = bump(x, y); r *= 1 + .55 * b; a = Math.min(1, a + .25 * b);
+        c = lit && (hot || lv >= 2) ? (lv >= 3 ? col.brick : lv === 2 ? col.amber : col.clay) : null;
+        g.globalAlpha = c ? a : 1; g.fillStyle = c || `rgba(${ink},${a.toFixed(3)})`; g.beginPath(); g.arc(x, y, r, 0, 6.2832); g.fill(); g.globalAlpha = 1; };
+      host.querySelectorAll("[data-reg]").forEach(el => { const id = el.dataset.reg; const r = R[id]; if (!r) return;
+        const er = el.getBoundingClientRect(); const x0 = er.left - hr.left, y0 = er.top - hr.top, W = er.width, H = er.height;
+        const pill = el.querySelector(".pill"); const pr = pill ? pill.getBoundingClientRect() : null;
+        const holeAt = (x, y) => pr && x > pr.left - hr.left - 3 && x < pr.right - hr.left + 3 && y > pr.top - hr.top - 3 && y < pr.bottom - hr.top + 3;
+        const cols = Math.max(1, Math.floor(W / pitch)), rows = Math.max(1, Math.floor(H / pitch));
+        const ox = x0 + (W - (cols - 1) * pitch) / 2, oy = y0 + (H - (rows - 1) * pitch) / 2;
+        // CPU 区底部一排核心点
+        const coreRow = id === "cpu" && !small ? 1 : 0;
+        for (let c = 0; c < cols; c++) for (let rr = 0; rr < rows - coreRow; rr++) { const x = ox + c * pitch, y = oy + rr * pitch; let lit = false, hot = r.hot;
+          if (r.enc === "terrain") { const hv = r.hist[r.hist.length - cols + c] ?? 0; const top = id === "cpu" ? Math.max(25, ...r.hist) * 1.08 : 100;
+            const n = Math.max(1, Math.round(hv / top * (rows - coreRow))); lit = (rows - coreRow - 1 - rr) < n; hot = id === "cpu" ? hv >= 50 : r.hot;
+            if (lit && c === cols - 1 && (rows - coreRow - 1 - rr) === n - 1) { hot = true; } }
+          else if (r.enc === "waffle") { const idx = (rows - 1 - rr) * cols + (cols - 1 - c); lit = idx < Math.round(r.f * cols * rows); }
+          else if (r.enc === "fill") { lit = (rows - 1 - rr) < Math.round(r.f * rows); hot = r.hot && (rows - 1 - rr) >= Math.round(.6 * rows) - 1; }
+          else if (r.enc === "bar") { lit = c < Math.round(r.f * cols); }
+          dot(x, y, lit, hot && lit, r.lv || 0, holeAt(x, y)); }
+        if (coreRow) { const n = r.cores.length; const y = oy + (rows - 1) * pitch + 2; for (let i = 0; i < n; i++) { const L_ = r.cores[i] / 100; const x = x0 + 8 + (i + .5) * (W - 16) / n;
+          const b = bump(x, y); g.fillStyle = L_ >= .3 ? col.clay : `rgba(${ink},${(.35 + .6 * L_).toFixed(2)})`; g.beginPath(); g.arc(x, y, (2.2 + 3 * L_) * (1 + .4 * b), 0, 6.2832); g.fill(); } }
+      }); } },
   blow() { if (S.rm || matchMedia("(prefers-reduced-motion: reduce)").matches) { this.draw(0); return; }
     cancelAnimationFrame(this.raf); const t0 = performance.now();
-    const step = now => { const t = (now - t0) / 700; this.draw(Math.min(1.0001, t)); if (t < 1) this.raf = requestAnimationFrame(step); else this.draw(0); };
+    const step = now => { const t = (now - t0) / 600; this.draw(Math.min(1.0001, t)); if (t < 1) this.raf = requestAnimationFrame(step); else this.draw(0); };
     this.raf = requestAnimationFrame(step); },
 };
 
