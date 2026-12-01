@@ -88,3 +88,50 @@ pub fn hex(bytes: &[u8]) -> String {
 pub fn cfstr(s: &str) -> CFRetained<CFString> {
     CFString::from_str(s)
 }
+
+// ---- 运行期用的类型化读取（不经过 serde_json） ----
+
+/// 字典里按字符串键取值。
+pub fn dict_get(d: &CFDictionary, key: &str) -> Option<CFRetained<CFType>> {
+    // SAFETY: 系统返回的属性字典，键是 CFString，值是 CFType。
+    let d: &CFDictionary<CFString, CFType> = unsafe { d.cast_unchecked() };
+    d.get(&CFString::from_str(key))
+}
+
+pub fn as_i64(v: &CFType) -> Option<i64> {
+    if let Some(n) = v.downcast_ref::<CFNumber>() {
+        return n.as_i64().or_else(|| n.as_f64().map(|f| f as i64));
+    }
+    v.downcast_ref::<CFBoolean>().map(|b| b.as_bool() as i64)
+}
+
+pub fn as_f64(v: &CFType) -> Option<f64> {
+    v.downcast_ref::<CFNumber>().and_then(|n| n.as_f64().or_else(|| n.as_i64().map(|i| i as f64)))
+}
+
+pub fn as_bool(v: &CFType) -> Option<bool> {
+    if let Some(b) = v.downcast_ref::<CFBoolean>() {
+        return Some(b.as_bool());
+    }
+    v.downcast_ref::<CFNumber>().and_then(|n| n.as_i64()).map(|i| i != 0)
+}
+
+pub fn as_string(v: &CFType) -> Option<String> {
+    v.downcast_ref::<CFString>().map(|s| s.to_string())
+}
+
+pub fn dict_i64(d: &CFDictionary, key: &str) -> Option<i64> {
+    dict_get(d, key).as_deref().and_then(as_i64)
+}
+
+pub fn dict_f64(d: &CFDictionary, key: &str) -> Option<f64> {
+    dict_get(d, key).as_deref().and_then(as_f64)
+}
+
+pub fn dict_bool(d: &CFDictionary, key: &str) -> Option<bool> {
+    dict_get(d, key).as_deref().and_then(as_bool)
+}
+
+pub fn dict_string(d: &CFDictionary, key: &str) -> Option<String> {
+    dict_get(d, key).as_deref().and_then(as_string)
+}

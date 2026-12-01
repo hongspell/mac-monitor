@@ -95,6 +95,30 @@ impl Runtime {
         });
     }
 
+    pub fn set_desktop_visible(&self, visible: bool) {
+        self.post(move |s| {
+            let changed = match s.engine() {
+                Some(mut e) => {
+                    let was = e.mode.desktop;
+                    e.set_desktop_visible(visible);
+                    was != visible
+                }
+                None => return,
+            };
+            if changed {
+                s.kick();
+            }
+        });
+    }
+
+    pub fn set_thermal_state(&self, t: Option<crate::sampler::temperature::ThermalLevel>) {
+        self.post(move |s| {
+            if let Some(mut e) = s.engine() {
+                e.set_thermal_state(t);
+            }
+        });
+    }
+
     pub fn set_paused(&self, reason: u8, on: bool) {
         self.post(move |s| {
             let (was, now) = match s.engine() {

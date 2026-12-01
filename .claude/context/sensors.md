@@ -9,7 +9,7 @@
 | 指标 | 主来源 | 运行时读取的键 / 属性 | 备用 |
 | --- | --- | --- | --- |
 | CPU 温度 | **SMC** | `Tp01 Tp05 Tp09 Tp0D`（性能核）+ `Te05 Te0S Te09 Te0H`（能效核），共 8 个；取有效值最大者，面板另给平均值 | IOHID `PMU tdie*` 最大值（只能标为“SoC 温度”，不是核心温度） |
-| GPU 温度 | SMC，**仅面板打开时** | `Tg0G Tg0H Tg0K Tg0L Tg0d Tg0e Tg0j Tg0k`；GPU 空闲时全部是占位值，显示“—” | 无 |
+| GPU 温度 | SMC，**仅面板打开时** | 运行时只读 `Tg0H Tg0L Tg0e Tg0k`（每对较高的那个，D-018）；GPU 空闲时全部是占位值，显示“—” | 无 |
 | SSD 温度 | SMC，仅面板 | `TH0x` | IOHID `NAND CH0 temp`（整数精度） |
 | 电池温度 | SMC，仅面板 | `TB0T` | IOHID `gas gauge battery`（读数与 TB0T 相同） |
 | 整机功耗 | SMC | `PSTR`（flt，瓦） | 注册表 `PowerTelemetryData.SystemLoad`（mW，更新慢，只作参考） |

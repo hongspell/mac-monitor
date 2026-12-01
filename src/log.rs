@@ -51,6 +51,16 @@ pub fn error(key: &str, msg: &str) {
     let _ = write_line(&dir, &format!("{} [{key}] {msg}\n", timestamp()));
 }
 
+/// 只在设了环境变量 MACMON_TRACE 时写（验证遮挡/重绘行为用），不限速。
+pub fn trace(msg: &str) {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if !*ON.get_or_init(|| std::env::var_os("MACMON_TRACE").is_some()) {
+        return;
+    }
+    let Some(dir) = dir() else { return };
+    let _ = write_line(&dir, &format!("{} [trace] {msg}\n", timestamp()));
+}
+
 fn write_line(dir: &std::path::Path, line: &str) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
     let path = dir.join("mac-monitor.log");

@@ -2,10 +2,13 @@
 
 use serde::Serialize;
 
+use crate::sampler::battery::BatterySnap;
 use crate::sampler::cpu::CpuSnap;
 use crate::sampler::disk::VolumeSnap;
+use crate::sampler::diskio::DiskIoSnap;
 use crate::sampler::memory::MemSnap;
 use crate::sampler::network::NetSnap;
+use crate::sampler::temperature::{ThermalLevel, ThermalSnap};
 
 pub const HISTORY_LEN: usize = 60;
 
@@ -76,6 +79,15 @@ pub struct Snapshot {
     pub memory: Option<MemSnap>,
     pub volumes: Option<Vec<VolumeSnap>>,
     pub network: Option<NetSnap>,
+    pub thermal: Option<ThermalSnap>,
+    /// 来自 NSProcessInfo 的变化通知（事件驱动，不轮询）。
+    pub thermal_state: Option<ThermalLevel>,
+    /// GPU 使用率，百分比。
+    pub gpu: Option<f64>,
+    pub battery: Option<BatterySnap>,
+    /// 整机功耗，瓦。
+    pub power: Option<f64>,
+    pub disk_io: Option<DiskIoSnap>,
     pub history: History,
 }
 

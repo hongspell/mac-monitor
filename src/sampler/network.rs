@@ -1,4 +1,6 @@
 //! 网络速率：NET_RT_IFLIST2 的 64 位收发字节计数。默认只统计 en 开头的接口。
+//! 全量列表（含所有 utun、awdl、bridge 和组播地址）每 30 次才取一次，用来发现有流量的 en 接口；
+//! 其余时候按接口序号只取这几个，开销约为全量的 1/3（D-019）。
 
 use std::collections::HashMap;
 use std::mem::{offset_of, size_of};
@@ -11,6 +13,7 @@ use crate::ffi::sysctl;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IfCounters {
     pub name: String,
+    pub index: u16,
     pub rx: u64,
     pub tx: u64,
 }
@@ -26,7 +29,10 @@ pub struct NetSnap {
 const OFF_DATA: usize = offset_of!(libc::if_msghdr2, ifm_data);
 const OFF_IBYTES: usize = OFF_DATA + offset_of!(libc::if_data64, ifi_ibytes);
 const OFF_OBYTES: usize = OFF_DATA + offset_of!(libc::if_data64, ifi_obytes);
+const OFF_INDEX: usize = offset_of!(libc::if_msghdr2, ifm_index);
 const HDR_LEN: usize = size_of::<libc::if_msghdr2>();
+/// 每隔多少次采样重新取一次全量列表。
+const RESCAN_EVERY: u32 = 30;
 
 fn u16_at(b: &[u8], o: usize) -> Option<u16> {
     b.get(o..o + 2).and_then(|s| s.try_into().ok()).map(u16::from_ne_bytes)
@@ -51,8 +57,10 @@ pub fn parse_iflist2(buf: &[u8]) -> Vec<IfCounters> {
                 let nlen = *sdl.get(5)? as usize;
                 sdl.get(8..8 + nlen).map(|n| String::from_utf8_lossy(n).into_owned())
             });
-            if let (Some(name), Some(rx), Some(tx)) = (name, u64_at(msg, OFF_IBYTES), u64_at(msg, OFF_OBYTES)) {
-                out.push(IfCounters { name, rx, tx });
+            if let (Some(name), Some(index), Some(rx), Some(tx)) =
+                (name, u16_at(msg, OFF_INDEX), u64_at(msg, OFF_IBYTES), u64_at(msg, OFF_OBYTES))
+            {
+                out.push(IfCounters { name, index, rx, tx });
             }
         }
         off += len;
@@ -77,27 +85,63 @@ pub fn delta(prev: &HashMap<String, (u64, u64)>, cur: &[IfCounters]) -> (u64, u6
 
 type Counters = HashMap<String, (u64, u64)>;
 
+/// 全量扫描后要单独跟踪的接口：统计范围内、计数不为 0（从没收发过的接口不跟踪）。
+pub fn tracked(all: &[IfCounters]) -> Vec<(String, u16)> {
+    all.iter()
+        .filter(|c| included(&c.name) && (c.rx > 0 || c.tx > 0))
+        .map(|c| (c.name.clone(), c.index))
+        .collect()
+}
+
 pub struct NetworkCollector {
     prev: Option<(Instant, Counters)>,
+    tracked: Vec<(String, u16)>,
+    samples: u32,
 }
 
 impl NetworkCollector {
     pub fn new() -> NetworkCollector {
-        NetworkCollector { prev: None }
+        NetworkCollector { prev: None, tracked: Vec::new(), samples: 0 }
     }
 
     pub fn reset(&mut self) {
         self.prev = None;
+        self.tracked.clear();
+    }
+
+    /// 只取跟踪中的接口；任何一个取不到或名字对不上（序号被重用）就返回 None，改走全量。
+    fn read_tracked(&self) -> Option<Vec<IfCounters>> {
+        let mut out = Vec::with_capacity(self.tracked.len());
+        for (name, index) in &self.tracked {
+            let buf = sysctl::iflist2_for(*index)?;
+            let c = parse_iflist2(&buf).into_iter().find(|c| c.index == *index)?;
+            if c.name != *name {
+                return None;
+            }
+            out.push(c);
+        }
+        Some(out)
+    }
+
+    fn read(&mut self) -> Result<Vec<IfCounters>, String> {
+        let rescan = self.tracked.is_empty() || self.samples.is_multiple_of(RESCAN_EVERY);
+        self.samples = self.samples.wrapping_add(1);
+        if !rescan && let Some(v) = self.read_tracked() {
+            return Ok(v);
+        }
+        let buf = sysctl::iflist2().ok_or("sysctl NET_RT_IFLIST2 失败")?;
+        let all = parse_iflist2(&buf);
+        if all.is_empty() {
+            return Err("NET_RT_IFLIST2 没有接口".into());
+        }
+        self.tracked = tracked(&all);
+        Ok(all)
     }
 
     /// Ok(None) 表示这次只建立了基线。
     pub fn sample(&mut self) -> Result<Option<NetSnap>, String> {
-        let buf = sysctl::iflist2().ok_or("sysctl NET_RT_IFLIST2 失败")?;
+        let cur = self.read()?;
         let now = Instant::now();
-        let cur = parse_iflist2(&buf);
-        if cur.is_empty() {
-            return Err("NET_RT_IFLIST2 没有接口".into());
-        }
         let map: HashMap<String, (u64, u64)> =
             cur.iter().filter(|c| included(&c.name)).map(|c| (c.name.clone(), (c.rx, c.tx))).collect();
         let prev = self.prev.replace((now, map));
@@ -126,6 +170,7 @@ mod tests {
         m[0..2].copy_from_slice(&(len as u16).to_ne_bytes());
         m[2] = 5; // RTM_VERSION
         m[3] = libc::RTM_IFINFO2 as u8;
+        m[OFF_INDEX..OFF_INDEX + 2].copy_from_slice(&(name.len() as u16).to_ne_bytes());
         m[OFF_IBYTES..OFF_IBYTES + 8].copy_from_slice(&rx.to_ne_bytes());
         m[OFF_OBYTES..OFF_OBYTES + 8].copy_from_slice(&tx.to_ne_bytes());
         let sdl = &mut m[HDR_LEN..];
@@ -157,8 +202,8 @@ mod tests {
         assert_eq!(
             v,
             vec![
-                IfCounters { name: "en0".into(), rx: 1000, tx: 2000 },
-                IfCounters { name: "utun3".into(), rx: 5, tx: 6 }
+                IfCounters { name: "en0".into(), index: 3, rx: 1000, tx: 2000 },
+                IfCounters { name: "utun3".into(), index: 5, rx: 5, tx: 6 }
             ]
         );
     }
@@ -176,18 +221,29 @@ mod tests {
         let prev: HashMap<String, (u64, u64)> =
             [("en0".to_string(), (100, 100)), ("en1".to_string(), (500, 500))].into();
         let cur = vec![
-            IfCounters { name: "en0".into(), rx: 1100, tx: 300 },
-            IfCounters { name: "en1".into(), rx: 10, tx: 10 }, // 重置
-            IfCounters { name: "en5".into(), rx: 9999, tx: 9999 }, // 新接口
-            IfCounters { name: "utun0".into(), rx: 1 << 40, tx: 1 << 40 },
+            IfCounters { name: "en0".into(), index: 11, rx: 1100, tx: 300 },
+            IfCounters { name: "en1".into(), index: 8, rx: 10, tx: 10 }, // 重置
+            IfCounters { name: "en5".into(), index: 12, rx: 9999, tx: 9999 }, // 新接口
+            IfCounters { name: "utun0".into(), index: 20, rx: 1 << 40, tx: 1 << 40 },
         ];
         assert_eq!(delta(&prev, &cur), (1000, 200));
     }
 
     #[test]
+    fn tracks_only_active_en_interfaces() {
+        let all = vec![
+            IfCounters { name: "en0".into(), index: 11, rx: 5, tx: 0 },
+            IfCounters { name: "en1".into(), index: 8, rx: 0, tx: 0 },
+            IfCounters { name: "utun0".into(), index: 20, rx: 9, tx: 9 },
+            IfCounters { name: "en4".into(), index: 7, rx: 0, tx: 1 },
+        ];
+        assert_eq!(tracked(&all), vec![("en0".to_string(), 11), ("en4".to_string(), 7)]);
+    }
+
+    #[test]
     fn counters_above_u32_are_kept() {
         let prev: HashMap<String, (u64, u64)> = [("en0".to_string(), (u32::MAX as u64, 0))].into();
-        let cur = vec![IfCounters { name: "en0".into(), rx: u32::MAX as u64 + 10, tx: 0 }];
+        let cur = vec![IfCounters { name: "en0".into(), index: 1, rx: u32::MAX as u64 + 10, tx: 0 }];
         assert_eq!(delta(&prev, &cur), (10, 0));
     }
 
@@ -195,6 +251,14 @@ mod tests {
     #[ignore = "需要真机"]
     fn real_has_en0() {
         let buf = sysctl::iflist2().unwrap_or_default();
-        assert!(parse_iflist2(&buf).iter().any(|c| c.name == "en0"));
+        let all = parse_iflist2(&buf);
+        let en0 = all.iter().find(|c| c.name == "en0");
+        assert!(en0.is_some());
+        // 按序号单独取，结果与全量里的同一接口一致。
+        if let Some(e) = en0 {
+            let one = sysctl::iflist2_for(e.index).map(|b| parse_iflist2(&b)).unwrap_or_default();
+            assert!(one.iter().any(|c| c.name == "en0" && c.index == e.index && c.rx >= e.rx));
+        }
     }
 }
+

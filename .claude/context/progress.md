@@ -1,45 +1,46 @@
 # 进度
 
-## 当前状态（2026-11-30）
+## 当前状态（2026-12-01）
 - 开工前：完成。环境：CommandLineTools（没有完整 Xcode）、cargo/rustc 1.99.1、aarch64-apple-darwin、macOS 27.2.1（26B131）。
 - 第 0 期：完成，用户已确认（温度主来源 SMC，IOHID 备用）。
-- **第 1 期：完成，等用户确认后才进入第 2 期。** 界面效果需要用户按检查清单目测。
+- 第 1 期：完成，已验收。
+- **第 2 期：完成，等确认后才进入第 3 期。** 界面效果需要按检查清单目测；测量时屏幕处于锁屏（D-027）。
 
-## 第 1 期验收实测（2026-11-30，电池供电，非低电量模式）
+## 第 2 期验收实测（2026-12-01，接电源，非低电量模式，屏幕锁定，用测量开关）
 | 项 | 预算 | 实测 |
 | --- | --- | --- |
-| CPU 10 秒平均与对照差 | ≤ 3 个百分点 | 空闲 19.61 vs top 20.16（−0.55）；4 个 yes 负载 62.31 vs 62.44（−0.13） |
-| 内存已用差 | ≤ 5% | 19.734 GB vs vm_stat 同口径 19.732 GB（0.01%）；活动监视器待用户目测 |
-| 网速 | 与 nettop 同量级 | 下载 2 MB/s 时：本工具 2236 KB/s，netstat 2232 KB/s，nettop 2291 KB/s |
-| 面板关闭 60 秒平均 CPU | ≤ 0.5% | 0.397%（另一次 0.422%） |
-| 面板打开 60 秒平均 CPU | ≤ 2% | 1.340% |
-| phys_footprint | ≤ 30 MB | 面板关闭 15 MB（峰值 16）；面板打开 21 MB（峰值 30） |
-| leaks | 0 | 面板关闭、打开各 0（get-task-allow 重签副本） |
-| 空闲唤醒 | ≤ 3 次/秒 | 0.00–0.12 次/秒（top IDLEW 首尾差） |
-| MenuBarAgent CPU 增量 | ≤ 0.3% | 运行时 0.133%，退出后 0.102%，差 0.03；（首轮：0.210 vs 0.098，差 0.11） |
-| --selftest 采集耗时 | ≤ 2 ms/s | 0.795 ms/s（60 秒，面板视为打开，全部采集器） |
-| 电源断言 | 0 | 0（pmset -g assertions 里没有本进程） |
-| 锁屏暂停 | — | 发 screenIsLocked 后 30 秒 CPU 时间 0 ms；解锁后恢复 |
-| 30 分钟内存增长 | ≤ 1 MB | 第 3 期做 |
+| 温度范围、随负载变化 | 10–120 °C，随负载变 | CPU 最高：冷却后 42.2 °C，10 个 yes 满载 40 秒 65.7 °C（+23.5）；GPU 39–54、SSD 29–35、电池 27–28 °C；--ignored 硬件测试断言全部在范围内 |
+| 桌面窗口层级 | 壁纸之上、图标之下 | CGWindowList：layer −2147483604 = 桌面图标层（−2147483603）− 1 |
+| 桌面窗口被遮挡时不重绘 | 不重绘 | 锁屏遮罩盖住时 occlusion 不可见：60+ 秒只有启动时 1 次绘制，桌面专用采集未启动（MACMON_TRACE 日志）；解锁后全屏应用遮挡待目测 |
+| 面板关闭 + 桌面可见 60 秒 CPU | ≤ 0.5% | 0.358%、0.430%（两次）；初版 2 秒周期 0.557% 超标 → 改 3 秒（D-025） |
+| 面板打开 60 秒 CPU | ≤ 2% | 0.703%、0.723%、0.815%；初版 1 秒周期 1.74–2.01% → 改 2 秒（D-025） |
+| phys_footprint | ≤ 30 MB | 面板关闭 17.4 MB（峰值 20.4）；面板打开常驻 22–23 MB，**峰值 29.3–30.5 MB（最坏情况贴线/略超）**，见 D-026 |
+| leaks | 0 | 两种模式各 0（get-task-allow 重签副本） |
+| 空闲唤醒 | ≤ 3 次/秒 | 面板关闭 1.42–1.60；打开 1.62–2.23 |
+| MenuBarAgent CPU 增量 | ≤ 0.3% | 不运行 0.107%，运行 0.127%（+0.02）；锁屏下测的，解锁后需复测 |
+| --selftest 采集耗时 | ≤ 2 ms/s | 60 秒 1.192 ms/s，120 秒 1.423 ms/s（面板和桌面都视为可见）；初版 2.26 → 少读 SMC 键、网速按序号读（D-018、D-019） |
+| 电源断言 | 0 | 0 |
+| 启动时已锁屏 | 暂停 | 20 秒 CPU 时间 0 |
 
 ## 代码现状
-- `src/ffi/`：cf、iokit、hid、smc、sysctl（含 NET_RT_IFLIST2）、power、mach（CPU tick、VM 统计、负载）、volume（NSFileManager/NSURL）、dispatch（utility 队列 + 单个定时器）。
-- `src/sampler/`：cpu（核类型来自 IORegistry）、memory、network、disk（容量）、thermal（第 0 期的纯逻辑）。
-- `src/scheduler.rs` 纯调度逻辑；`src/engine.rs` 持有采集器和快照，catch_unwind；`src/runtime.rs` 队列 + 定时器；
-  `src/store.rs` 快照 + 60 点环形缓冲；`src/view.rs` 快照 → 显示模型；`src/format.rs`；`src/log.rs`（~/Library/Logs/mac-monitor，限速，1 MB 轮转）。
-- `src/ui/`：app（Accessory、菜单栏项、无边框 NSPanel 面板、菜单、睡眠/锁屏通知）、panel（自绘视图）。
-- `scripts/measure.sh`：top 取平均 CPU 和空闲唤醒。
-- 测试：`cargo test` 47 个通过；`cargo test --release -- --ignored` 5 个硬件测试通过。
+- `src/ffi/`：cf（类型化字典读取）、iokit（property_dict）、hid（HidTemps 运行期备用）、smc（KeyInfo 缓存、read_value）、
+  sysctl（iflist2_for 按序号）、power（internal_battery）、session（启动时锁屏状态）、mach、volume、dispatch。
+- `src/sampler/`：cpu、memory、network（按序号跟踪活跃 en 接口）、disk（容量）、diskio、gpu、battery、temperature（SMC/IOHID、Hold、PSTR、ThermalLevel）、thermal（第 0 期纯逻辑）。
+- `src/scheduler.rs` 9 个采集项，Mode{panel_open, desktop, low_power}；`src/engine.rs` 按模式启停、清旧值，发 menu/panel/desktop 三种更新。
+- `src/view.rs`：PanelModel、DesktopModel、局部重绘的 dirty 计算；`src/geometry.rs` 桌面窗口位置。
+- `src/ui/`：app（菜单“编辑桌面窗口位置”、遮挡/屏幕变化/热状态通知、NSUserDefaults 存位置）、panel（单视图，按分区局部重绘）、desktop。
+- 测量开关：`--ui-open-panel`、`--ui-desktop-visible`、`--ui-all`，`MACMON_PANEL_DELAY`、`MACMON_TRACE`。
+- 测试：`cargo test` 69 个通过；`cargo test --release -- --ignored` 10 个硬件测试通过；clippy 无警告。
 
-## 下一步（第 2 期）
-温度（SMC 主、IOHID 备用，键见 sensors.md）、热状态通知、GPU、电池、整机功耗 PSTR、磁盘读写；并入面板；桌面窗口和“编辑位置”。
-菜单栏文字加温度后重算固定宽度（D-012）。GPU 占位值不计失败（D-006）。SMC 运行时缓存 KeyInfo。
+## 下一步（第 3 期）
+设置菜单和持久化（菜单栏指标、桌面窗口开关、刷新间隔 1/2/5 秒——注意 D-025 的预算余量）、阈值变色、进程前 5、bundle.sh、登录启动、30 分钟稳定性、README。
 
 ## 已知问题和注意事项
-- 详情面板用 NSPanel 而不是 NSPopover（D-011），外观没有弹出框的小箭头。
-- 面板打开时内存峰值 30 MB，正好在预算线上；第 2 期面板内容变多，要再测。
-- 面板关闭时 CPU 0.40%，离 0.5% 预算余量不大；第 2 期加温度（菜单栏要用，面板关闭时也采）和桌面窗口后要重新测，必要时把菜单栏间隔放到 3 秒。
-- CGWindowList 报告的窗口尺寸约为 AppKit 坐标的 0.9 倍（27 上坐标空间不同），定位以 AppKit 的 frame 为准。
-- 卷容量第一次读约 16 ms（每 60 秒一次，只在面板打开时）。
-- `smc.rs` 的 `read()` 每次先调 key_info，第 2 期运行时要缓存。
-- 没有完整 Xcode；`leaks`、`footprint`、`sample` 在 /usr/bin。
+- **面板打开时内存峰值 29.3–30.5 MB**（最坏情况：面板打开且桌面窗口强制可见），常驻 22–23 MB。第 3 期加进程列表会更高，需要先处理：
+  可选方案：面板打开时桌面窗口暂停更新；缩短面板高度；进程列表放折叠区。
+- 面板关闭 CPU 0.36–0.43%，余量 0.07–0.14 个百分点；第 3 期“刷新间隔 1 秒”选项会超预算，应在菜单里标明或不提供。
+- CPU 采样面板关闭 3 秒、打开 2 秒（D-025），偏离提示词“1–2 秒”中的下限。
+- 本期所有界面测量在锁屏状态下进行（D-027）；解锁后应复测面板关闭 CPU 和 MenuBarAgent 增量。
+- 网速：新接上的有线网卡最多 30 次采样后才计入（D-019）。
+- 卷容量第一次读约 17–39 ms（冷启动），之后每次约 5–15 ms（每 60 秒一次）。
+- 没有完整 Xcode；`leaks`、`footprint`、`sample`、`vmmap` 在 /usr/bin，第 2 期都没弹授权框。

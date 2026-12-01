@@ -78,3 +78,79 @@ GPU 空闲时 Tg* 返回 -4.5 / 0.1。第 2 期实现时，“全部 Tg 无效�
 
 ## D-017 2026-11-30 leaks 需要 get-task-allow
 cargo 产物默认不可调试，`leaks` 报 “not debuggable” 只能扫只读内存。测量时把产物复制到 scratchpad，用带 `com.apple.security.get-task-allow` 的 ad-hoc 签名重签后再测（仓库里的构建不变）。
+
+## D-018 2026-12-01 SMC 读取开销：KeyInfo 缓存几乎没用，改为少读键
+第 0 期估计“缓存 KeyInfo 后约减半”。实测（P 核计时）：缓存后的读取仍是 186 µs/键，KeyInfo 本身只要 3.6 µs，
+开销在 SMC 固件往返，与 KeyInfo 无关。utility 队列跑在能效核上约 190–230 µs/键。缓存照样保留（省一次调用），但真正的优化是少读：
+- GPU 温度只读每对里较高的那个：`Tg0H Tg0L Tg0e Tg0k`。gpu_load.json 里 8 个键两两成对、每对第二个高约 4.5 °C，
+  4 个的最大值 83.5 与 8 个的最大值 83.5 相同。
+- SSD（TH0x）和电池（TB0T）温度变化慢，面板打开时每 4 次温度采样（16 秒）读一次，其间沿用。
+- CPU 仍读 8 个键（菜单栏要用，取最大值和平均值）。
+每次温度采样：面板关闭 8 个键；打开 12 个键（每 4 次多 2 个）。
+
+## D-019 2026-12-01 网速按接口序号单独读取
+全量 NET_RT_IFLIST2（本机 20 个接口、9 KB，含组播地址消息）每次 137 µs（P 核）；按序号只取 en0 41 µs。
+做法：每 30 次采样取一次全量，记下“en 开头且计数不为 0”的接口及序号；其余时候只按序号取这些接口，
+名字对不上（序号被重用）或取不到就改走全量。代价：新接上的有线网卡最多 30 次采样后才计入，这期间不算它的流量。
+
+## D-020 2026-12-01 各项的采样间隔和显示位置（第 2 期）
+- 菜单栏（总在）：CPU 使用率 2 s，CPU 温度 4 s。
+- 桌面窗口可见时另加：内存 2 s、网速 2 s、卷容量 60 s、电池 30 s。桌面窗口被完全遮挡时这些停采（只为它服务）。
+- 面板打开时全部：CPU 1 s、网速 1 s、GPU 2 s、磁盘读写 2 s、功耗 5 s、温度 4 s（多读 GPU/SSD/电池）。
+- 定时器周期仍是最短间隔：面板关闭（无论桌面窗口是否可见）2 s，打开 1 s。
+- 温度间隔取 4 s（提示词 3–5 s），面板开关都一样，便于和 2 s 周期对齐。
+- 某项从“不采”变成“要采”时清掉旧值、重建基线，界面先显示“—”，不显示过期数据。
+
+## D-021 2026-12-01 桌面窗口
+- 层级：`CGWindowLevelForKey(kCGDesktopIconWindowLevelKey) - 1`（CoreGraphics 函数在 ui 模块里手写声明，没加 objc2-core-graphics）。
+- 无边框 NSWindow，透明背景，自绘半透明 `windowBackgroundColor`（α 0.55）圆角矩形，无阴影、无毛玻璃、无动画。
+- collectionBehavior：CanJoinAllSpaces | Stationary | IgnoresCycle；不进“窗口”菜单；默认 ignoresMouseEvents。
+  无边框窗口不能成为 key，应用是 Accessory，所以不抢焦点、不出现在 Cmd-Tab。
+- “编辑桌面窗口位置”：升到 NSNormalWindowLevel，接收鼠标，mouseDown 里 performWindowDragWithEvent 拖动（acceptsFirstMouse 为真，
+  应用不激活也能拖）；关闭时钉回桌面层，拉回屏幕可见区内，位置存 NSUserDefaults（`DesktopWindowX/Y`，域为 mac-monitor）。
+  第 3 期的设置持久化沿用同一个域。
+- 默认位置：主屏可见区右上角，边距 20。显示器插拔/分辨率变化（NSApplicationDidChangeScreenParametersNotification）和唤醒后，
+  窗口不完整在任何屏幕可见区内时，移到重叠最多的屏幕（没有重叠就主屏）并限制在可见区内（geometry.rs，有单元测试）。
+- 遮挡：NSWindowDidChangeOcclusionStateNotification；不可见时 set_model 只存不画，引擎也停止发送桌面模型。
+
+## D-022 2026-12-01 温度来源和显示
+- 电池温度用 SMC `TB0T`（提示词写 IOHID 电池传感器；第 0 期实测两者读数相同，都走 SMC 少一个系统句柄，用户已确认第 0 期结论）。
+- SMC 打不开时 60 秒后再试；CPU 键全部无效时改读 IOHID `PMU tdie*`（最多 8 个服务），界面标“SoC”，面板注明“IOHID 备用来源”。
+- 无效读数沿用上一个有效值，连续 3 次无效才显示“—”（HOLD_MAX = 2）。GPU 占位值同样处理，不计失败（D-006）。
+- 菜单栏文字 “CPU 12%  48°”：百分比和温度各用 U+2007 左补齐到 4 个字符，固定宽度按 “CPU 100%  100°” 算一次。
+
+## D-023 2026-12-01 电池和磁盘读写的口径
+- 电池功率 = `Voltage` × `InstantAmperage`（注册表，mV × mA），充电为正、放电为负；没有 InstantAmperage 时用 Amperage。
+  健康度 = `BatteryData.AppleRawMaxCapacity / BatteryData.DesignCapacity`。剩余/充满时间用 IOPS 的 Time to Empty / Time to Full Charge，-1（估算中）和 65535 不显示。
+- 磁盘读写：全部 IOBlockStorageDriver 的 `Statistics` 里 `Bytes (Read)/(Write)` 之和（含外接盘、磁盘映像）。驱动列表每 30 次采样重新查找；
+  驱动数量变化时重建基线。
+
+## D-024 2026-12-01 MACMON_TRACE
+设了环境变量 `MACMON_TRACE` 时，日志里记录桌面窗口每次重绘和可见性变化（不限速），用来验证“被遮挡时不重绘”。默认关闭。
+
+## D-025 2026-12-01 菜单栏和面板的刷新间隔放宽（为达到 CPU 预算）
+实测（锁屏状态下用测量开关 `--ui-desktop-visible` / `--ui-all`，见 D-027）：
+- 面板关闭 + 桌面窗口可见，2 秒周期：0.557%（只按行局部重绘后 0.520%），超 0.5% 预算。主线程的 Core Animation 提交占大头，采集队列很少。
+  改为面板关闭时周期 3 秒：CPU 使用率、CPU 温度、桌面窗口的内存和网速都是 3 秒 → 0.358%。
+  菜单栏最快每 3 秒更新一次（提示词要求“最快每 2 秒”，3 秒更保守）；温度 3 秒在提示词 3–5 秒范围内。
+  CPU 3 秒超出提示词“1–2 秒”，但这是调度派发方明确给出的优化选项（“菜单栏间隔放到 3 秒”）。
+- 面板打开 + 桌面窗口，CPU/网速 1 秒：1.74–2.01%，贴着 2% 预算。改为 CPU、网速 2 秒（提示词范围 1–2 秒）→ 0.70%。
+- 局部重绘：桌面窗口只重绘内容变了的行；面板只重绘内容变了的分区（view.rs 的 desktop_dirty_rows / panel_dirty_sections，有单元测试）。
+
+## D-026 2026-12-01 窗口后备缓冲限制为 8 位色深
+面板打开时 footprint 常驻 25 MB、峰值 34–38 MB。按类别看是 CoreAnimation 在 6.7 MB 和 13 MB 之间来回：
+面板的后备缓冲默认是 16 位浮点（本机屏幕），每块约 6.7 MB，重绘时两块交替。
+给面板和桌面窗口都设 `setDepthLimit(NSWindowDepthTwentyfourBitRGB)`，每块缓冲减半，常驻降到 22 MB。
+代价：这两个窗口不再用扩展色域/高精度颜色绘制，对文字和纯色条形图没有可见差别。
+另试过“每个分区一个子视图（各自图层）”：常驻反而多 2 MB、峰值 31.5 MB，已撤回。
+volume 读取只在第一次多约 2 MB（Foundation 初始化），之后每次几乎不涨，不是峰值来源。
+剩下的峰值来自面板和桌面窗口同时重绘时 Core Animation 重新弄脏缓冲：最坏情况（面板打开 + 桌面窗口强制可见）峰值 29.3–30.5 MB，
+常驻 22–23 MB。桌面字体改成与面板相同的字号字重（11、13 常规），CoreText 只缓存一套。
+
+## D-027 2026-12-01 锁屏状态下的测量方式
+第 2 期测量时这台机器处于锁屏（loginwindow 遮罩盖满屏幕）。
+- 启动时补查锁屏状态（`CGSessionCopyCurrentDictionary` 的 `CGSSessionScreenIsLocked`），已锁就暂停：实测 20 秒 CPU 时间 0。
+- 桌面窗口在锁屏时 occlusionState 不含 Visible，正确地停采、停画（60 秒内只有启动时画的一次）。
+- 为了测出“正常使用”时的开销，测量开关 `--ui-open-panel`、`--ui-desktop-visible`、`--ui-all` 不做启动时的锁屏检查，
+  `--ui-desktop-visible` 还把桌面窗口当作一直可见（照常采集和重绘），得到最坏情况。
+  锁屏时 WindowServer 和 MenuBarAgent 的负担可能比解锁时低，所以 MenuBarAgent 的增量要在解锁状态下复测（列入检查清单）。
