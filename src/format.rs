@@ -48,12 +48,13 @@ pub fn rate(v: Option<f64>) -> String {
     }
 }
 
-/// 紧凑网速：数字和单位分开，单位用一个字母（“1.2”“M/s”）；≥ 10 取整，最多 3 位数字。
+/// 紧凑网速：数字和单位分开（“1.2”“MB/s”）；≥ 10 取整，最多 3 位数字。
+/// 单位写全“MB/s”：“M/s”分不清是兆字节还是兆比特。
 pub fn rate_compact(v: Option<f64>) -> (String, &'static str) {
     let Some(mut x) = v.filter(|x| x.is_finite()).map(|x| x.max(0.0)) else {
         return (DASH.into(), "");
     };
-    let units = ["B/s", "K/s", "M/s", "G/s"];
+    let units = ["B/s", "KB/s", "MB/s", "GB/s"];
     let mut i = 0;
     // 进位后取整/保留一位，避免出现“1000K/s”这样的 4 位数。
     while i + 1 < units.len() && x >= 999.5 {
@@ -103,11 +104,11 @@ mod tests {
 
     #[test]
     fn compact_rates() {
-        assert_eq!(rate_compact(Some(1_240_000.0)), ("1.2".to_string(), "M/s"));
-        assert_eq!(rate_compact(Some(86_000.0)), ("86".to_string(), "K/s"));
-        assert_eq!(rate_compact(Some(999_700.0)), ("1.0".to_string(), "M/s"));
+        assert_eq!(rate_compact(Some(1_240_000.0)), ("1.2".to_string(), "MB/s"));
+        assert_eq!(rate_compact(Some(86_000.0)), ("86".to_string(), "KB/s"));
+        assert_eq!(rate_compact(Some(999_700.0)), ("1.0".to_string(), "MB/s"));
         assert_eq!(rate_compact(Some(512.0)), ("512".to_string(), "B/s"));
-        assert_eq!(rate_compact(Some(12_400_000.0)), ("12".to_string(), "M/s"));
+        assert_eq!(rate_compact(Some(12_400_000.0)), ("12".to_string(), "MB/s"));
         assert_eq!(rate_compact(None), (DASH.to_string(), ""));
     }
 

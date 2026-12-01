@@ -171,7 +171,16 @@ pub fn rate_short(v: Option<f64>) -> Option<(String, &'static str)> {
     if n == format::DASH {
         return None;
     }
-    Some((n, u.trim_end_matches("/s")))
+    // 菜单栏只留量级的那一个字母。
+    Some((
+        n,
+        match u {
+            "KB/s" => "K",
+            "MB/s" => "M",
+            "GB/s" => "G",
+            _ => "B",
+        },
+    ))
 }
 
 pub fn menu_vals(s: &Snapshot, mods: Mods) -> MenuVals {
