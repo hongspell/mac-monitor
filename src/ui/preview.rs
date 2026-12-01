@@ -121,13 +121,13 @@ fn render_view_bg(
         let _: () = msg_send![&*layer, setContentsScale: SCALE];
         let _: () = msg_send![&*layer, setNeedsDisplay];
         let _: () = msg_send![&*layer, displayIfNeeded];
-        let cg: *mut std::ffi::c_void = msg_send![&*ctx, CGContext];
+        let cg = super::ca::cg_context_of(&ctx);
         CGContextSaveGState(cg);
         // 位图尺寸已设成点数，上下文本身就是 2x。
         CGContextTranslateCTM(cg, 0.0, th);
         CGContextScaleCTM(cg, 1.0, -1.0);
         CGContextTranslateCTM(cg, MARGIN, MARGIN);
-        let _: () = msg_send![&*layer, renderInContext: cg];
+        super::ca::render_in(&layer, cg);
         CGContextRestoreGState(cg);
     }
     save_png(&rep, path)
@@ -144,10 +144,10 @@ pub fn snapshot_layer(view: &NSView, path: &std::path::Path) -> Result<(), Strin
     unsafe {
         let layer: Option<Retained<AnyObject>> = msg_send![view, layer];
         let layer = layer.ok_or("视图没有图层")?;
-        let cg: *mut std::ffi::c_void = msg_send![&*ctx, CGContext];
+        let cg = super::ca::cg_context_of(&ctx);
         CGContextTranslateCTM(cg, 0.0, b.size.height * SCALE);
         CGContextScaleCTM(cg, SCALE, -SCALE);
-        let _: () = msg_send![&*layer, renderInContext: cg];
+        super::ca::render_in(&layer, cg);
     }
     rep.setSize(b.size);
     save_png(&rep, path)

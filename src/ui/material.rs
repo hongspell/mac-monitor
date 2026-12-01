@@ -335,7 +335,8 @@ fn blurred_wallpaper(window_frame: NSRect, screen: &NSScreen) -> Option<*const s
         let copts = copts?;
         let ctx: Option<Retained<AnyObject>> = msg_send![ctx_cls, contextWithOptions: &*copts];
         let ctx = ctx?;
-        let cg: *const std::ffi::c_void = msg_send![&*ctx, createCGImage: &*sat, fromRect: crop];
+        let cg: *const super::ca::CGImage = msg_send![&*ctx, createCGImage: &*sat, fromRect: crop];
+        let cg: *const std::ffi::c_void = cg.cast();
         CFRelease(thumb);
         if cg.is_null() { None } else { Some(cg) }
     })
