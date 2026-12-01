@@ -91,7 +91,15 @@ impl PanelRenderer for Panel {
         l.star = NSPoint::new(PAD + 8.0, 26.0);
         l.voice = rect(PAD, 46.0, vw, th);
         l.basis_y = 46.0 + th + 6.0;
-        let mut y = 46.0 + th + if basis { 24.0 } else { 0.0 } + 14.0;
+        let basis_s = format!("{} · {}", t(m.lang, Key::Basis), m.insight.basis);
+        let mut y = 46.0
+            + th
+            + if basis {
+                basis_h(&basis_s, vw) + 12.0
+            } else {
+                0.0
+            }
+            + 14.0;
         l.rule_y = y;
         y += 4.0;
         let ex_row = ex.and_then(|id| (0..7).find(|i| row_id(*i) == id));
@@ -99,8 +107,9 @@ impl PanelRenderer for Panel {
             l.rows[i] = rect(PAD, y, W_PANEL - 2.0 * PAD, ROW_H);
             y += ROW_H;
             if ex_row == Some(i) {
-                let n = row_card(m, i).map_or(m.cpu.detail.len(), |c| c.detail.len());
-                let h = 10.0 + 22.0 + n.div_ceil(2) as f64 * DROW + 8.0;
+                let rows = row_card(m, i).map_or(&m.cpu.detail, |c| &c.detail);
+                let n = detail_lines(rows, W_PANEL - 2.0 * PAD - 20.0, 14.0);
+                let h = 10.0 + 22.0 + n as f64 * DROW + 8.0;
                 l.detail = Some((i, rect(PAD, y, W_PANEL - 2.0 * PAD, h)));
                 y += h + 4.0;
             }
@@ -154,12 +163,12 @@ impl PanelRenderer for Panel {
             16.0,
         );
         if basis {
-            text(
+            draw_basis(
                 &format!("{} · {}", t(m.lang, Key::Basis), m.insight.basis),
-                &font(Face::Mono, 9.5, W::Regular),
                 p.ink3,
                 PAD,
                 l.basis_y,
+                W_PANEL - 2.0 * PAD,
             );
         }
         let loading = super::loading(m);

@@ -199,6 +199,12 @@ pub fn run(
                     let path = dir.join(format!("{}-panel-{pc}-{lc}-expanded.png", style.name()));
                     render_view(&v, v.width(), v.height(), 16.0, pal, &path)?;
                     out.push(path);
+                    // 展开“磁盘”并显示摘要依据：检查长名称不和数值重叠、依据换行（D-047）
+                    v.set_expanded_basis(Some(CardId::Disk), true);
+                    let path = dir.join(format!("{}-panel-{pc}-{lc}-disk-basis.png", style.name()));
+                    render_view(&v, v.width(), v.height(), 16.0, pal, &path)?;
+                    out.push(path);
+                    v.set_expanded_basis(None, false);
                 }
                 // 桌面窗口（默认：卡片 + 默认模块）
                 let d = DesktopView::new(mtm, style, Layout::Card, Mods::desk_default());

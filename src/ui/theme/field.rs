@@ -275,7 +275,14 @@ impl PanelRenderer for Panel {
         l.star = NSPoint::new(PAD + 11.0, 16.0 + 11.0);
         l.voice = rect(vx, 16.0, vw, th);
         l.basis_y = 16.0 + th + 4.0;
-        let y0 = 16.0 + th + if basis { 20.0 } else { 0.0 } + 12.0;
+        let y0 = 16.0
+            + th
+            + if basis {
+                basis_h(&m.insight.basis, vw) + 8.0
+            } else {
+                0.0
+            }
+            + 12.0;
         // 展开的区域：明细插在它那一行下面，后面的行整体下移。
         let ex_reg = ex.and_then(|id| match id {
             CardId::Cpu => Some(0),
@@ -285,11 +292,14 @@ impl PanelRenderer for Panel {
                 REG.iter().position(|r| r.0 == Some(k))
             }
         });
-        let detail_rows = ex_reg.map_or(0, |ri| match REG[ri].0 {
-            None => m.cpu.detail.len(),
-            Some(k) => m.cards[k].detail.len(),
+        let detail_n = ex_reg.map_or(0, |ri| {
+            let rows = match REG[ri].0 {
+                None => &m.cpu.detail,
+                Some(k) => &m.cards[k].detail,
+            };
+            detail_lines(rows, W_PANEL - 2.0 * PAD - 20.0, 16.0)
         });
-        let dh = 12.0 + 22.0 + detail_rows.div_ceil(2) as f64 * ROW + 8.0;
+        let dh = 12.0 + 22.0 + detail_n as f64 * ROW + 8.0;
         let ex_row = ex_reg.map(|ri| REG_ROW[ri]);
         let row_bottom = |row: usize| {
             REG.iter()
@@ -349,12 +359,12 @@ impl PanelRenderer for Panel {
         let l = &self.l;
         panel_base(rect(0.0, 0.0, W_PANEL, l.h), 16.0, c);
         if basis {
-            text(
+            draw_basis(
                 &m.insight.basis,
-                &font(Face::Mono, 9.5, W::Regular),
                 p.ink3,
                 l.voice.origin.x,
                 l.basis_y,
+                l.voice.size.width,
             );
         }
         let loading = super::loading(m);

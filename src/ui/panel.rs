@@ -275,6 +275,12 @@ impl PanelView {
         self.setNeedsDisplay(true);
     }
 
+    /// 预览用：同时设展开的卡片和是否显示摘要依据。
+    pub fn set_expanded_basis(&self, id: Option<CardId>, basis: bool) {
+        self.ivars().basis.set(basis);
+        self.set_expanded(id);
+    }
+
     pub fn set_expanded(&self, id: Option<CardId>) {
         self.ivars().expanded.set(id);
         self.relayout_no_notify();

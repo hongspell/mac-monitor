@@ -1217,6 +1217,34 @@ impl Touch {
 
 // ================= 共用：卡片明细（两列“名称 值”） =================
 
+/// 名称和数值之间至少留的空。
+const DETAIL_MIN_GAP: f64 = 10.0;
+
+fn detail_fonts() -> (Retained<NSFont>, Retained<NSFont>) {
+    (
+        font(Face::Sans, 11.0, W::Regular),
+        font(Face::Mono, 11.0, W::Regular),
+    )
+}
+
+/// 两列放得下（每一行“名称 + 空隙 + 数值”都不超过半列宽）就用两列，否则一行一项。
+/// 布局和绘制都用它，保证高度和画出来的一致。
+pub fn detail_two_col(rows: &[(String, String)], w: f64, gap: f64) -> bool {
+    let (k, v) = detail_fonts();
+    let colw = (w - gap) / 2.0;
+    rows.iter()
+        .all(|(n, val)| text_w(n, &k) + DETAIL_MIN_GAP + text_w(val, &v) <= colw)
+}
+
+/// 明细占几行。
+pub fn detail_lines(rows: &[(String, String)], w: f64, gap: f64) -> usize {
+    if detail_two_col(rows, w, gap) {
+        rows.len().div_ceil(2)
+    } else {
+        rows.len()
+    }
+}
+
 pub fn detail_rows(
     rows: &[(String, String)],
     c: &Ctx,
@@ -1227,15 +1255,31 @@ pub fn detail_rows(
     gap: f64,
 ) {
     let p = c.p;
-    let colw = (w - gap) / 2.0;
-    let k = font(Face::Sans, 11.0, W::Regular);
-    let v = font(Face::Mono, 11.0, W::Regular);
+    let two = detail_two_col(rows, w, gap);
+    let (cols, colw) = if two { (2, (w - gap) / 2.0) } else { (1, w) };
+    let (k, v) = detail_fonts();
     for (i, (name, val)) in rows.iter().enumerate() {
-        let cx = x + (i % 2) as f64 * (colw + gap);
-        let ry = y + (i / 2) as f64 * row_h;
+        let cx = x + (i % cols) as f64 * (colw + gap);
+        let ry = y + (i / cols) as f64 * row_h;
         text(name, &k, p.ink2, cx, ry);
         text_r(val, &v, p.ink, cx + colw, ry);
     }
+}
+
+// ================= 共用：摘要的“依据”行（按宽度换行） =================
+
+fn basis_font() -> Retained<NSFont> {
+    font(Face::Mono, 9.5, W::Regular)
+}
+
+/// “依据”文字按宽度换行后的高度。
+pub fn basis_h(s: &str, w: f64) -> f64 {
+    text_h(&astr(s, &basis_font(), Tok(0, 1.0)), w).max(12.0)
+}
+
+pub fn draw_basis(s: &str, t: Tok, x: f64, y: f64, w: f64) {
+    let a = astr(s, &basis_font(), t);
+    text_box(&a, rect(x, y, w, text_h(&a, w) + 2.0));
 }
 
 /// 明细上面一行衬线体的小结（语气接着摘要）。

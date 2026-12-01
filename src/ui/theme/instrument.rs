@@ -167,7 +167,11 @@ impl PanelRenderer for Panel {
         let th = text_h(&a, vw).max(20.0) + 3.0;
         let top = 12.0;
         let inner = 12.0 + 10.0 + 8.0;
-        let bh = if basis { 18.0 } else { 0.0 };
+        let bh = if basis {
+            basis_h(&m.insight.basis, vw) + 6.0
+        } else {
+            0.0
+        };
         l.display = rect(10.0, top - 2.0, W_PANEL - 20.0, inner + th + bh + 14.0);
         l.star = NSPoint::new(12.0 + 13.0 + 6.0, top + 12.0 + 4.5);
         l.lamp = NSPoint::new(W_PANEL - 12.0 - 13.0 - 3.0, top + 12.0 + 4.5);
@@ -177,7 +181,7 @@ impl PanelRenderer for Panel {
         l.cpu = rect(0.0, y, W_PANEL, CPU_H);
         y += CPU_H;
         if ex == Some(CardId::Cpu) {
-            let h = 12.0 + 20.0 + m.cpu.detail.len().div_ceil(2) as f64 * ROW + 10.0;
+            let h = 12.0 + 20.0 + detail_lines(&m.cpu.detail, DETAIL_W, 16.0) as f64 * ROW + 10.0;
             l.cpu_detail = Some(rect(0.0, y, W_PANEL, h));
             y += h;
         }
@@ -188,8 +192,8 @@ impl PanelRenderer for Panel {
             }
             y += CELL_H;
             if let Some(i) = (row * 2..row * 2 + 2).find(|i| ex == Some(CARD_ORDER[*i])) {
-                let n = m.cards[i].detail.len();
-                let h = 12.0 + 20.0 + n.div_ceil(2) as f64 * ROW + 10.0;
+                let n = detail_lines(&m.cards[i].detail, DETAIL_W, 16.0);
+                let h = 12.0 + 20.0 + n as f64 * ROW + 10.0;
                 l.detail = Some((i, rect(0.0, y, W_PANEL, h)));
                 y += h;
             }
@@ -227,12 +231,12 @@ impl PanelRenderer for Panel {
         NSBezierPath::bezierPathWithOvalInRect(rect(l.lamp.x - 3.0, l.lamp.y - 3.0, 6.0, 6.0))
             .fill();
         if basis {
-            text(
+            draw_basis(
                 &m.insight.basis,
-                &font(Face::Mono, 9.5, W::Regular),
                 p.ink3,
                 l.voice.origin.x,
                 l.basis_y,
+                l.voice.size.width,
             );
         }
         let loading = super::loading(m);
@@ -795,6 +799,10 @@ fn cell(i: usize, card: &Card, r: NSRect, c: &Ctx, active: bool) {
     let _ = sub_y;
 }
 
+/// 明细文字的左右边距：玻璃离面板边 10，文字再往里 12（与另外两套风格的内边距一致）。
+const DETAIL_X: f64 = 10.0 + 12.0;
+const DETAIL_W: f64 = W_PANEL - 2.0 * DETAIL_X;
+
 fn detail_block(r: NSRect, summary: &str, rows: &[(String, String)], c: &Ctx) {
     let p = c.p;
     glass(detail_glass(r), 6.0, c);
@@ -802,18 +810,10 @@ fn detail_block(r: NSRect, summary: &str, rows: &[(String, String)], c: &Ctx) {
         summary,
         &font(Face::Serif, 13.0, W::Regular),
         p.ink,
-        PAD,
+        DETAIL_X,
         r.origin.y + 10.0,
     );
-    detail_rows(
-        rows,
-        c,
-        PAD,
-        r.origin.y + 32.0,
-        W_PANEL - 2.0 * PAD,
-        ROW,
-        16.0,
-    );
+    detail_rows(rows, c, DETAIL_X, r.origin.y + 32.0, DETAIL_W, ROW, 16.0);
 }
 
 /// 明细块的玻璃：左右离面板边 10（圆角 6 与外层 16 同心），上下各收 4。
