@@ -18,16 +18,33 @@ use super::ca::{self, Layer};
 use super::theme::{Material, Palette};
 
 #[link(name = "CoreImage", kind = "framework")]
-unsafe extern "C" {}
+unsafe extern "C" {
+    static kCIContextUseSoftwareRenderer: *const std::ffi::c_void;
+}
 #[link(name = "ImageIO", kind = "framework")]
 unsafe extern "C" {
     fn CGImageSourceCreateWithURL(url: *const std::ffi::c_void, options: *const std::ffi::c_void) -> *const std::ffi::c_void;
     fn CGImageSourceGetCount(src: *const std::ffi::c_void) -> usize;
+    fn CGImageSourceCreateThumbnailAtIndex(src: *const std::ffi::c_void, index: usize, options: *const std::ffi::c_void) -> *const std::ffi::c_void;
+    fn CGImageSourceCreateImageAtIndex(src: *const std::ffi::c_void, index: usize, options: *const std::ffi::c_void) -> *const std::ffi::c_void;
 }
+#[link(name = "CoreGraphics", kind = "framework")]
+unsafe extern "C" {
+    fn CGImageGetWidth(image: *const std::ffi::c_void) -> usize;
+    static kCGImageSourceCreateThumbnailFromImageIfAbsent: *const std::ffi::c_void;
+    static kCGImageSourceThumbnailMaxPixelSize: *const std::ffi::c_void;
+    static kCGImageSourceSubsampleFactor: *const std::ffi::c_void;
+}
+
+/// 壁纸按这个最长边解码（模糊以后看不出分辨率）。注意：没有内嵌缩略图的 HEIF 仍会被整张解码（6K 壁纸峰值约 118 MB，D-040）。
+const WALL_MAX_PX: f64 = 1024.0;
 #[link(name = "CoreFoundation", kind = "framework")]
 unsafe extern "C" {
     fn CFRelease(cf: *const std::ffi::c_void);
 }
+
+/// 上次同步的签名：数据区矩形、方案、是否不透明、是否深色。
+type Sig = (Vec<(i64, i64, i64, i64)>, Material, bool, bool);
 
 enum Item {
     Layer(Layer),
@@ -38,7 +55,7 @@ enum Item {
 pub struct Underlay {
     view: Retained<NSView>,
     items: Vec<Item>,
-    sig: Option<(Vec<(i64, i64, i64, i64)>, Material, bool, bool)>,
+    sig: Option<Sig>,
     /// D 方案的静态背景（CGImage，+1 引用，换图时释放）。
     wall: Option<*const std::ffi::c_void>,
 }
@@ -172,28 +189,59 @@ fn blurred_wallpaper(window_frame: NSRect, screen: &NSScreen) -> Option<*const s
     if ext == "madesktop" {
         return None; // 动态（航拍）壁纸
     }
-    // SAFETY: Core Image / ImageIO 的公开接口；所有对象在本函数内使用，CGImage 以 +1 返回给调用方。
-    unsafe {
+    // SAFETY: Core Image / ImageIO 的公开接口；所有对象在本函数内使用（自动释放池里），CGImage 以 +1 返回给调用方。
+    objc2::rc::autoreleasepool(|_| unsafe {
         let src = CGImageSourceCreateWithURL((&*url as *const objc2_foundation::NSURL).cast(), std::ptr::null());
         if src.is_null() {
             return None;
         }
-        let n = CGImageSourceGetCount(src);
-        CFRelease(src);
-        if n != 1 {
+        if CGImageSourceGetCount(src) != 1 {
+            CFRelease(src);
             return None; // 动态壁纸（一个 heic 里多张图）：回退 A
+        }
+        // 只解码一张最长边 1024 px 的缩略图
+        let dict_cls = AnyClass::get(c"NSDictionary")?;
+        // 解码时就按 8 倍下采样（JPEG/HEIF 支持），不在内存里展开整张大图。
+        let keys: [*const std::ffi::c_void; 3] =
+            [kCGImageSourceCreateThumbnailFromImageIfAbsent, kCGImageSourceThumbnailMaxPixelSize, kCGImageSourceSubsampleFactor];
+        let yes = NSNumber::new_bool(true);
+        let max = NSNumber::new_f64(WALL_MAX_PX);
+        let sub = NSNumber::new_i32(8);
+        let vals: [*const AnyObject; 3] =
+            [(&*yes as *const NSNumber).cast(), (&*max as *const NSNumber).cast(), (&*sub as *const NSNumber).cast()];
+        let opts: Option<Retained<AnyObject>> = msg_send![dict_cls, dictionaryWithObjects: vals.as_ptr(), forKeys: keys.as_ptr().cast::<*const AnyObject>(), count: 3usize];
+        let opts = opts?;
+        // 先试按 8 倍下采样直接解码（HEIF/JPEG 的解码器在解码时就缩小，不展开整张大图）；不行再用缩略图接口。
+        let sk: [*const std::ffi::c_void; 1] = [kCGImageSourceSubsampleFactor];
+        let sv: [*const AnyObject; 1] = [(&*sub as *const NSNumber).cast()];
+        let sopts: Option<Retained<AnyObject>> = msg_send![dict_cls, dictionaryWithObjects: sv.as_ptr(), forKeys: sk.as_ptr().cast::<*const AnyObject>(), count: 1usize];
+        let sopts = sopts?;
+        let mut thumb = CGImageSourceCreateImageAtIndex(src, 0, (&*sopts as *const AnyObject).cast());
+        // HEIF 不理会下采样（得到的还是整张大图，之后 Core Image 会把它整张解码），这时改用缩略图接口。
+        if !thumb.is_null() && (CGImageGetWidth(thumb) as f64) > WALL_MAX_PX * 2.0 {
+            CFRelease(thumb);
+            thumb = std::ptr::null();
+        }
+        if thumb.is_null() {
+            thumb = CGImageSourceCreateThumbnailAtIndex(src, 0, (&*opts as *const AnyObject).cast());
+        }
+        CFRelease(src);
+        if thumb.is_null() {
+            return None;
         }
         let ci_cls = AnyClass::get(c"CIImage")?;
         let ctx_cls = AnyClass::get(c"CIContext")?;
-        let image: Option<Retained<AnyObject>> = msg_send![ci_cls, imageWithContentsOfURL: &*url];
+        let image: Option<Retained<AnyObject>> = msg_send![ci_cls, imageWithCGImage: thumb.cast::<AnyObject>()];
         let image = image?;
         let ext_r: NSRect = msg_send![&*image, extent];
+        crate::log::trace(&format!("wallpaper .{ext} thumb {}x{}", ext_r.size.width, ext_r.size.height));
         let sf = screen.frame();
         let (iw, ih) = (ext_r.size.width, ext_r.size.height);
         if iw < 1.0 || ih < 1.0 {
+            CFRelease(thumb);
             return None;
         }
-        // 填满屏幕：缩放 k，居中裁掉多余部分（单位：点 → 像素）。
+        // 填满屏幕：缩放 k，居中裁掉多余部分（单位：点 → 缩略图像素）。
         let k = (sf.size.width / iw).max(sf.size.height / ih);
         let (offx, offy) = ((sf.size.width - iw * k) / 2.0, (sf.size.height - ih * k) / 2.0);
         let wx = window_frame.origin.x - sf.origin.x;
@@ -205,14 +253,18 @@ fn blurred_wallpaper(window_frame: NSRect, screen: &NSScreen) -> Option<*const s
         let clamped: Retained<AnyObject> = msg_send![&*image, imageByClampingToExtent];
         let sigma = 24.0 / k; // 屏幕上约 24 pt 的模糊
         let blurred: Retained<AnyObject> = msg_send![&*clamped, imageByApplyingGaussianBlurWithSigma: sigma];
-        let keys = [NSString::from_str("inputSaturation")];
-        let vals = [NSNumber::new_f64(1.6)];
-        let params = objc2_foundation::NSDictionary::from_retained_objects(&[&*keys[0]], &[vals[0].clone()]);
+        let params = objc2_foundation::NSDictionary::from_retained_objects(&[&*NSString::from_str("inputSaturation")], &[NSNumber::new_f64(1.6)]);
         let sat: Retained<AnyObject> =
             msg_send![&*blurred, imageByApplyingFilter: &*NSString::from_str("CIColorControls"), withInputParameters: &*params];
-        let ctx: Option<Retained<AnyObject>> = msg_send![ctx_cls, contextWithOptions: std::ptr::null::<AnyObject>()];
+        // 软件渲染：图很小，不为它建 GPU 上下文。
+        let ckeys: [*const std::ffi::c_void; 1] = [kCIContextUseSoftwareRenderer];
+        let cvals: [*const AnyObject; 1] = [(&*yes as *const NSNumber).cast()];
+        let copts: Option<Retained<AnyObject>> = msg_send![dict_cls, dictionaryWithObjects: cvals.as_ptr(), forKeys: ckeys.as_ptr().cast::<*const AnyObject>(), count: 1usize];
+        let copts = copts?;
+        let ctx: Option<Retained<AnyObject>> = msg_send![ctx_cls, contextWithOptions: &*copts];
         let ctx = ctx?;
         let cg: *const std::ffi::c_void = msg_send![&*ctx, createCGImage: &*sat, fromRect: crop];
+        CFRelease(thumb);
         if cg.is_null() { None } else { Some(cg) }
-    }
+    })
 }
