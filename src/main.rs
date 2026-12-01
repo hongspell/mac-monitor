@@ -1,8 +1,10 @@
+mod config;
 mod engine;
 mod ffi;
 mod format;
 mod geometry;
 mod log;
+mod login;
 mod probe;
 mod runtime;
 mod sampler;
@@ -27,7 +29,8 @@ const USAGE: &str = "用法：
   mac-monitor                                      界面模式（菜单栏 + 详情面板 + 桌面窗口）
   mac-monitor --ui-open-panel                      界面模式，启动后自动打开详情面板（资源测量用）
   mac-monitor --ui-desktop-visible                 界面模式，把桌面窗口当作一直可见（资源测量用，最坏情况）
-  mac-monitor --ui-all                             以上两项同时";
+  mac-monitor --ui-all                             以上两项同时
+  mac-monitor --login-item status|on|off           查询/设置登录时启动（与菜单项同一套代码；要从 .app 里运行）";
 
 fn print_json(v: &serde_json::Value) -> ExitCode {
     match serde_json::to_string_pretty(v) {
@@ -61,6 +64,7 @@ fn main() -> ExitCode {
             }
         }
         Some("--dump-once") => dump_once(),
+        Some("--login-item") => login_item(args.get(1).map(String::as_str)),
         Some("--selftest") => match args.get(1).and_then(|n| n.parse::<u64>().ok()) {
             Some(n) if n > 0 => selftest(n),
             _ => {
@@ -86,6 +90,34 @@ fn main() -> ExitCode {
         _ => {
             eprintln!("{USAGE}");
             ExitCode::from(2)
+        }
+    }
+}
+
+fn login_item(cmd: Option<&str>) -> ExitCode {
+    let r = match cmd {
+        Some("on") => login::enable().map(|m| format!("已启用：{m:?}")),
+        Some("off") => login::disable().map(|_| "已关闭".to_string()),
+        Some("status") => Ok(format!("{:?}", login::current())),
+        _ => {
+            eprintln!("{USAGE}");
+            return ExitCode::from(2);
+        }
+    };
+    let detail = format!(
+        "in_bundle={} sm_status={:?} agent_plist={}",
+        ffi::login::in_bundle(),
+        ffi::login::status(),
+        login::agent_path().is_some_and(|p| p.exists())
+    );
+    match r {
+        Ok(s) => {
+            println!("{s}  ({detail})");
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("{e}  ({detail})");
+            ExitCode::FAILURE
         }
     }
 }

@@ -58,7 +58,8 @@ pub fn trace(msg: &str) {
         return;
     }
     let Some(dir) = dir() else { return };
-    let _ = write_line(&dir, &format!("{} [trace] {msg}\n", timestamp()));
+    let ms = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+    let _ = write_line(&dir, &format!("t={}.{:03} [trace] {msg}\n", ms / 1000, ms % 1000));
 }
 
 fn write_line(dir: &std::path::Path, line: &str) -> std::io::Result<()> {

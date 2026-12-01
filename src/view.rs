@@ -5,6 +5,7 @@ use crate::format::{self, DASH};
 use crate::sampler::battery::{BatterySnap, ChargeState};
 use crate::sampler::cpu::CoreKind;
 use crate::sampler::memory::Pressure;
+use crate::sampler::process::ProcRow;
 use crate::sampler::temperature::{TempSource, ThermalLevel};
 use crate::store::Snapshot;
 
@@ -50,10 +51,44 @@ pub struct PanelModel {
     pub battery: String,
     pub battery_frac: u16,
     pub battery_detail: String,
+    /// 进程前 5：名字、CPU、内存。
+    pub procs: Vec<(String, String, String)>,
 }
 
-/// 面板分区：CPU、内存、存储、网络、温度、GPU 和功耗、电池。
-pub const PANEL_SECTIONS: usize = 7;
+/// 菜单栏文字的告警级别（阈值变色，不发通知，D-031）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
+pub enum Alert {
+    #[default]
+    Normal,
+    Warn,
+    Critical,
+}
+
+pub const TEMP_WARN_C: f64 = 85.0;
+pub const TEMP_CRIT_C: f64 = 95.0;
+
+/// CPU 温度、内存压力、热状态三者取最严重的。
+pub fn alert(s: &Snapshot) -> Alert {
+    let t = match s.thermal.as_ref().map(|t| t.cpu_max) {
+        Some(c) if c >= TEMP_CRIT_C => Alert::Critical,
+        Some(c) if c >= TEMP_WARN_C => Alert::Warn,
+        _ => Alert::Normal,
+    };
+    let m = match s.memory.as_ref().and_then(|m| m.pressure) {
+        Some(Pressure::Critical) => Alert::Critical,
+        Some(Pressure::Warning) => Alert::Warn,
+        _ => Alert::Normal,
+    };
+    let th = match s.thermal_state {
+        Some(ThermalLevel::Critical) => Alert::Critical,
+        Some(ThermalLevel::Serious) => Alert::Warn,
+        _ => Alert::Normal,
+    };
+    t.max(m).max(th)
+}
+
+/// 面板分区：CPU、内存、存储、网络、温度、GPU 和功耗、电池、进程。
+pub const PANEL_SECTIONS: usize = 8;
 
 /// 两份面板模型之间内容变了的分区。只重绘这些分区，重绘面积小，Core Animation 每次分配的缓冲也小。
 pub fn panel_dirty_sections(a: &PanelModel, b: &PanelModel) -> [bool; PANEL_SECTIONS] {
@@ -73,6 +108,7 @@ pub fn panel_dirty_sections(a: &PanelModel, b: &PanelModel) -> [bool; PANEL_SECT
         a.temp_note != b.temp_note || a.temps != b.temps || a.thermal_state != b.thermal_state,
         a.gpu != b.gpu || a.gpu_frac != b.gpu_frac || a.power != b.power,
         a.battery != b.battery || a.battery_frac != b.battery_frac || a.battery_detail != b.battery_detail,
+        a.procs != b.procs,
     ]
 }
 
@@ -261,11 +297,21 @@ pub fn panel(s: &Snapshot) -> PanelModel {
             m.battery_detail = String::new();
         }
     }
+    m.procs = match &s.processes {
+        Some(p) => proc_rows(p),
+        None => vec![(DASH.into(), String::new(), String::new())],
+    };
     m
 }
 
-pub fn menu_title(s: &Snapshot) -> String {
-    format::menu_title(s.cpu.as_ref().map(|c| c.total), s.thermal.as_ref().map(|t| t.cpu_max))
+pub fn menu_title(s: &Snapshot, items: format::MenuItems) -> String {
+    format::menu_title_with(s.cpu.as_ref().map(|c| c.total), s.thermal.as_ref().map(|t| t.cpu_max), items)
+}
+
+pub fn proc_rows(p: &[ProcRow]) -> Vec<(String, String, String)> {
+    p.iter()
+        .map(|r| (r.name.clone(), format!("{:.1}%", r.cpu), format::mem_bytes(r.rss)))
+        .collect()
 }
 
 /// 桌面窗口的显示模型（量化到显示精度，变了才重绘）。
@@ -337,7 +383,8 @@ mod tests {
         assert_eq!(m.net_rx, "↓ —");
         assert_eq!(m.pressure, "压力 —");
         assert!(m.groups.is_empty());
-        assert_eq!(menu_title(&Snapshot::default()), crate::format::menu_title(None, None));
+        assert_eq!(menu_title(&Snapshot::default(), Default::default()), crate::format::menu_title(None, None));
+        assert_eq!(m.procs.len(), 1);
         assert_eq!(m.temps[0].1, DASH);
         assert_eq!(m.gpu, DASH);
         assert_eq!(m.battery, DASH);
@@ -385,7 +432,7 @@ mod tests {
         assert_eq!(m.temps[2].1, DASH, "GPU 空闲时是占位值，显示“—”");
         assert_eq!(m.temps[3].1, "38 °C");
         assert_eq!(m.thermal_state, "热状态 正常   电池 30 °C");
-        assert!(menu_title(&s).ends_with("62°"));
+        assert!(menu_title(&s, Default::default()).ends_with("62°"));
         assert_eq!(desktop(&s).rows[4].1, "CPU 62 °C");
         s.thermal = Some(thermal(TempSource::HidSoc));
         assert_eq!(panel(&s).temps[0].0, "SoC 最高");
@@ -399,11 +446,11 @@ mod tests {
         assert_eq!(panel_dirty_sections(&a, &b), [false; PANEL_SECTIONS]);
         b.net_rx = "↓ 1 KB/s".into();
         b.cpu_history.push(3);
-        assert_eq!(panel_dirty_sections(&a, &b), [true, false, false, true, false, false, false]);
+        assert_eq!(panel_dirty_sections(&a, &b), [true, false, false, true, false, false, false, false]);
         let mut c = a.clone();
         c.battery_detail = "x".into();
         c.disk_io = "y".into();
-        assert_eq!(panel_dirty_sections(&a, &c), [false, false, true, false, false, false, true]);
+        assert_eq!(panel_dirty_sections(&a, &c), [false, false, true, false, false, false, true, false]);
     }
 
     #[test]
@@ -417,6 +464,32 @@ mod tests {
         let mut c = a.clone();
         c.cpu_history.push(12);
         assert_eq!(desktop_dirty_rows(&a, &c), vec![0]);
+    }
+
+    #[test]
+    fn alert_levels() {
+        let mut s = Snapshot::default();
+        assert_eq!(alert(&s), Alert::Normal);
+        s.thermal = Some(thermal(TempSource::Smc));
+        assert_eq!(alert(&s), Alert::Normal);
+        if let Some(t) = s.thermal.as_mut() {
+            t.cpu_max = 86.0;
+        }
+        assert_eq!(alert(&s), Alert::Warn);
+        s.thermal_state = Some(ThermalLevel::Critical);
+        assert_eq!(alert(&s), Alert::Critical, "取最严重的");
+        s.thermal_state = Some(ThermalLevel::Fair);
+        if let Some(t) = s.thermal.as_mut() {
+            t.cpu_max = 95.0;
+        }
+        assert_eq!(alert(&s), Alert::Critical);
+    }
+
+    #[test]
+    fn process_rows() {
+        let mut s = Snapshot::default();
+        s.processes = Some(vec![ProcRow { pid: 1, cpu: 12.34, rss: 300 << 20, name: "WindowServer".into() }]);
+        assert_eq!(panel(&s).procs, vec![("WindowServer".to_string(), "12.3%".to_string(), "300 MB".to_string())]);
     }
 
     #[test]

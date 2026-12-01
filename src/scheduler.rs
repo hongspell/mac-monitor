@@ -15,9 +15,10 @@ pub enum Job {
     Battery,
     Power,
     DiskIo,
+    Process,
 }
 
-pub const JOBS: [Job; 9] = [
+pub const JOBS: [Job; 10] = [
     Job::Cpu,
     Job::Memory,
     Job::Disk,
@@ -27,6 +28,7 @@ pub const JOBS: [Job; 9] = [
     Job::Battery,
     Job::Power,
     Job::DiskIo,
+    Job::Process,
 ];
 
 /// 连续失败多少次后退避。
@@ -40,33 +42,44 @@ pub struct Mode {
     /// 桌面窗口开着且没被完全遮挡。
     pub desktop: bool,
     pub low_power: bool,
+    /// 面板关闭时菜单栏和桌面窗口的刷新间隔（秒）：3、5、10；0 表示默认 3（D-028）。
+    pub refresh: u8,
+}
+
+/// 刷新间隔设置允许的值。
+pub const REFRESH_CHOICES: [u8; 3] = [3, 5, 10];
+pub const REFRESH_DEFAULT: u8 = 3;
+
+/// 不在允许范围内的值一律回到默认。
+pub fn sanitize_refresh(v: i64) -> u8 {
+    REFRESH_CHOICES.iter().copied().find(|c| i64::from(*c) == v).unwrap_or(REFRESH_DEFAULT)
 }
 
 /// 每项的采样间隔；None 表示当前没有界面显示它，不采。
-/// - 菜单栏（总在）：CPU 使用率和 CPU 温度 3 秒（D-025：2 秒时“面板关闭”CPU 超预算）。
-/// - 桌面窗口（可见时）：另加内存、网速 3 秒，卷容量 60 秒，电池 30 秒。
-/// - 面板（打开时）：全部；CPU、网速、内存、GPU、磁盘读写 2 秒，温度 4 秒，功耗 5 秒（D-025：1 秒时超“面板打开”预算）。
+/// - 菜单栏（总在）：CPU 使用率、CPU 温度、内存（压力用于阈值变色）按刷新间隔（默认 3 秒，D-025、D-028）。
+/// - 桌面窗口（可见时）：另加网速（刷新间隔），卷容量 60 秒，电池 30 秒。
+/// - 面板（打开时，与刷新间隔设置无关）：CPU、网速、内存、GPU、磁盘读写 2 秒，温度 4 秒，功耗和进程 5 秒。
 pub fn interval(job: Job, mode: Mode) -> Option<Duration> {
     let p = mode.panel_open;
     let shown = p || mode.desktop;
+    let base = u64::from(if mode.refresh == 0 { REFRESH_DEFAULT } else { mode.refresh });
     let secs = |s: u64| Some(Duration::from_secs(s));
-    let base = match job {
-        Job::Cpu => secs(if p { 2 } else { 3 }),
-        Job::Thermal => secs(if p { 4 } else { 3 }),
-        Job::Memory if p => secs(2),
-        Job::Memory if mode.desktop => secs(3),
+    let iv = match job {
+        Job::Cpu | Job::Memory => secs(if p { 2 } else { base }),
+        Job::Thermal => secs(if p { 4 } else { base }),
         Job::Network if p => secs(2),
-        Job::Network if mode.desktop => secs(3),
+        Job::Network if mode.desktop => secs(base),
         Job::Disk if shown => secs(60),
         Job::Battery if shown => secs(30),
         Job::Gpu | Job::DiskIo if p => secs(2),
-        Job::Power if p => secs(5),
+        Job::Power | Job::Process if p => secs(5),
         _ => None,
     }?;
+    let base = iv;
     Some(if mode.low_power { base * 2 } else { base })
 }
 
-/// 定时器周期 = 当前启用的最短间隔（面板关闭时 2 秒，打开时 1 秒，低电量模式加倍）。
+/// 定时器周期 = 当前启用的最短间隔（面板关闭时为刷新间隔，打开时 2 秒，低电量模式加倍）。
 pub fn period(mode: Mode) -> Duration {
     JOBS.iter().filter_map(|j| interval(*j, mode)).min().unwrap_or(Duration::from_secs(2))
 }
@@ -142,19 +155,20 @@ impl Scheduler {
 mod tests {
     use super::*;
 
-    const CLOSED: Mode = Mode { panel_open: false, desktop: false, low_power: false };
-    const DESK: Mode = Mode { panel_open: false, desktop: true, low_power: false };
-    const OPEN: Mode = Mode { panel_open: true, desktop: false, low_power: false };
+    const CLOSED: Mode = Mode { panel_open: false, desktop: false, low_power: false, refresh: 3 };
+    const DESK: Mode = Mode { panel_open: false, desktop: true, low_power: false, refresh: 3 };
+    const OPEN: Mode = Mode { panel_open: true, desktop: false, low_power: false, refresh: 3 };
 
     fn enabled(mode: Mode) -> Vec<Job> {
         JOBS.iter().copied().filter(|j| interval(*j, mode).is_some()).collect()
     }
 
     #[test]
-    fn menu_bar_only_samples_cpu_and_temperature() {
+    fn menu_bar_only_samples_cpu_memory_and_temperature() {
         assert_eq!(interval(Job::Cpu, CLOSED), Some(Duration::from_secs(3)));
         assert_eq!(interval(Job::Thermal, CLOSED), Some(Duration::from_secs(3)));
-        assert_eq!(enabled(CLOSED), vec![Job::Cpu, Job::Thermal]);
+        // 内存压力用于菜单栏阈值变色，所以总在采。
+        assert_eq!(enabled(CLOSED), vec![Job::Cpu, Job::Memory, Job::Thermal]);
         assert_eq!(period(CLOSED), Duration::from_secs(3));
         assert_eq!(period(OPEN), Duration::from_secs(2));
     }
@@ -169,11 +183,28 @@ mod tests {
         assert_eq!(period(DESK), Duration::from_secs(3), "桌面窗口不提高唤醒频率");
         assert_eq!(enabled(OPEN), JOBS.to_vec());
         assert_eq!(interval(Job::Power, OPEN), Some(Duration::from_secs(5)));
+        assert_eq!(interval(Job::Process, OPEN), Some(Duration::from_secs(5)));
+        assert_eq!(interval(Job::Process, DESK), None, "进程列表只在面板打开时采");
+    }
+
+    #[test]
+    fn refresh_setting_applies_only_when_panel_closed() {
+        let slow = Mode { refresh: 10, ..DESK };
+        assert_eq!(interval(Job::Cpu, slow), Some(Duration::from_secs(10)));
+        assert_eq!(interval(Job::Network, slow), Some(Duration::from_secs(10)));
+        assert_eq!(period(slow), Duration::from_secs(10));
+        let open = Mode { panel_open: true, ..slow };
+        assert_eq!(period(open), Duration::from_secs(2));
+        assert_eq!(interval(Job::Cpu, Mode { refresh: 0, ..CLOSED }), Some(Duration::from_secs(3)), "0 表示默认");
+        assert_eq!(sanitize_refresh(5), 5);
+        assert_eq!(sanitize_refresh(1), 3, "不提供 1 秒");
+        assert_eq!(sanitize_refresh(2), 3);
+        assert_eq!(sanitize_refresh(-7), 3);
     }
 
     #[test]
     fn low_power_doubles_everything() {
-        let lp = Mode { panel_open: true, desktop: false, low_power: true };
+        let lp = Mode { panel_open: true, desktop: false, low_power: true, refresh: 3 };
         assert_eq!(interval(Job::Disk, lp), Some(Duration::from_secs(120)));
         assert_eq!(interval(Job::Thermal, lp), Some(Duration::from_secs(8)));
         assert_eq!(period(lp), Duration::from_secs(4));
@@ -198,6 +229,7 @@ mod tests {
         }
         let t2 = t0 + Duration::from_millis(4000);
         assert_eq!(s.due(t2, OPEN), vec![Job::Cpu, Job::Memory, Job::Network, Job::Thermal, Job::Gpu, Job::DiskIo]);
+        assert!(s.due(t0 + Duration::from_secs(5), OPEN).contains(&Job::Process));
         assert!(!s.due(t0 + Duration::from_secs(59), OPEN).contains(&Job::Disk));
         assert!(s.due(t0 + Duration::from_secs(60), OPEN).contains(&Job::Disk));
     }
@@ -205,7 +237,7 @@ mod tests {
     #[test]
     fn closing_panel_stops_panel_jobs() {
         let s = Scheduler::default();
-        assert_eq!(s.due(Instant::now(), CLOSED), vec![Job::Cpu, Job::Thermal]);
+        assert_eq!(s.due(Instant::now(), CLOSED), vec![Job::Cpu, Job::Memory, Job::Thermal]);
     }
 
     #[test]
@@ -238,10 +270,11 @@ mod tests {
     fn make_due_now_after_wake() {
         let t0 = Instant::now();
         let mut s = Scheduler::default();
-        s.record(Job::Cpu, t0, true, CLOSED);
-        s.record(Job::Thermal, t0, true, CLOSED);
+        for j in [Job::Cpu, Job::Memory, Job::Thermal] {
+            s.record(j, t0, true, CLOSED);
+        }
         assert!(s.due(t0, CLOSED).is_empty());
         s.make_due_now();
-        assert_eq!(s.due(t0, CLOSED), vec![Job::Cpu, Job::Thermal]);
+        assert_eq!(s.due(t0, CLOSED), vec![Job::Cpu, Job::Memory, Job::Thermal]);
     }
 }

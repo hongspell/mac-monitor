@@ -3,6 +3,7 @@
 
 pub mod cf;
 pub mod hid;
+pub mod login;
 pub mod iokit;
 pub mod power;
 pub mod session;

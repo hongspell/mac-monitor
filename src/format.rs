@@ -85,13 +85,43 @@ pub fn hm(minutes: i64) -> String {
     format!("{}:{:02}", minutes / 60, minutes % 60)
 }
 
-/// 菜单栏文字：“CPU 12%  48°”。
-/// 百分比和温度左侧用数字等宽空格（U+2007）补齐到 4 个字符，宽度固定、文字不左右跳。
-pub fn menu_title(cpu: Option<f64>, temp: Option<f64>) -> String {
-    format!("CPU {:\u{2007}>4}  {:\u{2007}>4}", percent(cpu), temp_short(temp))
+/// 菜单栏显示哪些指标（设置里可选，至少一项）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MenuItems {
+    pub cpu: bool,
+    pub temp: bool,
 }
 
-/// 计算固定宽度时用的最宽文本。
+impl Default for MenuItems {
+    fn default() -> Self {
+        MenuItems { cpu: true, temp: true }
+    }
+}
+
+/// 菜单栏文字：“CPU 12%  48°”。
+/// 百分比和温度左侧用数字等宽空格（U+2007）补齐到 4 个字符，宽度固定、文字不左右跳。
+/// 两项都关时按都开处理（设置层面也不允许全关）。
+pub fn menu_title_with(cpu: Option<f64>, temp: Option<f64>, items: MenuItems) -> String {
+    let p = format!("{:\u{2007}>4}", percent(cpu));
+    let t = format!("{:\u{2007}>4}", temp_short(temp));
+    match (items.cpu, items.temp) {
+        (true, false) => format!("CPU {p}"),
+        (false, true) => format!("CPU {t}"),
+        _ => format!("CPU {p}  {t}"),
+    }
+}
+
+#[cfg(test)]
+pub fn menu_title(cpu: Option<f64>, temp: Option<f64>) -> String {
+    menu_title_with(cpu, temp, MenuItems::default())
+}
+
+/// 计算固定宽度时用的最宽文本（随显示项变化，设置变了要重算宽度）。
+pub fn menu_widest(items: MenuItems) -> String {
+    menu_title_with(Some(100.0), Some(100.0), items)
+}
+
+#[cfg(test)]
 pub const MENU_TITLE_WIDEST: &str = "CPU 100%  100°";
 
 /// 0–1 的比例，量化到 1/200，用于判断条形图是否需要重绘。
@@ -156,6 +186,17 @@ mod tests {
         for (c, t) in [(Some(0.0), Some(10.0)), (None, Some(120.0)), (Some(55.0), None)] {
             assert_eq!(menu_title(c, t).chars().count(), n);
         }
+    }
+
+    #[test]
+    fn menu_items_subsets() {
+        let f = '\u{2007}';
+        let only_cpu = MenuItems { cpu: true, temp: false };
+        let only_temp = MenuItems { cpu: false, temp: true };
+        assert_eq!(menu_title_with(Some(5.0), Some(48.0), only_cpu), format!("CPU {f}{f}5%"));
+        assert_eq!(menu_title_with(Some(5.0), Some(48.0), only_temp), format!("CPU {f}48°"));
+        assert_eq!(menu_widest(only_cpu), "CPU 100%");
+        assert_eq!(menu_widest(MenuItems { cpu: false, temp: false }), MENU_TITLE_WIDEST);
     }
 
     #[test]

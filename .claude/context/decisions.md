@@ -154,3 +154,68 @@ volume 读取只在第一次多约 2 MB（Foundation 初始化），之后每次
 - 为了测出“正常使用”时的开销，测量开关 `--ui-open-panel`、`--ui-desktop-visible`、`--ui-all` 不做启动时的锁屏检查，
   `--ui-desktop-visible` 还把桌面窗口当作一直可见（照常采集和重绘），得到最坏情况。
   锁屏时 WindowServer 和 MenuBarAgent 的负担可能比解锁时低，所以 MenuBarAgent 的增量要在解锁状态下复测（列入检查清单）。
+
+## D-028 2026-12-01 第 3 期开工时调度派发方（代用户）定下的决定
+1. 面板打开时的内存峰值（29.3–30.5 MB）必须在加进程列表之前解决，不放宽预算；目标最坏情况峰值 ≤ 28 MB。
+   先用 footprint/vmmap/heap 找根因；另外：面板打开时桌面窗口暂停更新；进程列表只留前 5 行、复用缓冲，ps 输出用完即释放。
+2. 刷新间隔选项为 3 秒（默认）、5 秒、10 秒，不提供 1 秒；只作用于面板关闭时的菜单栏和桌面窗口，面板打开保持 2 秒。
+   偏离原方案“1、2、5 秒”，理由是资源预算（D-025：2 秒时面板关闭 CPU 已超 0.5%）。
+3. 合盖睡眠测试按用户要求跳过，验收项“睡眠唤醒后正常”标“跳过（用户要求）”。显示器关闭后恢复的路径可以用
+   `pmset displaysleepnow` 或锁屏通知验证，前提是不弹授权框、不让系统睡眠。30 分钟稳定性测试照常做。
+4. 第 2 期锁屏时测的项：解锁了就复测，还锁着就标“未验证（锁屏）”。第 3 期开工时仍锁屏。
+5. 登录启动：先试 SMAppService.mainApp，不行改 LaunchAgent。可以直接安装到 ~/Applications。
+   验证“登录后自动出现”不注销、不重启，用 SMAppService 状态或 launchctl 查询代替，并说明口径。
+6. 阻塞的事跳过并标未验证；不绕过系统授权框；界面截图由派发方做。
+7. 最后写 README.md，不 push；测完结束启动的进程，但把 ~/Applications/MacMonitor.app 启动并保持运行，报告里写 PID。
+
+## D-029 2026-12-01 面板打开时的内存峰值：根因和处理
+测量（footprint 类别、heap、vmmap、0.1–0.2 秒间隔的 footprint 跟踪）：
+- heap 的活对象：面板关 7.0 MB → 开 7.9 MB，只多 0.9 MB；增长主要在 CoreAnimation（面板后备缓冲）和 Malloc Small 脏页。
+- 峰值是 Core Animation 在重绘时把可回收（reclaimable）的缓冲重新弄脏：面板和桌面窗口同时重绘时两块一起脏。
+- 卷容量读取只在第一次多约 2 MB（Foundation 初始化），之后每次几乎不涨；ps 不涨；vmmap 本身也不推高峰值。
+- `malloc_zone_pressure_relief` 每次归还 0 KB（脏页是部分在用的页），无效，已撤回。
+处理：
+1. 面板打开时桌面窗口暂停更新（面板关上后整体重发一次）。峰值 30.5 → 28.1 MB。
+2. 面板绘制每次只建一次 4 种文字样式，所有字符串共用；测量布局的几遍不碰 AppKit 对象。→ 27.5 MB。
+3. 加进程列表后面板变高（659 pt），峰值回到约 31 MB；把面板改紧凑（宽 300→280，行距、曲线、核柱变矮，584 pt），
+   每块缓冲从约 3.2 MB 降到 2.6 MB。
+结果（最坏情况：面板打开 + 桌面窗口强制可见 + 进程列表）：多数测量峰值 27.5–28.5 MB，常驻 22–25 MB；
+一次 34.3 MB 的离群值（当时系统负载较高、CPU 也偏高到 1.03%），之后两次复测都是 28 MB，没能复现。
+预算 30 MB 达到，“≤ 28 MB 留余量”的目标只是贴线达到。
+
+## D-030 2026-12-01 进程前 5
+`/bin/ps -A -c -r -o pid=,pcpu=,rss=,comm=`，按 CPU 排序取前 5（跳过 ps 自己），显示名字、%CPU（ps 的衰减平均）、常驻内存。
+只在面板打开时每 5 秒（实际 6 秒，周期 2 秒对齐）。ps 异步：这一轮启动、下一轮取结果，采集队列每次只花约 0.3 ms；
+ps 自己约 20–30 ms CPU，算在 ps 进程上，不在本进程。读输出用一个复用的缓冲，超过 64 KB 就收缩；面板关闭时结束还没取结果的 ps 并清掉结果。
+
+## D-031 2026-12-01 阈值变色
+菜单栏文字颜色：CPU 最高温度 ≥ 85 °C、内存压力“警告”、热状态 Serious → 橙色；≥ 95 °C、压力“严重”、热状态 Critical → 红色；取最严重的。
+不发通知。为此内存采集在面板关闭时也按刷新间隔进行（约 40 µs 一次）。阈值目前写死，没有做成设置项。
+
+## D-032 2026-12-01 登录时启动和打包
+- `scripts/bundle.sh`：MacMonitor.app（Bundle ID `local.macmonitor`，LSUIElement），ad-hoc 签名，装到 ~/Applications。
+- SMAppService.mainApp 在 ad-hoc 签名下登记成功，状态 Enabled；重新构建（CDHash 变化）后状态仍是 Enabled。所以没有用到 LaunchAgent 备用方案
+  （代码保留：登记失败或不在 .app 里运行时写 ~/Library/LaunchAgents/local.macmonitor.plist，RunAtLoad，无 KeepAlive）。
+- “登录后自动出现”没有注销验证（按派发方要求不注销、不重启），口径是 SMAppService.status == Enabled。
+  `sfltool dumpbtm` 运行后卡住（推测在等授权），已结束，标“未验证（阻塞）”。
+- 验证用命令 `mac-monitor --login-item status|on|off`，走与菜单项同一套代码。
+- 设置域：.app 是 `local.macmonitor`；直接运行 target/release/mac-monitor 是 `mac-monitor`，两者不共享（开发时的桌面窗口位置不会带到 .app）。
+
+## D-033 2026-12-01 设置菜单
+右键菜单栏项或点面板“选项…”：菜单栏显示（CPU 使用率 / CPU 温度，至少留一项）、显示桌面窗口、编辑桌面窗口位置、
+刷新间隔（面板关闭时）3/5/10 秒、登录时启动、退出。改动立即生效并写入 NSUserDefaults；菜单栏宽度按当前显示项重算。
+
+## D-034 2026-12-01 内存峰值 84 MB 的根因：NonactivatingPanel（推翻 D-026/D-029 的部分结论）
+现象：稳定性测试中 08:30:20 显示器点亮（用户解锁）后，峰值 84 MB；装好的 .app 在屏幕亮着时打开面板，峰值 88 MB、常驻 33 MB。
+定位（屏幕解锁、显示器亮着，逐项排除）：
+- 每次面板重绘（哪怕只是一个分区）后约 50 ms，footprint 涨 55 MB，持续约 1.2 秒，类别是
+  “Owned physical footprint (unmapped) (graphics)”（49 MB，本进程名下的 GPU 内存）；同时有 IOSurface、IOAccelerator (graphics)。
+- 不是 ps、卷容量、GPU 统计读取、进程列表、“选项”按钮、阴影、不透明与否、色深限制、窗口层级、位置、局部重绘、子视图拆分、
+  defer、collectionBehavior（各自关掉都还在 80–88 MB）。第 1 期的构建在屏幕亮着时也一样到 82 MB。
+- **去掉 NSWindowStyleMask::NonactivatingPanel 后，峰值 23–29 MB，GPU 那 49 MB 不再出现。**
+- 之前第 1–3 期的面板内存测量都是在显示器关闭/锁屏时做的，那时窗口走 CPU 绘制路径，看不到这个问题；第 1 期的 30 MB、
+  第 2 期的 29.3–30.5 MB、第 3 期上午的 27.5–28.5 MB 都不代表屏幕亮着时的真实情况。
+处理：面板窗口只用 Borderless（仍是 NSPanel、仍不能成为 key window）。代价：点面板（例如“选项…”按钮）时本应用可能被激活，
+前台应用失去激活状态；面板由用户点击菜单栏项打开，可以接受。桌面窗口本来就是普通 NSWindow，不受影响，“不抢焦点”不变。
+修复后（屏幕亮着，面板打开 60 秒，单视图面板）：峰值 27.1 / 23.4 MB，常驻 21–22 MB；分区子视图版本峰值 29.0 MB，所以保留单视图。
+锁屏/解锁循环 3 次：每次之后 footprint 都是 18 MB、峰值 20.2 MB，不随循环增长。

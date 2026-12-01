@@ -111,6 +111,24 @@ impl Runtime {
         });
     }
 
+    pub fn set_refresh(&self, secs: u8) {
+        self.post(move |s| {
+            if let Some(mut e) = s.engine() {
+                e.set_refresh(secs);
+            }
+            s.kick();
+        });
+    }
+
+    pub fn set_menu_items(&self, items: crate::format::MenuItems) {
+        self.post(move |s| {
+            if let Some(mut e) = s.engine() {
+                e.set_menu_items(items);
+            }
+            s.kick();
+        });
+    }
+
     pub fn set_thermal_state(&self, t: Option<crate::sampler::temperature::ThermalLevel>) {
         self.post(move |s| {
             if let Some(mut e) = s.engine() {
