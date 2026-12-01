@@ -43,11 +43,11 @@ define_class!(
             let f = theme::fonts();
             let p = *self.ivars().palette.borrow();
             match &*self.ivars().scene.borrow() {
-                Scene::Panel(m, e) => dash_draw::draw_panel(m, p, &f, *e),
+                Scene::Panel(m, e) => dash_draw::draw_panel(m, p, f, *e, false),
                 Scene::Desk(m, editing) => {
                     // 预览专用：先画一块假壁纸（不是界面的一部分），再把桌面窗口画在中间。
                     dash_draw::fake_wallpaper(self.bounds(), p.dark);
-                    dash_draw::translate(DESK_MARGIN, DESK_MARGIN, || dash_draw::draw_desk(m, p, &f, *editing));
+                    dash_draw::translate(DESK_MARGIN, DESK_MARGIN, || dash_draw::draw_desk(m, p, f, *editing, false));
                 }
             }
         }
@@ -95,6 +95,37 @@ fn make_rep(px: NSSize) -> Option<Retained<NSBitmapImageRep>> {
             0,
             0,
         )
+    }
+}
+
+/// 开发用：把一个已上屏视图的图层树（后备缓冲 + 形状/渐变图层）画进 2x 位图并存 PNG（MACMON_SNAPSHOT）。
+/// 用的是 CALayer renderInContext:，读的是本进程自己的图层，不需要屏幕录制权限。
+pub fn snapshot_layer(view: &NSView, path: &std::path::Path) -> Result<(), String> {
+    let b = view.bounds();
+    let rep = make_rep(NSSize::new(b.size.width * SCALE, b.size.height * SCALE)).ok_or("建位图失败")?;
+    let ctx = objc2_app_kit::NSGraphicsContext::graphicsContextWithBitmapImageRep(&rep).ok_or("建图形上下文失败")?;
+    // SAFETY: layer / CGContext / renderInContext: 都是公开接口；CGContext 指针在 ctx 存活期间有效。
+    unsafe {
+        let layer: Option<Retained<objc2::runtime::AnyObject>> = msg_send![view, layer];
+        let layer = layer.ok_or("视图没有图层")?;
+        let cg: *mut std::ffi::c_void = msg_send![&*ctx, CGContext];
+        unsafe extern "C" {
+            fn CGContextScaleCTM(c: *mut std::ffi::c_void, sx: f64, sy: f64);
+            fn CGContextTranslateCTM(c: *mut std::ffi::c_void, tx: f64, ty: f64);
+        }
+        // 位图上下文原点在左下；视图图层是翻转的，先上下翻一次。
+        CGContextTranslateCTM(cg, 0.0, b.size.height * SCALE);
+        CGContextScaleCTM(cg, SCALE, -SCALE);
+        let _: () = msg_send![&*layer, renderInContext: cg];
+    }
+    rep.setSize(b.size);
+    let props = NSDictionary::new();
+    // SAFETY: PNG 类型、空属性字典是合法参数。
+    let data = unsafe { rep.representationUsingType_properties(NSBitmapImageFileType::PNG, &props) }.ok_or("PNG 编码失败")?;
+    if data.writeToFile_atomically(&NSString::from_str(&path.to_string_lossy()), true) {
+        Ok(())
+    } else {
+        Err(format!("写文件失败：{}", path.display()))
     }
 }
 

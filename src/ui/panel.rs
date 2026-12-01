@@ -1,51 +1,65 @@
-//! 详情面板的内容视图：自定义 NSView，按 PanelModel 自绘。
-//! 只把内容变了的分区标记为需要重绘，绘制时也只排版这些分区（D-025）。
-//! （试过每个分区一个子视图：各自的图层缓冲反而让常驻内存多 2 MB，没采用，见 D-026。）
-//! 绘制只用系统动态颜色，自动跟随深浅色外观。
+//! 详情面板的内容视图（新版，docs/design/spec.md）。
+//! - 静态内容：一个自绘视图（一个后备缓冲），按卡片局部重绘（沿用 D-025/D-026 的做法）。
+//! - 会动的东西放在无后备缓冲的图层里（live.rs）：CPU 和网络曲线、环形仪表的弧、细条填充、摘要卡呼吸光晕、悬停高亮。
+//! - 数值更新：只重绘变了的卡片（文字直接换）；环和细条由图层做 0.4 秒过渡（spec A4/A5）。
+//! - 系统“减少动态效果”打开时一律不加动画。
 
-use std::cell::RefCell;
+use std::cell::{Cell, OnceCell, RefCell};
 
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
-use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send};
+use objc2::{AnyThread, DefinedClass, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
-    NSAttributedStringNSStringDrawing, NSBezierPath, NSColor, NSFont, NSFontAttributeName, NSFontWeightRegular,
-    NSFontWeightSemibold, NSForegroundColorAttributeName, NSView,
+    NSAppearanceCustomization, NSEvent, NSTrackingArea, NSTrackingAreaOptions, NSView, NSWorkspace,
 };
-use objc2_foundation::{
-    MainThreadMarker, NSAttributedString, NSAttributedStringKey, NSDictionary, NSPoint, NSRect, NSSize, NSString,
-};
+use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize};
 
-use crate::view::{PANEL_SECTIONS, PanelModel, panel_dirty_sections};
+use super::ca::{self, Layer};
+use super::live::{Bar, Ring, Spark};
+use super::dash_draw::{self, Layout, rect};
+use super::theme::{self, Palette, size::*};
+use crate::dash::{CardId, DashModel, Viz, dirty};
 
-/// 各分区的纵向范围（上沿、下沿），由测量那一遍算出。
-type Spans = [(f64, f64); PANEL_SECTIONS];
+/// 动效开关（实测后决定保留哪些，见 decisions.md D-036）。
+/// 面板内容图层的交叉淡化（spec A3/A8）实测让峰值超过 30 MB，已去掉；数值过渡改由环和细条的图层动画承担（A4/A5）。
+/// 测量用环境变量：MACMON_NO_FADE=1 关掉桌面窗口的数值淡化（B1），MACMON_NO_BREATHE=1 关掉呼吸光晕（A7）。
+pub mod motion {
+    use std::sync::OnceLock;
 
-pub const WIDTH: f64 = 280.0;
-const PAD: f64 = 12.0;
-const INNER: f64 = WIDTH - 2.0 * PAD;
-const LINE: f64 = 16.0;
-const SMALL: f64 = 14.0;
-const SECTION_GAP: f64 = 8.0;
-const HIST_H: f64 = 26.0;
-const CORE_H: f64 = 18.0;
-const BAR_H: f64 = 6.0;
-const BOTTOM: f64 = 28.0; // 留给“选项”按钮
-
-/// 按模型算面板高度（与绘制共用同一份布局代码，不会对不上）。
-pub fn height(m: &PanelModel) -> f64 {
-    layout(m, None, &mut [(0.0, 0.0); PANEL_SECTIONS])
+    fn env_off(name: &str) -> bool {
+        std::env::var(name).is_ok_and(|v| v == "1")
+    }
+    /// B1 桌面窗口数值更新的交叉淡化。
+    pub fn desk_fade() -> bool {
+        static V: OnceLock<bool> = OnceLock::new();
+        *V.get_or_init(|| !env_off("MACMON_NO_FADE"))
+    }
+    /// A7 摘要卡呼吸光晕。
+    pub fn breathe() -> bool {
+        static V: OnceLock<bool> = OnceLock::new();
+        *V.get_or_init(|| !env_off("MACMON_NO_BREATHE"))
+    }
+    pub const BREATHE_HALF_SECS: f64 = 3.0;
 }
 
-fn spans(m: &PanelModel) -> Spans {
-    let mut s = [(0.0, 0.0); PANEL_SECTIONS];
-    layout(m, None, &mut s);
-    s
+struct Layers {
+    overlay: Layer,
+    cpu_spark: Spark,
+    /// 6 张小卡片各自的图形（按 Viz：0、1 环形，2 曲线，3–5 细条）。
+    rings: [Option<Ring>; 6],
+    bars: [Option<Bar>; 6],
+    net_spark: Spark,
+    glow: Layer,
+    hover: Layer,
 }
 
 pub struct Ivars {
-    model: RefCell<PanelModel>,
-    spans: RefCell<Spans>,
+    model: RefCell<DashModel>,
+    layout: Cell<Layout>,
+    expanded: Cell<Option<CardId>>,
+    hover: Cell<Option<CardId>>,
+    palette: Cell<&'static Palette>,
+    layers: OnceCell<Option<Layers>>,
 }
 
 define_class!(
@@ -63,326 +77,354 @@ define_class!(
         }
 
         #[unsafe(method(drawRect:))]
-        fn draw_rect(&self, dirty: NSRect) {
-            let h = self.bounds().size.height;
-            // 背景：不透明的窗口底色圆角矩形 + 细边框（不用毛玻璃）。绘制被裁剪到重绘区域内。
-            fill_round(rect(0.0, 0.0, WIDTH, h), 10.0, &NSColor::windowBackgroundColor());
-            let border =
-                NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(rect(0.5, 0.5, WIDTH - 1.0, h - 1.0), 10.0, 10.0);
-            border.setLineWidth(1.0);
-            NSColor::separatorColor().setStroke();
-            border.stroke();
-            let mut sp = *self.ivars().spans.borrow();
-            let st = styles();
-            for i in 0..PANEL_SECTIONS {
-                let (top, bottom) = sp[i];
-                if dirty.origin.y < bottom && top < dirty.origin.y + dirty.size.height {
-                    layout(&self.ivars().model.borrow(), Some((i, &st)), &mut sp);
-                }
+        fn draw_rect(&self, _dirty: NSRect) {
+            let f = theme::fonts();
+            let p = self.ivars().palette.get();
+            dash_draw::draw_panel(&self.ivars().model.borrow(), p, f, self.ivars().expanded.get(), true);
+        }
+
+        /// 面板不是 key window，第一次点击也要直接生效。
+        #[unsafe(method(acceptsFirstMouse:))]
+        fn accepts_first_mouse(&self, _e: Option<&NSEvent>) -> bool {
+            true
+        }
+
+        #[unsafe(method(mouseDown:))]
+        fn mouse_down(&self, e: &NSEvent) {
+            let p = self.convertPoint_fromView(e.locationInWindow(), None);
+            let l = self.ivars().layout.get();
+            if inside(&l.options, p) {
+                super::app::show_options_from_panel(self, NSPoint::new(l.options.origin.x, l.options.origin.y + l.options.size.height));
+                return;
             }
+            if let Some(id) = dash_draw::hit(&l, p.x, p.y) {
+                let cur = self.ivars().expanded.get();
+                self.set_expanded(if cur == Some(id) { None } else { Some(id) });
+            }
+        }
+
+        #[unsafe(method(mouseMoved:))]
+        fn mouse_moved(&self, e: &NSEvent) {
+            let p = self.convertPoint_fromView(e.locationInWindow(), None);
+            let l = self.ivars().layout.get();
+            self.set_hover(dash_draw::hit(&l, p.x, p.y));
+        }
+
+        #[unsafe(method(mouseExited:))]
+        fn mouse_exited(&self, _e: &NSEvent) {
+            self.set_hover(None);
+        }
+
+        #[unsafe(method(viewDidChangeEffectiveAppearance))]
+        fn appearance_changed(&self) {
+            self.apply_appearance();
         }
     }
 );
 
+fn inside(r: &NSRect, p: NSPoint) -> bool {
+    p.x >= r.origin.x && p.x < r.origin.x + r.size.width && p.y >= r.origin.y && p.y < r.origin.y + r.size.height
+}
+
+/// 系统“减少动态效果”。
+pub fn reduce_motion() -> bool {
+    let ws = NSWorkspace::sharedWorkspace();
+    // SAFETY: NSWorkspace 的公开属性（macOS 10.12+），返回 BOOL。
+    unsafe { msg_send![&*ws, accessibilityDisplayShouldReduceMotion] }
+}
+
 impl PanelView {
     pub fn new(mtm: MainThreadMarker) -> Retained<Self> {
-        let m = PanelModel::default();
-        let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(WIDTH, height(&m)));
-        let sp = spans(&m);
-        let this = Self::alloc(mtm).set_ivars(Ivars { model: RefCell::new(m), spans: RefCell::new(sp) });
+        let m = DashModel::default();
+        let l = dash_draw::layout(&m, None);
+        let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(PANEL_W, l.h));
+        let this = Self::alloc(mtm).set_ivars(Ivars {
+            model: RefCell::new(m),
+            layout: Cell::new(l),
+            expanded: Cell::new(None),
+            hover: Cell::new(None),
+            palette: Cell::new(&theme::DARK),
+            layers: OnceCell::new(),
+        });
         // SAFETY: NSView 的 initWithFrame: 签名正确。
-        unsafe { msg_send![super(this), initWithFrame: frame] }
+        let v: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: frame] };
+        v.setWantsLayer(true);
+        // SAFETY: 层支持的视图，layer 属性返回它的后备图层。
+        let root: Option<Retained<AnyObject>> = unsafe { msg_send![&*v, layer] };
+        if let Some(root) = root {
+            super::ca::set_rgba8(&root);
+        }
+        // 悬停：只在面板可见时有鼠标移动事件（InVisibleRect 跟随视图大小）。
+        let opts = NSTrackingAreaOptions::MouseMoved
+            | NSTrackingAreaOptions::MouseEnteredAndExited
+            | NSTrackingAreaOptions::ActiveAlways
+            | NSTrackingAreaOptions::InVisibleRect;
+        // SAFETY: owner 是视图自己，跟踪区域随视图释放。
+        let ta = unsafe {
+            NSTrackingArea::initWithRect_options_owner_userInfo(NSTrackingArea::alloc(), frame, opts, Some(&v), None)
+        };
+        v.addTrackingArea(&ta);
+        v.apply_appearance();
+        v
+    }
+
+    fn view_layer(&self) -> Option<Layer> {
+        // SAFETY: 层支持的视图，layer 属性返回它的后备图层。
+        unsafe { msg_send![self, layer] }
+    }
+
+    fn scale(&self) -> f64 {
+        self.window().map_or(2.0, |w| w.backingScaleFactor())
+    }
+
+    /// 第一次需要时建图层（视图已有后备图层之后）。
+    fn layers(&self) -> Option<&Layers> {
+        self.ivars()
+            .layers
+            .get_or_init(|| {
+                let root = self.view_layer()?;
+                let s = self.scale();
+                let overlay = super::live::overlay(&root, self.bounds(), s)?;
+                let hover = ca::plain(s)?;
+                ca::set_corner_radius(&hover, R_CARD);
+                ca::set_opacity(&hover, 0.0);
+                ca::add(&overlay, &hover);
+                let glow = ca::gradient(s)?;
+                ca::set_corner_radius(&glow, R_CARD);
+                ca::set_masks_to_bounds(&glow, true);
+                ca::set_opacity(&glow, 0.0);
+                ca::add(&overlay, &glow);
+                let cpu_spark = Spark::new(&overlay, s, true)?;
+                let net_spark = Spark::new(&overlay, s, true)?;
+                let rings = std::array::from_fn(|i| if i < 2 { Ring::new(&overlay, s) } else { None });
+                let bars = std::array::from_fn(|i| if i >= 3 { Bar::new(&overlay, s) } else { None });
+                Some(Layers { overlay, cpu_spark, rings, bars, net_spark, glow, hover })
+            })
+            .as_ref()
+    }
+
+    /// 按当前外观设置色板和图层颜色，整体重绘。
+    fn apply_appearance(&self) {
+        let p = theme::palette_for(&self.effectiveAppearance());
+        self.ivars().palette.set(p);
+        if let Some(ly) = self.layers() {
+            ly.cpu_spark.set_colors(p);
+            ly.net_spark.set_colors(p);
+            for r in ly.rings.iter().flatten() {
+                r.recolor(p);
+            }
+            for b in ly.bars.iter().flatten() {
+                b.recolor(p);
+            }
+            ca::no_actions(|| {
+                ca::set_gradient(
+                    &ly.glow,
+                    &[&p.cyan.alpha(if p.dark { 0.30 } else { 0.20 }).color(), &p.cyan.alpha(0.0).color()],
+                    (0.12, 0.5),
+                    (0.75, 1.6),
+                    true,
+                );
+                let hv = if p.dark { theme::Tok(0xFFFFFF, 0.035) } else { theme::Tok(0x0F172A, 0.03) };
+                ca::set_background(&ly.hover, &hv.color());
+            });
+        }
+        self.setNeedsDisplay(true);
+    }
+
+    /// 根据布局摆放图层（布局变了、外观变了时）。
+    fn place_layers(&self) {
+        let l = self.ivars().layout.get();
+        let p = self.ivars().palette.get();
+        let Some(ly) = self.layers() else { return };
+        ca::no_actions(|| {
+            ca::set_frame(&ly.overlay, rect(0.0, 0.0, PANEL_W, l.h));
+            ca::set_frame(&ly.glow, l.summary);
+        });
+        for (i, r) in ly.rings.iter().enumerate() {
+            if let Some(r) = r {
+                r.place(dash_draw::tile_ring_rect(l.tiles[i]), RING_W, p);
+            }
+        }
+        for (i, b) in ly.bars.iter().enumerate() {
+            if let Some(b) = b {
+                b.place(dash_draw::tile_bar_rect(l.tiles[i]));
+            }
+        }
+        self.sync_values(false);
+    }
+
+    /// 把数据放进图层：曲线直接换路径；环和细条按 `animate` 做 0.4 秒过渡（spec A4/A5）。
+    fn sync_values(&self, animate: bool) {
+        let l = self.ivars().layout.get();
+        let p = self.ivars().palette.get();
+        let m = self.ivars().model.borrow();
+        let Some(ly) = self.layers() else { return };
+        ly.cpu_spark.set(l.cpu_spark, &m.cpu.history);
+        let animate = animate && !reduce_motion();
+        for (i, c) in m.cards.iter().enumerate() {
+            let lv = p.level(c.level);
+            match &c.viz {
+                Viz::Ring(f) => {
+                    if let Some(r) = &ly.rings[i] {
+                        r.set(*f, lv, p, animate);
+                    }
+                }
+                Viz::Bar(f) => {
+                    if let Some(b) = &ly.bars[i] {
+                        b.set(*f, lv, p, animate);
+                    }
+                }
+                Viz::Spark(h) => ly.net_spark.set(dash_draw::tile_spark_rect(l.tiles[i]), h),
+                Viz::None => {}
+            }
+        }
     }
 
     /// 换模型；返回新高度（变了才需要调整面板窗口大小）。
-    pub fn set_model(&self, m: PanelModel) -> Option<f64> {
-        let old_h = height(&self.ivars().model.borrow());
-        let new_h = height(&m);
-        let dirty = panel_dirty_sections(&self.ivars().model.borrow(), &m);
-        let old_sp = *self.ivars().spans.borrow();
-        let sp = spans(&m);
+    pub fn set_model(&self, m: DashModel) -> Option<f64> {
+        let d = dirty(&self.ivars().model.borrow(), &m);
+        let ex = self.ivars().expanded.get();
+        let old = self.ivars().layout.get();
+        let l = dash_draw::layout(&m, ex);
         *self.ivars().model.borrow_mut() = m;
-        *self.ivars().spans.borrow_mut() = sp;
-        if old_sp != sp {
-            // 布局变了（卷或核组数量变化），整体重画。
-            self.setFrameSize(NSSize::new(WIDTH, new_h));
+        self.ivars().layout.set(l);
+        if old != l {
+            self.place_layers();
+        } else if d.cpu_history || d.tiles.iter().any(|t| *t) {
+            self.sync_values(self.window().is_some_and(|w| w.isVisible()));
+        }
+        if old != l {
+            self.setFrameSize(NSSize::new(PANEL_W, l.h));
             self.setNeedsDisplay(true);
+            return Some(l.h);
+        }
+        if !d.any_content() {
+            return None;
+        }
+        let mut rects: Vec<NSRect> = Vec::new();
+        if d.summary {
+            rects.push(l.summary);
+        }
+        if d.cpu {
+            rects.push(l.cpu);
+        }
+        for (i, t) in d.tiles.iter().enumerate() {
+            if *t {
+                rects.push(l.tiles[i]);
+                if let Some((di, r)) = l.detail
+                    && di == i
+                {
+                    rects.push(r);
+                }
+            }
+        }
+        if d.procs {
+            rects.push(l.footer);
+        }
+        for r in rects {
+            self.setNeedsDisplayInRect(r);
+        }
+        None
+    }
+
+    fn set_expanded(&self, id: Option<CardId>) {
+        self.ivars().expanded.set(id);
+        let l = dash_draw::layout(&self.ivars().model.borrow(), id);
+        self.ivars().layout.set(l);
+        self.set_hover(None);
+        self.setFrameSize(NSSize::new(PANEL_W, l.h));
+        self.place_layers();
+        self.setNeedsDisplay(true);
+        super::app::panel_resized();
+    }
+
+    fn set_hover(&self, id: Option<CardId>) {
+        if self.ivars().hover.replace(id) == id {
+            return;
+        }
+        let Some(ly) = self.layers() else { return };
+        let l = self.ivars().layout.get();
+        let r = match id {
+            Some(CardId::Cpu) => Some(l.cpu),
+            Some(CardId::Procs) => Some(l.footer),
+            Some(other) => (0..6).find(|i| dash_draw::tile_id(*i) == other).map(|i| l.tiles[i]),
+            None => None,
+        };
+        if let Some(r) = r {
+            ca::no_actions(|| ca::set_frame(&ly.hover, r));
+        }
+        if reduce_motion() {
+            ca::no_actions(|| ca::set_opacity(&ly.hover, if r.is_some() { 1.0 } else { 0.0 }));
         } else {
-            for (i, (top, bottom)) in sp.iter().enumerate() {
-                if dirty[i] {
-                    self.setNeedsDisplayInRect(rect(0.0, *top, WIDTH, bottom - top));
-                }
+            ca::set_opacity(&ly.hover, if r.is_some() { 1.0 } else { 0.0 });
+        }
+    }
+
+    /// 面板刚显示：A1 打开动画、A6 曲线描出来、A7 呼吸光晕。
+    pub fn did_open(&self) {
+        self.place_layers();
+        let Some(ly) = self.layers() else { return };
+        let motion_ok = !reduce_motion();
+        ca::no_actions(|| ca::set_opacity(&ly.glow, if motion_ok { 0.35 } else { 0.6 }));
+        if !motion_ok {
+            return;
+        }
+        if let Some(root) = self.view_layer() {
+            ca::animate(&root, "opacity", 0.0, 1.0, 0.22, "easeOut", false);
+            open_scale(&root, self.bounds().size);
+        }
+        ly.cpu_spark.draw_on();
+        if motion::breathe() {
+            ca::animate(&ly.glow, "opacity", 0.35, 0.8, motion::BREATHE_HALF_SECS, "easeInEaseOut", true);
+        }
+    }
+
+    /// 面板关闭：停掉全部动画，收起展开的卡片（下次打开是折叠状态）。
+    pub fn did_close(&self) {
+        if let Some(ly) = self.layers() {
+            ly.cpu_spark.stop();
+            for l in [&ly.glow, &ly.hover] {
+                ca::remove_all_animations(l);
             }
+            ca::no_actions(|| ca::set_opacity(&ly.hover, 0.0));
         }
-        (old_h != new_h).then_some(new_h)
-    }
-}
-
-// ---- 绘制辅助 ----
-
-type Attrs = Retained<NSDictionary<NSAttributedStringKey, AnyObject>>;
-
-/// 一次绘制里用到的 4 种文字样式和强调色：每次重绘只建一次，所有字符串共用（少产生临时对象，D-029）。
-struct Styles {
-    title: Attrs,
-    body: Attrs,
-    small: Attrs,
-    small2: Attrs,
-    accent: Retained<NSColor>,
-}
-
-fn attrs(font: &NSFont, color: &NSColor) -> Attrs {
-    // SAFETY: 读取 AppKit 导出的属性键常量。
-    let (kf, kc): (&NSAttributedStringKey, &NSAttributedStringKey) =
-        unsafe { (NSFontAttributeName, NSForegroundColorAttributeName) };
-    NSDictionary::from_slices(&[kf, kc], &[font.as_ref() as &AnyObject, color.as_ref() as &AnyObject])
-}
-
-fn styles() -> Styles {
-    // SAFETY: 读取 AppKit 导出的字重常量。
-    let (regular, semibold) = unsafe { (NSFontWeightRegular, NSFontWeightSemibold) };
-    let label = NSColor::labelColor();
-    let second = NSColor::secondaryLabelColor();
-    let small = NSFont::monospacedDigitSystemFontOfSize_weight(11.0, regular);
-    Styles {
-        title: attrs(&NSFont::monospacedDigitSystemFontOfSize_weight(13.0, semibold), &label),
-        body: attrs(&NSFont::monospacedDigitSystemFontOfSize_weight(13.0, regular), &label),
-        small: attrs(&small, &label),
-        small2: attrs(&small, &second),
-        accent: NSColor::controlAccentColor(),
-    }
-}
-
-fn text(s: &str, a: &Attrs) -> Retained<NSAttributedString> {
-    // SAFETY: 属性字典的值类型与键匹配（NSFont、NSColor）。
-    unsafe { NSAttributedString::new_with_attributes(&NSString::from_str(s), a) }
-}
-
-fn draw_left(s: &str, a: &Attrs, x: f64, y: f64) -> f64 {
-    let t = text(s, a);
-    t.drawAtPoint(NSPoint::new(x, y));
-    t.size().width
-}
-
-fn draw_right(s: &str, a: &Attrs, right: f64, y: f64) {
-    let t = text(s, a);
-    let w = t.size().width;
-    t.drawAtPoint(NSPoint::new(right - w, y));
-}
-
-fn rect(x: f64, y: f64, w: f64, h: f64) -> NSRect {
-    NSRect::new(NSPoint::new(x, y), NSSize::new(w.max(0.0), h.max(0.0)))
-}
-
-fn fill_round(r: NSRect, radius: f64, color: &NSColor) {
-    color.setFill();
-    NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(r, radius, radius).fill();
-}
-
-/// 水平条：底色 + 按比例（0–200）填充。
-fn hbar(x: f64, y: f64, w: f64, frac: u16, color: &NSColor) {
-    fill_round(rect(x, y, w, BAR_H), BAR_H / 2.0, &NSColor::quaternaryLabelColor());
-    let fw = w * f64::from(frac.min(200)) / 200.0;
-    if fw > 0.5 {
-        fill_round(rect(x, y, fw.max(BAR_H), BAR_H), BAR_H / 2.0, color);
-    }
-}
-
-fn separator(y: f64) {
-    NSColor::separatorColor().setFill();
-    NSBezierPath::fillRect(rect(PAD, y, INNER, 1.0));
-}
-
-fn label_value(name: &str, value: &str, st: &Styles, x: f64, y: f64) {
-    let w = draw_left(name, &st.small2, x, y);
-    draw_left(value, &st.small, x + w + 6.0, y);
-}
-
-/// 布局 + 绘制。`draw` 为 None 时只测量（算高度和各分区范围，写进 `spans`，不碰任何 AppKit 对象）；
-/// 为 Some((i, 样式)) 时只绘制第 i 个分区。
-fn layout(m: &PanelModel, draw: Option<(usize, &Styles)>, spans: &mut Spans) -> f64 {
-    let show = |i: usize| draw.is_some_and(|(o, _)| o == i);
-    let right = PAD + INNER;
-    let mid = PAD + INNER / 2.0;
-    let mut y = PAD;
-
-    let section_end = |y: &mut f64, on: bool| {
-        if on {
-            separator(*y + SECTION_GAP / 2.0 - 3.0);
+        if let Some(root) = self.view_layer() {
+            ca::remove_all_animations(&root);
         }
-        *y += SECTION_GAP;
+        self.ivars().hover.set(None);
+        if self.ivars().expanded.get().is_some() {
+            self.ivars().expanded.set(None);
+            let l = dash_draw::layout(&self.ivars().model.borrow(), None);
+            self.ivars().layout.set(l);
+            self.setFrameSize(NSSize::new(PANEL_W, l.h));
+            self.place_layers();
+            self.setNeedsDisplay(true);
+        }
+    }
+
+    pub fn height(&self) -> f64 {
+        self.ivars().layout.get().h
+    }
+}
+
+/// A1 的轻微缩放（0.97 → 1），以面板顶边中点为不动点：先读图层的锚点和父层是否翻转，再算补偿平移。
+fn open_scale(root: &AnyObject, size: NSSize) {
+    const S: f64 = 0.97;
+    // SAFETY: anchorPoint / superlayer / contentsAreFlipped 是 CALayer 的公开接口。
+    let (anchor, super_flipped): (NSPoint, bool) = unsafe {
+        let a: NSPoint = msg_send![root, anchorPoint];
+        let sup: Option<Retained<AnyObject>> = msg_send![root, superlayer];
+        let f = sup.is_some_and(|s| {
+            let f: bool = msg_send![&*s, contentsAreFlipped];
+            f
+        });
+        (a, f)
     };
-
-    // ---- CPU ----
-    let top = 0.0;
-    let on = show(0);
-    if let (true, Some((_, st))) = (on, draw) {
-        draw_left("CPU", &st.title, PAD, y);
-        draw_right(&m.cpu_total, &st.title, right, y);
-        draw_left(&m.cpu_detail, &st.small2, PAD, y + LINE);
-        draw_right(&m.load, &st.small2, right, y + LINE);
-    }
-    y += LINE + SMALL + 4.0;
-
-    // 最近 60 个点的曲线，满宽对应 60 个点。
-    if let (true, Some((_, st))) = (on, draw) {
-        fill_round(rect(PAD, y, INNER, HIST_H), 4.0, &NSColor::quaternaryLabelColor().colorWithAlphaComponent(0.5));
-        if m.cpu_history.len() >= 2 {
-            let step = INNER / (crate::store::HISTORY_LEN as f64 - 1.0);
-            let x0 = right - step * (m.cpu_history.len() as f64 - 1.0);
-            let path = NSBezierPath::bezierPath();
-            for (i, v) in m.cpu_history.iter().enumerate() {
-                let p = NSPoint::new(x0 + step * i as f64, y + HIST_H - 2.0 - (HIST_H - 4.0) * f64::from(*v) / 100.0);
-                if i == 0 { path.moveToPoint(p) } else { path.lineToPoint(p) }
-            }
-            path.setLineWidth(1.5);
-            st.accent.setStroke();
-            path.stroke();
-        }
-    }
-    y += HIST_H + 6.0;
-
-    for g in &m.groups {
-        if let (true, Some((_, st))) = (on, draw) {
-            draw_left(&g.title, &st.small2, PAD, y);
-            let n = g.cores.len().max(1) as f64;
-            let gap = 4.0;
-            let w = (INNER - gap * (n - 1.0)) / n;
-            for (i, c) in g.cores.iter().enumerate() {
-                let x = PAD + i as f64 * (w + gap);
-                let cy = y + SMALL;
-                fill_round(rect(x, cy, w, CORE_H), 3.0, &NSColor::quaternaryLabelColor());
-                let h = CORE_H * f64::from((*c).min(200)) / 200.0;
-                if h > 0.5 {
-                    fill_round(rect(x, cy + CORE_H - h, w, h), 3.0, &st.accent);
-                }
-            }
-        }
-        y += SMALL + CORE_H + 6.0;
-    }
-    section_end(&mut y, on);
-    spans[0] = (top, y);
-
-    // ---- 内存 ----
-    let top = y;
-    let on = show(1);
-    if let (true, Some((_, st))) = (on, draw) {
-        draw_left("内存", &st.title, PAD, y);
-        draw_right(&m.mem_total, &st.body, right, y);
-        let by = y + LINE;
-        let colors = [NSColor::systemBlueColor(), NSColor::systemOrangeColor(), NSColor::systemPurpleColor()];
-        fill_round(rect(PAD, by, INNER, BAR_H), BAR_H / 2.0, &NSColor::quaternaryLabelColor());
-        let mut x = PAD;
-        for (part, c) in m.mem_parts.iter().zip(&colors) {
-            let w = INNER * f64::from((*part).min(200)) / 200.0;
-            c.setFill();
-            NSBezierPath::fillRect(rect(x, by, w, BAR_H));
-            x += w;
-        }
-        let ly = by + BAR_H + 4.0;
-        let mut lx = PAD;
-        for (s, c) in m.mem_legend.iter().zip(&colors) {
-            fill_round(rect(lx, ly + 4.0, 7.0, 7.0), 3.5, c);
-            lx += 10.0;
-            lx += draw_left(s, &st.small2, lx, ly) + 10.0;
-        }
-        draw_left(&m.mem_extra, &st.small2, PAD, ly + SMALL);
-        draw_right(&m.pressure, &st.small2, right, ly + SMALL);
-    }
-    y += LINE + BAR_H + 4.0 + SMALL + SMALL;
-    section_end(&mut y, on);
-    spans[1] = (top, y);
-
-    // ---- 存储 ----
-    let top = y;
-    let on = show(2);
-    if let (true, Some((_, st))) = (on, draw) {
-        draw_left("存储", &st.title, PAD, y);
-        draw_right(&m.disk_io, &st.small2, right, y + 2.0);
-    }
-    y += LINE;
-    for v in &m.volumes {
-        if let (true, Some((_, st))) = (on, draw) {
-            draw_left(&v.name, &st.small, PAD, y);
-            hbar(PAD, y + SMALL, INNER, v.frac, &NSColor::systemGreenColor());
-            draw_left(&v.detail, &st.small2, PAD, y + SMALL + BAR_H + 2.0);
-        }
-        y += SMALL + BAR_H + 2.0 + SMALL + 4.0;
-    }
-    y -= 4.0;
-    section_end(&mut y, on);
-    spans[2] = (top, y);
-
-    // ---- 网络 ----
-    let top = y;
-    let on = show(3);
-    if let (true, Some((_, st))) = (on, draw) {
-        draw_left("网络", &st.title, PAD, y);
-        draw_left(&m.net_rx, &st.body, PAD + 56.0, y);
-        draw_left(&m.net_tx, &st.body, mid + 28.0, y);
-    }
-    y += LINE;
-    section_end(&mut y, on);
-    spans[3] = (top, y);
-
-    // ---- 温度 ----
-    let top = y;
-    let on = show(4);
-    if let (true, Some((_, st))) = (on, draw) {
-        draw_left("温度", &st.title, PAD, y);
-        draw_right(&m.temp_note, &st.small2, right, y + 2.0);
-        for (i, (n, v)) in m.temps.iter().enumerate() {
-            let x = if i % 2 == 0 { PAD } else { mid };
-            let ry = y + LINE + (i / 2) as f64 * SMALL;
-            label_value(n, v, st, x, ry);
-        }
-        draw_left(&m.thermal_state, &st.small2, PAD, y + LINE + 2.0 * SMALL);
-    }
-    y += LINE + 3.0 * SMALL;
-    section_end(&mut y, on);
-    spans[4] = (top, y);
-
-    // ---- GPU 和功耗 ----
-    let top = y;
-    let on = show(5);
-    if let (true, Some((_, st))) = (on, draw) {
-        draw_left("GPU", &st.title, PAD, y);
-        draw_right(&m.gpu, &st.body, right, y);
-        hbar(PAD, y + LINE, INNER, m.gpu_frac, &NSColor::systemTealColor());
-        draw_left(&m.power, &st.small2, PAD, y + LINE + BAR_H + 4.0);
-    }
-    y += LINE + BAR_H + 4.0 + SMALL;
-    section_end(&mut y, on);
-    spans[5] = (top, y);
-
-    // ---- 电池 ----
-    let top = y;
-    let on = show(6);
-    if let (true, Some((_, st))) = (on, draw) {
-        draw_left("电池", &st.title, PAD, y);
-        draw_right(&m.battery, &st.body, right, y);
-        hbar(PAD, y + LINE, INNER, m.battery_frac, &NSColor::systemGreenColor());
-        draw_left(&m.battery_detail, &st.small2, PAD, y + LINE + BAR_H + 4.0);
-    }
-    y += LINE + BAR_H + 4.0 + SMALL;
-    section_end(&mut y, on);
-    spans[6] = (top, y);
-
-    // ---- 进程（按 CPU 前 5）----
-    let top = y;
-    let on = show(7);
-    if let (true, Some((_, st))) = (on, draw) {
-        draw_left("进程", &st.title, PAD, y);
-        draw_right("CPU     内存", &st.small2, right, y + 2.0);
-        for (i, (name, cpu, mem)) in m.procs.iter().enumerate() {
-            let ry = y + LINE + i as f64 * SMALL;
-            draw_left(name, &st.small, PAD, ry);
-            draw_right(cpu, &st.small, right - 64.0, ry);
-            draw_right(mem, &st.small2, right, ry);
-        }
-    }
-    y += LINE + m.procs.len() as f64 * SMALL;
-    spans[7] = (top, y + BOTTOM);
-    y + BOTTOM
+    // 父层坐标里，“顶边”在 y 小的一侧（父层翻转）或 y 大的一侧（不翻转）。
+    let top_unit = if super_flipped { 0.0 } else { 1.0 };
+    let tx = (0.5 - anchor.x) * size.width * (1.0 - S);
+    let ty = (top_unit - anchor.y) * size.height * (1.0 - S);
+    ca::animate(root, "transform.scale", S, 1.0, 0.22, "easeOut", false);
+    ca::animate(root, "transform.translation.x", tx, 0.0, 0.22, "easeOut", false);
+    ca::animate(root, "transform.translation.y", ty, 0.0, 0.22, "easeOut", false);
 }
-

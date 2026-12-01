@@ -150,11 +150,9 @@ fn cpu_card(s: &Snapshot) -> CpuCard {
     c
 }
 
-pub fn dash(s: &Snapshot) -> DashModel {
-    let mut m = DashModel { insight: insight::summarize(s), cpu: cpu_card(s), ..Default::default() };
-
+fn mem_card(s: &Snapshot) -> Card {
     // 内存
-    let mem = match &s.memory {
+    match &s.memory {
         Some(mm) => {
             let pct = frac(mm.used, mm.total);
             let lv = match mm.pressure {
@@ -187,12 +185,14 @@ pub fn dash(s: &Snapshot) -> DashModel {
             }
         }
         None => Card { title: "内存", value: DASH.into(), viz: Viz::Ring(0.0), ..Default::default() },
-    };
+    }
+}
 
+fn temp_card(s: &Snapshot) -> Card {
     // 温度：主数值是 CPU 最高温度，仪表按 0–110 °C。
     let t = s.thermal.as_ref();
     let tmax = t.map(|t| t.cpu_max);
-    let temp = Card {
+    Card {
         title: if t.map(|t| t.source) == Some(TempSource::HidSoc) { "SoC 温度" } else { "温度" },
         value: num(tmax),
         unit: "°C",
@@ -205,23 +205,28 @@ pub fn dash(s: &Snapshot) -> DashModel {
             ("SSD".into(), format::temp(t.and_then(|t| t.ssd))),
             ("电池".into(), format::temp(t.and_then(|t| t.battery))),
         ],
-    };
+    }
+}
 
+fn net_card(s: &Snapshot) -> Card {
     // 网络：主数值下载，副信息上传，趋势是下载曲线。
     let net = s.network.as_ref();
-    let rx = format::rate(net.map(|n| n.rx_rate));
-    let netc = Card {
+    let (rx, rx_unit) = format::rate_compact(net.map(|n| n.rx_rate));
+    let (tx, tx_unit) = format::rate_compact(net.map(|n| n.tx_rate));
+    Card {
         title: "网络",
         value: rx,
-        unit: "",
-        sub: format!("↑ {}", format::rate(net.map(|n| n.tx_rate))),
+        unit: rx_unit,
+        sub: if tx == DASH { format!("↑ {DASH}") } else { format!("↑ {tx} {tx_unit}") },
         viz: Viz::Spark(normalize(s.history.net_rx.iter(), 50_000.0)),
         level: Level::Calm,
         detail: vec![("接口".into(), net.map_or_else(|| DASH.to_string(), |n| n.interfaces.join(" ")))],
-    };
+    }
+}
 
+fn disk_card(s: &Snapshot) -> Card {
     // 存储：主数值是启动卷可用空间，细条是已用比例。
-    let disk = match s.volumes.as_ref().and_then(|v| v.first()) {
+    match s.volumes.as_ref().and_then(|v| v.first()) {
         Some(v) => {
             let used = frac(v.used, v.total);
             let mut detail: Vec<(String, String)> = s
@@ -244,10 +249,12 @@ pub fn dash(s: &Snapshot) -> DashModel {
             }
         }
         None => Card { title: "存储", value: DASH.into(), viz: Viz::Bar(0.0), ..Default::default() },
-    };
+    }
+}
 
+fn bat_card(s: &Snapshot) -> Card {
     // 电池
-    let bat = match &s.battery {
+    match &s.battery {
         Some(b) => {
             let sub = match (b.state, b.minutes) {
                 (ChargeState::Charging, Some(mi)) => format!("充电中 · {} 充满", format::hm(mi)),
@@ -279,10 +286,12 @@ pub fn dash(s: &Snapshot) -> DashModel {
             }
         }
         None => Card { title: "电池", value: DASH.into(), viz: Viz::Bar(0.0), ..Default::default() },
-    };
+    }
+}
 
+fn gpu_card(s: &Snapshot) -> Card {
     // GPU（副信息带整机功耗）
-    let gpu = Card {
+    Card {
         title: "GPU",
         value: num(s.gpu),
         unit: "%",
@@ -290,11 +299,52 @@ pub fn dash(s: &Snapshot) -> DashModel {
         viz: Viz::Bar(s.gpu.map_or(0.0, |g| (g / 100.0).clamp(0.0, 1.0) as f32)),
         level: s.gpu.map_or(Level::Calm, |g| level_pct(g, 50.0, 85.0, 101.0)),
         detail: vec![],
-    };
+    }
+}
 
-    m.cards = [mem, temp, netc, disk, bat, gpu];
-    m.procs = s.processes.as_ref().map(|p| crate::view::proc_rows(p)).unwrap_or_default();
-    m
+pub fn dash(s: &Snapshot) -> DashModel {
+    DashModel {
+        insight: insight::summarize(s),
+        cpu: cpu_card(s),
+        cards: [mem_card(s), temp_card(s), net_card(s), disk_card(s), bat_card(s), gpu_card(s)],
+        procs: s.processes.as_ref().map(|p| crate::view::proc_rows(p)).unwrap_or_default(),
+    }
+}
+
+/// 两份面板模型之间要重绘的区域。CPU 曲线单独算（实时界面里它是图层，不用重绘内容视图）。
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Dirty {
+    pub summary: bool,
+    pub cpu: bool,
+    pub cpu_history: bool,
+    pub tiles: [bool; 6],
+    pub procs: bool,
+}
+
+impl Dirty {
+    /// 内容视图有没有要重绘的地方（不算 CPU 曲线）。
+    pub fn any_content(&self) -> bool {
+        self.summary || self.cpu || self.procs || self.tiles.iter().any(|t| *t)
+    }
+}
+
+pub fn dirty(a: &DashModel, b: &DashModel) -> Dirty {
+    let mut tiles = [false; 6];
+    for (i, t) in tiles.iter_mut().enumerate() {
+        *t = a.cards[i] != b.cards[i];
+    }
+    Dirty {
+        summary: a.insight != b.insight,
+        cpu: a.cpu.value != b.cpu.value || a.cpu.level != b.cpu.level || a.cpu.groups != b.cpu.groups || a.cpu.detail != b.cpu.detail,
+        cpu_history: a.cpu.history != b.cpu.history,
+        tiles,
+        procs: a.procs != b.procs,
+    }
+}
+
+/// 桌面窗口的变化：上半的数值、曲线（图层，不用重绘）、下半 4 格。
+pub fn desk_dirty(a: &DeskModel, b: &DeskModel) -> (bool, bool, bool) {
+    (a.cpu != b.cpu || a.cpu_level != b.cpu_level, a.history != b.history, a.cells != b.cells)
 }
 
 /// 桌面窗口：CPU 主数值 + 曲线，下面 4 个小格（内存、温度、网络、电池）。存储变化慢，只放在面板里。
@@ -306,17 +356,18 @@ pub struct DeskModel {
     pub cells: [(&'static str, String, Level); 4],
 }
 
+/// 只算桌面窗口要的 4 张卡（每次刷新都要算，不建整个面板模型）。
 pub fn desk(s: &Snapshot) -> DeskModel {
-    let d = dash(s);
-    let [mem, temp, net, _, bat, _] = &d.cards;
+    let (mem, temp, net, bat) = (&mem_card(s), &temp_card(s), &net_card(s), &bat_card(s));
+    let cpu = s.cpu.as_ref();
     DeskModel {
-        cpu: d.cpu.value,
-        cpu_level: d.cpu.level,
-        history: d.cpu.history,
+        cpu: num(cpu.map(|c| c.total)),
+        cpu_level: cpu.map_or(Level::Calm, |c| level_pct(c.total, 50.0, 85.0, 101.0)),
+        history: s.history.cpu.iter().map(|v| (v / 100.0).clamp(0.0, 1.0)).collect(),
         cells: [
             ("内存", format!("{}{}", mem.value, mem.unit), mem.level),
             ("温度", if temp.value == DASH { DASH.into() } else { format!("{}°", temp.value) }, temp.level),
-            ("下载", net.value.clone(), net.level),
+            ("下载", format!("{}{}", net.value, net.unit), net.level),
             ("电池", format!("{}{}", bat.value, if bat.value == DASH { "" } else { bat.unit }), bat.level),
         ],
     }
@@ -423,12 +474,14 @@ mod tests {
         assert_eq!(m.cpu.groups[1].cells.len(), 6);
         assert_eq!(m.cards[0].value, "62");
         assert_eq!(m.cards[1].value, "48");
-        assert_eq!(m.cards[2].value, "1.2 MB/s");
+        assert_eq!((m.cards[2].value.as_str(), m.cards[2].unit), ("1.2", "M/s"));
+        assert_eq!(m.cards[2].sub, "↑ 86 K/s");
         assert_eq!(m.cards[3].value, "313 GB");
         assert_eq!(m.cards[4].sub, "剩余 10:02");
         assert_eq!(m.procs.len(), 5);
         let d = desk(&typical_snapshot());
         assert_eq!(d.cells[1].1, "48°");
+        assert_eq!(d.cells[2].1, "1.2M/s");
     }
 
     #[test]
@@ -439,6 +492,66 @@ mod tests {
         let d = desk(&Snapshot::default());
         assert_eq!(d.cells[1].1, DASH);
         assert_eq!(d.cells[3].1, DASH);
+    }
+
+    #[test]
+    fn dirty_only_changed() {
+        let a = dash(&typical_snapshot());
+        let mut b = a.clone();
+        assert!(!dirty(&a, &b).any_content());
+        b.cpu.history.push(0.5);
+        let d = dirty(&a, &b);
+        assert!(d.cpu_history && !d.cpu && !d.any_content());
+        b.cards[2].sub = "↑ 1 K/s".into();
+        b.procs.clear();
+        let d = dirty(&a, &b);
+        assert_eq!(d.tiles, [false, false, true, false, false, false]);
+        assert!(d.procs && !d.summary);
+        let da = desk(&typical_snapshot());
+        let mut db = da.clone();
+        assert_eq!(desk_dirty(&da, &db), (false, false, false));
+        db.cells[0].1 = "1%".into();
+        assert_eq!(desk_dirty(&da, &db), (false, false, true));
+        db.history.push(0.1);
+        assert_eq!(desk_dirty(&da, &db), (false, true, true));
+    }
+
+    #[test]
+    fn core_groups_from_runtime_kinds() {
+        use crate::sampler::cpu::{CoreUsage, summarize};
+        // 核心数在运行时从采集结果读取，不写死 4/6：这里 1 个性能核、3 个能效核。
+        let mut s = Snapshot::default();
+        let cores = vec![CoreUsage { user: 90.0, system: 0.0 }; 4];
+        s.cpu = Some(summarize(cores, &[CoreKind::Eff, CoreKind::Perf, CoreKind::Eff, CoreKind::Eff], None));
+        let m = dash(&s);
+        assert_eq!(m.cpu.groups.len(), 2);
+        assert_eq!((m.cpu.groups[0].label, m.cpu.groups[0].cells.len()), ("性能核", 1));
+        assert_eq!((m.cpu.groups[1].label, m.cpu.groups[1].cells.len()), ("能效核", 3));
+        assert_eq!(m.cpu.groups[1].cells, vec![100, 100, 100]);
+    }
+
+    #[test]
+    fn battery_states_and_soc_label() {
+        use crate::sampler::battery::BatterySnap;
+        let mut s = typical_snapshot();
+        s.battery = Some(BatterySnap {
+            percent: 74.0,
+            state: ChargeState::Charging,
+            minutes: Some(45),
+            cycles: None,
+            health: None,
+            voltage: None,
+            power: Some(20.0),
+        });
+        assert_eq!(dash(&s).cards[4].sub, "充电中 · 0:45 充满");
+        if let Some(b) = s.battery.as_mut() {
+            b.state = ChargeState::OnAc;
+        }
+        assert_eq!(dash(&s).cards[4].sub, "已接电源");
+        if let Some(t) = s.thermal.as_mut() {
+            t.source = TempSource::HidSoc;
+        }
+        assert_eq!(dash(&s).cards[1].title, "SoC 温度");
     }
 
     #[test]
