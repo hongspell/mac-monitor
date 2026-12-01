@@ -43,6 +43,8 @@ pub struct Ivars {
     underlay: RefCell<Option<super::material::Underlay>>,
     /// 背景不透明度滑块（0–100）。
     bg: Cell<u8>,
+    /// 静态内容的位图。
+    backing: RefCell<super::Backing>,
 }
 
 define_class!(
@@ -59,10 +61,25 @@ define_class!(
             true
         }
 
-        #[unsafe(method(drawRect:))]
-        fn draw_rect(&self, _dirty: NSRect) {
+        /// 不走 drawRect：静态内容画进自己的位图，交给后备图层当内容（D-052，见 ui::Backing）。
+        #[unsafe(method(wantsUpdateLayer))]
+        fn wants_update_layer(&self) -> bool {
+            true
+        }
+
+        #[unsafe(method(updateLayer))]
+        fn update_layer(&self) {
+            let Some(root) = self.root() else { return };
             let c = self.ctx();
-            self.ivars().renderer.borrow().draw(&self.ivars().model.borrow(), self.ivars().expanded.get(), self.ivars().basis.get(), &c);
+            let b = self.bounds().size;
+            self.ivars().backing.borrow_mut().render(&root, b.width, b.height, c.scale, || {
+                self.ivars().renderer.borrow().draw(
+                    &self.ivars().model.borrow(),
+                    self.ivars().expanded.get(),
+                    self.ivars().basis.get(),
+                    &c,
+                );
+            });
         }
 
         /// 面板不是 key window，第一次点击也要直接生效。
@@ -128,7 +145,7 @@ define_class!(
             self.ivars().palette.set(theme::palette_for(&self.effectiveAppearance()));
             self.rebuild_layers();
             self.sync_underlay();
-            self.setNeedsDisplay(true);
+            self.redraw_all();
         }
 
         // 无障碍：整个视图是自绘的，旁白读不到里面的字。把它当成一段静态文字，内容是当前模型的文字版。
@@ -184,6 +201,7 @@ impl PanelView {
             hover: Cell::new(None),
             pressed: Cell::new(false),
             underlay: RefCell::new(None),
+            backing: RefCell::new(super::Backing::new()),
         });
         // SAFETY: NSView 的 initWithFrame: 签名正确。
         let v: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: frame] };
@@ -211,6 +229,12 @@ impl PanelView {
             .set(theme::palette_for(&v.effectiveAppearance()));
         v.rebuild_layers();
         v
+    }
+
+    /// 整张重画静态内容。
+    fn redraw_all(&self) {
+        self.ivars().backing.borrow_mut().mark_all();
+        self.setNeedsDisplay(true);
     }
 
     fn root(&self) -> Option<Layer> {
@@ -265,7 +289,7 @@ impl PanelView {
         *self.ivars().renderer.borrow_mut() = s.panel();
         self.relayout_no_notify();
         self.rebuild_layers();
-        self.setNeedsDisplay(true);
+        self.redraw_all();
     }
 
     /// 放进外层毛玻璃之后调用：在自己下面建衬底（材质方案 B/C）。
@@ -289,14 +313,14 @@ impl PanelView {
     /// 背景不透明度滑块：只重画静态底色，图层（数字、动画部件）不动。
     pub fn set_opacity(&self, v: u8) {
         if self.ivars().bg.replace(v) != v {
-            self.setNeedsDisplay(true);
+            self.redraw_all();
         }
     }
 
     pub fn set_palette(&self, p: &'static theme::Palette) {
         self.ivars().palette.set(p);
         self.rebuild_layers();
-        self.setNeedsDisplay(true);
+        self.redraw_all();
     }
 
     /// 预览用：同时设展开的卡片和是否显示摘要依据。
@@ -313,7 +337,7 @@ impl PanelView {
             .renderer
             .borrow_mut()
             .sync(&self.ivars().model.borrow(), &c, false);
-        self.setNeedsDisplay(true);
+        self.redraw_all();
     }
 
     fn relayout_no_notify(&self) -> f64 {
@@ -346,7 +370,7 @@ impl PanelView {
             .borrow_mut()
             .sync(&self.ivars().model.borrow(), &c, false);
         self.set_hover(None);
-        self.setNeedsDisplay(true);
+        self.redraw_all();
         super::app::panel_resized();
     }
 
@@ -372,7 +396,7 @@ impl PanelView {
                 .renderer
                 .borrow_mut()
                 .sync(&self.ivars().model.borrow(), &c, false);
-            self.setNeedsDisplay(true);
+            self.redraw_all();
             return Some(h);
         }
         let rects = if super::full_redraw() {
@@ -385,11 +409,10 @@ impl PanelView {
         };
         match rects {
             Some(v) => {
-                for r in v {
-                    self.setNeedsDisplayInRect(r);
-                }
+                self.ivars().backing.borrow_mut().mark(v);
+                self.setNeedsDisplay(true);
             }
-            None => self.setNeedsDisplay(true),
+            None => self.redraw_all(),
         }
         self.ivars()
             .renderer
@@ -449,7 +472,7 @@ impl PanelView {
                 .renderer
                 .borrow_mut()
                 .sync(&self.ivars().model.borrow(), &c, false);
-            self.setNeedsDisplay(true);
+            self.redraw_all();
         }
     }
 }

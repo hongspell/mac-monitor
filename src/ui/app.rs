@@ -748,6 +748,9 @@ impl AppDelegate {
                 | NSWindowCollectionBehavior::FullScreenAuxiliary,
         );
         window.setAcceptsMouseMovedEvents(true);
+        // 不透明度拖到 0 时窗口几乎全透明：系统默认让透明像素上的点击穿到后面的窗口，
+        // 于是卡片和“⋯”点不中，还会被当成“点了外面”把面板关掉。显式设一次 NO 就关掉这个自动穿透（D-052）。
+        window.setIgnoresMouseEvents(false);
         window.setContentView(Some(&content));
         let _ = self.ivars().panel_effect.set(effect);
         let _ = self.ivars().window.set(window);
