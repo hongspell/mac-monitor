@@ -23,8 +23,8 @@ const K_APPEARANCE: &str = "Appearance";
 const K_DESKTOP_X: &str = "DesktopWindowX";
 const K_DESKTOP_Y: &str = "DesktopWindowY";
 
-/// 透明度滑块的默认值：和 0.1 的观感一样（theme::bg_alpha 把 50 映射到原来的色调）。
-pub const OPACITY_DEFAULT: u8 = 50;
+/// 透明度滑块的默认值：和 0.1 的观感一样（毛玻璃满强度 + 原来的色调，见 theme::OPACITY_KNEE）。
+pub const OPACITY_DEFAULT: u8 = crate::ui::theme::OPACITY_KNEE;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Settings {

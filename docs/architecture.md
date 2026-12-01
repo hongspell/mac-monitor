@@ -44,6 +44,7 @@ Collection pauses on display sleep, screen lock, user switch and system sleep (t
 | `MACMON_NO_FADE=1` | disable the desktop widget's update animations |
 | `MACMON_FULL_REDRAW=1` | invalidate the whole view on every update (comparison for partial redraws) |
 | `MACMON_MENU_DEADBAND=0` | update the menu bar image on any change (comparison for the ±2 deadband) |
+| `MACMON_OPEN_PANEL=1` | open the panel after launch in normal (non-measurement) mode, for scripted checks of the close logic |
 | `MACMON_STYLE_CYCLE=<n>` | switch style every 2 s, n times (memory checks) |
 | `MACMON_APPEARANCE=light\|dark` | force appearance |
 | `MACMON_SNAPSHOT=<png>`, `MACMON_SNAPSHOT_DELAY_MS` | save the open panel's layer tree as a PNG |

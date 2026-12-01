@@ -128,6 +128,12 @@ keys! {
     Basis => "依据", "Basis";
     BusiestFmt => "{} 用得最多：{} CPU，{} 内存。", "{} is busiest: {} CPU, {}.";
     MenuShow => "菜单栏显示", "Menu Bar Shows";
+    MenuCrowded => "项目较多，刘海屏上可能被系统隐藏", "Many items: may be hidden beside the notch";
+    ItemTip => "点击看详情，右键打开设置", "Click for details, right-click for settings";
+    AppName => "Mac 监视器", "Mac Monitor";
+    Charging2 => "充电中", "charging";
+    DownWord => "下载", "down";
+    UpWord => "上传", "up";
     MenuBarStyle => "菜单栏样式", "Menu Bar Style";
     MenuStacked => "上下叠放", "Stacked";
     MenuGlyph => "图标", "Glyph";

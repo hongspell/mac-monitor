@@ -105,19 +105,35 @@ pub struct Ctx {
     pub bg: u8,
 }
 
-/// 外层底色的透明度：滑块 0 只剩系统模糊，50（默认）= 0.1 的色调，100 接近不透明（0.96）。
+/// 透明度滑块的拐点（也是默认值）：到这里毛玻璃满强度、底色是原来的色调，即 0.1 的观感。
+/// 0 → 拐点：毛玻璃和底色一起从无到有（0 = 完全透明，直接看到后面，像 iTerm 的透明度）；
+/// 拐点 → 100：毛玻璃保持，底色继续变实直到接近不透明。
+/// 拐点放在 70 而不是 50：变化最明显的是前一段，给它多留行程（D-051）。
+pub const OPACITY_KNEE: u8 = 70;
+
+fn knee_frac(slider: u8) -> f64 {
+    (f64::from(slider.min(100)) / f64::from(OPACITY_KNEE)).min(1.0)
+}
+
+/// 外层底色的透明度：滑块 0 没有底色，拐点 = 原来的色调，100 接近不透明（0.96）。
 pub fn bg_alpha(base: f64, slider: u8) -> f64 {
-    let s = f64::from(slider.min(100)) / 100.0;
-    if s <= 0.5 {
-        base * s / 0.5
+    let s = slider.min(100);
+    if s <= OPACITY_KNEE {
+        base * knee_frac(s)
     } else {
-        base + (0.96 - base) * (s - 0.5) / 0.5
+        base + (0.96 - base) * f64::from(s - OPACITY_KNEE) / f64::from(100 - OPACITY_KNEE)
     }
 }
 
-/// 数据区色调的透明度：滑块 0–50 线性淡出到 0，50 以上保持原值（外层已经变实，数据区的明度差不变）。
+/// 毛玻璃（系统模糊层）的强度：滑块 0 完全没有，线性变强到拐点满强度，之后保持。
+/// 原来滑块只调底色，毛玻璃一直是满的，而它本身就接近不透明，所以怎么拖都几乎看不出变化（D-051）。
+pub fn material_alpha(slider: u8) -> f64 {
+    knee_frac(slider)
+}
+
+/// 数据区色调的透明度：滑块 0 → 拐点线性淡入，之后保持原值（外层已经变实，数据区的明度差不变）。
 pub fn glass_alpha(base: f64, slider: u8) -> f64 {
-    base * (f64::from(slider.min(100)) / 50.0).min(1.0)
+    base * knee_frac(slider)
 }
 
 /// 数据区“第二层玻璃”的实现方案。外层总是一层 behindWindow 的 NSVisualEffectView（“降低透明度”时系统自动变不透明）。
@@ -1409,4 +1425,31 @@ pub fn loading(m: &DashModel) -> bool {
 /// 骨架条（墨色）。
 pub fn skel(r: NSRect, p: &Palette) {
     fill(r, 3.0, p.inka(if p.dark { 0.10 } else { 0.07 }));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{OPACITY_KNEE, bg_alpha, glass_alpha, material_alpha};
+
+    #[test]
+    fn opacity_slider_mapping() {
+        // 0：什么都没有（完全透明）。
+        assert_eq!(
+            (material_alpha(0), bg_alpha(0.5, 0), glass_alpha(0.3, 0)),
+            (0.0, 0.0, 0.0)
+        );
+        // 拐点（默认）：毛玻璃满、底色和数据区是原来的色调。
+        assert_eq!(material_alpha(OPACITY_KNEE), 1.0);
+        assert!((bg_alpha(0.5, OPACITY_KNEE) - 0.5).abs() < 1e-9);
+        assert!((glass_alpha(0.3, OPACITY_KNEE) - 0.3).abs() < 1e-9);
+        // 一半行程：毛玻璃一半。
+        assert!((material_alpha(35) - 0.5).abs() < 1e-9);
+        // 100：毛玻璃保持，底色接近不透明；越界当 100。
+        assert_eq!(material_alpha(100), 1.0);
+        assert!((bg_alpha(0.5, 100) - 0.96).abs() < 1e-9);
+        assert!((bg_alpha(0.5, 250) - 0.96).abs() < 1e-9);
+        // 单调。
+        let v: Vec<f64> = (0..=100).map(|s| bg_alpha(0.5, s)).collect();
+        assert!(v.windows(2).all(|w| w[1] >= w[0]));
+    }
 }
