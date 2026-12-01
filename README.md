@@ -7,17 +7,18 @@
 
 ## 功能
 
-- **菜单栏**：`CPU 12% · 48°`（CPU 使用率和 CPU 最高温度，可只显示其一），纯文字、固定宽度、等宽数字。
-  CPU 温度 ≥ 85 °C、内存压力“警告”或系统热状态 Serious 时数字变橙；≥ 95 °C、压力“严重”或热状态 Critical 时变红。不发通知。
-- **详情面板**（左键点菜单栏项）：深色优先、跟随系统浅色，卡片式分区（设计见 `docs/design/spec.md`）。
-  顶部“智能摘要”一行（本地规则，例如“CPU 空闲 · 温度正常 · 主要占用：Xcode”）；CPU 卡（总占用、60 点曲线、性能核/能效核平均 + 每核热力格）；
-  内存、温度、网络、存储、电池、GPU 六张小卡（每张一个主数值 + 一个仪表或曲线）；底部“主要进程”。
-  点任意卡片展开明细（内存构成、全部温度、全部卷和读写速率、电池健康/循环/功率/电压、前 5 个进程等），再点收起。
-  动效：打开时淡入 + 轻微缩放、环形仪表和细条的数值过渡（0.4 秒）、CPU 曲线描出来、摘要卡呼吸光晕（只在面板打开时）、悬停高亮；
-  系统“减少动态效果”打开时全部关闭。没有毛玻璃（半透明纯色）。
-- **桌面窗口**：壁纸之上、桌面图标之下，所有桌面空间可见，不响应鼠标、不抢焦点。CPU 主数值 + 曲线，下面内存、温度、下载、电池 4 列。
-  只在数值更新时淡化一次，没有循环动画。
-- **设置菜单**（右键菜单栏项，或点面板底部进程条右端的“⋯”）：菜单栏显示哪些指标、显示桌面窗口、编辑桌面窗口位置（打开后可拖动，关闭时保存位置）、
+- **三套界面风格**（设置菜单“风格 / Style”切换，立即生效）：
+  - **仪器 Instrument**（默认）：一块精密仪表面板，编号表头（CPU / 01 …）、里程表数字、刻度盘、示波器小窗、LED 核心柱，陶土橙指针。
+  - **场 Field**：面板是一块点阵马赛克，每个区域用点编码自己的数据（CPU 地形、按比例点亮、从下往上填），更新时一阵“风”扫过。
+  - **来信 Correspondence**：面板是你的 Mac 写给你的一封短信，衬线体的话 + 排版驱动的账目，结尾附言和署名。
+  三套共用同一份数据，都有顶部的“智能摘要”（本地规则生成的一两句话，例如 “All calm. Xcode is the busiest app, with the CPU at just 10% …”），
+  点模块展开明细，点摘要看“依据”。面板和桌面窗口跟随系统透明度（毛玻璃，“降低透明度”时自动变不透明）、深浅色、“减少动态效果”。
+  设计稿：`docs/design/concepts/index.html`（HTML 交互原型）、`docs/design/spec.md`；预览图：`docs/design/preview/`。
+- **菜单栏**：纯文字、固定宽度，按风格排版，例如 `✻ 010% | 48°`（可只显示 CPU 或温度）。
+  CPU 温度 ≥ 85 °C、内存压力“警告”或系统热状态 Serious 时数字变琥珀色；≥ 95 °C、压力“严重”或热状态 Critical 时变砖红。不发通知。
+- **桌面窗口**：壁纸之上、桌面图标之下，所有桌面空间可见，不响应鼠标、不抢焦点。CPU + 内存、温度、下载、电池。只在数值更新时做一次短过渡。
+- **语言**：简体中文和英文，默认跟随系统（首选语言以 zh 开头用中文，其余英文），设置菜单可改。
+- **设置菜单**（右键菜单栏项，或点面板里的“⋯”）：风格、语言、外观（跟随系统/浅色/深色）、菜单栏显示哪些指标、显示桌面窗口、编辑桌面窗口位置（打开后可拖动，关闭时保存位置）、
   刷新间隔 3/5/10 秒（只作用于面板关闭时；面板打开固定 2 秒）、登录时启动、退出。设置存在 NSUserDefaults（域 `local.macmonitor`）。
 
 不做：风扇（这台机器没有）、CPU/GPU 分项功耗（macOS 27 上对未授权进程不再更新）、任何改变系统状态的操作。
@@ -54,11 +55,11 @@ open ~/Applications/MacMonitor.app
 | `--dump-once` | 采一轮，输出快照 JSON |
 | `--selftest N` | 无界面运行全部采集器 N 秒，输出耗时和失败次数 |
 | `--login-item status\|on\|off` | 查询或设置登录时启动 |
-| `--render-preview <dir>` | 开发用：屏幕外把新版面板（深/浅色）和桌面窗口画成 PNG |
+| `--render-preview <dir> [--theme …] [--lang …]` | 开发用：屏幕外把各风格的面板和桌面窗口（深/浅色 × 中/英）画成 PNG |
 | `--ui-open-panel` / `--ui-desktop-visible` / `--ui-all` | 资源测量用：自动打开面板 / 把桌面窗口当作一直可见 / 两者 |
 
 环境变量：`MACMON_TRACE=1` 在日志里记录桌面窗口重绘、可见性和系统事件；`MACMON_PANEL_DELAY=秒` 设置测量模式下自动打开面板的延迟；
-`MACMON_NO_FADE=1` / `MACMON_NO_BREATHE=1` 关掉桌面窗口的数值淡化 / 面板的呼吸光晕（测量对比用）；`MACMON_APPEARANCE=light|dark` 强制外观；
+`MACMON_NO_FADE=1` 关掉桌面窗口的更新动画、`MACMON_NO_VIBRANCY=1` 不用毛玻璃、`MACMON_STYLE_CYCLE=N` 每 2 秒换一次风格（测量对比用）；`MACMON_APPEARANCE=light|dark` 强制外观；
 `MACMON_SNAPSHOT=<png>`（配合 `MACMON_SNAPSHOT_DELAY_MS`）在面板打开后把它的图层树存成 PNG（开发检查用）。
 日志在 `~/Library/Logs/mac-monitor/mac-monitor.log`（限速，超过 1 MB 轮转）。
 
@@ -94,3 +95,8 @@ open ~/Applications/MacMonitor.app
 
 `cargo test`（纯逻辑单元测试）；`cargo test --release -- --ignored`（依赖硬件）；`scripts/measure.sh 60 <pid> [<MenuBarAgent pid>]` 测 CPU 和空闲唤醒。
 项目记忆和决定记录在 `.claude/context/`；`unsafe` 只出现在 `src/ffi/` 和 `src/ui/`。
+
+## 致谢
+
+部分动效的命名和按压反馈参数（按下 45 ms、松开回弹曲线 cubic-bezier(.2,.9,.34,1.16) 的近似）借鉴自
+[UI Moments](https://github.com/guanmo-ai/ui-moments)（MIT 许可），用 Core Animation 重新实现，没有使用它的代码。

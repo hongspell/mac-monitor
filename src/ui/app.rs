@@ -221,7 +221,10 @@ fn menu_title(style: Style, v: &MenuVals, alert: Alert, p: &theme::Palette) -> R
     };
     let out = NSMutableAttributedString::new();
     for seg in theme::menu_segments(style, v, lv, p) {
-        let f = theme::font(seg.face, size + seg.size_delta, seg.weight);
+        let f = seg
+            .named
+            .and_then(|n| NSFont::fontWithName_size(&NSString::from_str(n), size + seg.size_delta))
+            .unwrap_or_else(|| theme::font(seg.face, size + seg.size_delta, seg.weight));
         let attrs: Retained<NSDictionary<NSAttributedStringKey, AnyObject>> = match seg.color {
             Some(t) => {
                 let c = t.color();
