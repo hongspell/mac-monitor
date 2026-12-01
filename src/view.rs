@@ -100,6 +100,71 @@ pub fn menu_should_update(shown: &MenuVals, new: &MenuVals, band: i64) -> bool {
         || moved(shown.power, new.power, scale(MENU_DEADBAND_POWER))
 }
 
+/// 菜单栏项念出来的文字（无障碍标签）：“CPU 10%，温度 48°C”。菜单栏项是一张图，旁白读不到里面的字。
+/// 没选任何模块时只有应用名。
+pub fn menu_spoken(v: &MenuVals, l: crate::i18n::Lang) -> String {
+    use crate::i18n::{Key, t};
+    // 设置菜单里的名字，去掉括号里的说明（“网速（下/上）”）。
+    let name = |m: Module| {
+        let n = t(l, m.key());
+        n.split(['(', '（']).next().unwrap_or(n).trim_end()
+    };
+    let num = |x: Option<i64>, unit: &str| {
+        x.map_or_else(|| format::DASH.to_string(), |n| format!("{n}{unit}"))
+    };
+    let parts: Vec<String> = v
+        .mods
+        .iter()
+        .map(|m| {
+            let val = match m {
+                Module::Cpu => num(v.cpu, "%"),
+                Module::Mem => num(v.mem, "%"),
+                Module::Temp => num(v.temp, "°C"),
+                Module::Gpu => num(v.gpu, "%"),
+                Module::Net => match &v.net {
+                    Some(((rx, ru), (tx, tu))) => format!(
+                        "{} {rx} {ru}B/s, {} {tx} {tu}B/s",
+                        t(l, Key::DownWord),
+                        t(l, Key::UpWord)
+                    )
+                    .replace("BB/s", "B/s"),
+                    None => format::DASH.to_string(),
+                },
+                Module::Bat => {
+                    let b = num(v.bat, "%");
+                    if v.charging && v.bat.is_some() {
+                        format!("{b} {}", t(l, Key::Charging2))
+                    } else {
+                        b
+                    }
+                }
+                Module::Power => v.power.map_or_else(
+                    || format::DASH.to_string(),
+                    |p| format!("{}.{} W", p / 10, p % 10),
+                ),
+                Module::Disk => num(v.disk, " GB"),
+            };
+            format!("{} {val}", name(m))
+        })
+        .collect();
+    if parts.is_empty() {
+        t(l, Key::AppName).to_string()
+    } else {
+        parts.join(if l == crate::i18n::Lang::Zh {
+            "，"
+        } else {
+            ", "
+        })
+    }
+}
+
+/// 菜单栏项是不是宽到可能放不下：刘海右边那一段要和别的菜单栏项、控制中心、时钟分，
+/// 我们自己占到四成以上就提醒（系统放不下时会把整个项藏掉，没有任何提示，应用这边也查不出来，D-051）。
+/// `right_of_notch` 为 None 表示没有刘海，不提醒。
+pub fn menu_crowded(item_w: f64, right_of_notch: Option<f64>) -> bool {
+    right_of_notch.is_some_and(|w| w > 0.0 && item_w > w * 0.4)
+}
+
 /// 网速的菜单栏写法：数字最多 3 位、单位一个字母（B/K/M/G）。
 pub fn rate_short(v: Option<f64>) -> Option<(String, &'static str)> {
     let (n, u) = format::rate_compact(v);
@@ -272,6 +337,42 @@ mod tests {
         // 死区关掉：差 1 也换。
         assert!(menu_should_update(&base, &with(&|v| v.cpu = Some(11)), 0));
         assert!(!menu_should_update(&base, &base, 0));
+    }
+
+    #[test]
+    fn spoken_label_and_crowding() {
+        use crate::i18n::Lang;
+        let v = MenuVals {
+            mods: Mods::of(&[
+                Module::Cpu,
+                Module::Temp,
+                Module::Net,
+                Module::Bat,
+                Module::Power,
+            ]),
+            cpu: Some(10),
+            temp: Some(48),
+            net: Some((("1.2".into(), "M"), ("86".into(), "K"))),
+            bat: Some(74),
+            charging: true,
+            power: Some(62),
+            ..Default::default()
+        };
+        assert_eq!(
+            menu_spoken(&v, Lang::En),
+            "CPU Usage 10%, CPU Temperature 48°C, Network down 1.2 MB/s, up 86 KB/s, Battery 74% charging, System Power 6.2 W"
+        );
+        assert!(menu_spoken(&v, Lang::Zh).contains(" 10%，"));
+        let none = MenuVals {
+            mods: Mods::of(&[Module::Cpu]),
+            ..Default::default()
+        };
+        assert_eq!(menu_spoken(&none, Lang::En), "CPU Usage —");
+        assert_eq!(menu_spoken(&MenuVals::default(), Lang::En), "Mac Monitor");
+        // 1710 宽的刘海屏，刘海右边约 765 pt：默认两项（98）不提醒，8 项全开（410）提醒；没有刘海不提醒。
+        assert!(!menu_crowded(98.0, Some(765.0)));
+        assert!(menu_crowded(410.0, Some(765.0)));
+        assert!(!menu_crowded(410.0, None));
     }
 
     #[test]

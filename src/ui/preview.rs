@@ -260,7 +260,7 @@ pub fn run(
         }
         // 透明度对照：面板和桌面窗口在 0 / 50（默认）/ 100。
         if langs_from(lang_arg)?.contains(&Lang::En) {
-            for bg in [0u8, 50, 100] {
+            for bg in [0u8, crate::ui::theme::OPACITY_KNEE, 100] {
                 let v = PanelView::new(mtm, style);
                 v.set_palette(&DARK);
                 v.set_opacity(bg);

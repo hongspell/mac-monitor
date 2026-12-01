@@ -35,6 +35,36 @@ fn flipped_overlay(root: &ca::Layer, bounds: NSRect, scale: f64) -> Option<ca::L
     Some(o)
 }
 
+/// 窗口的内容视图：一个带圆角裁剪的容器，里面最底下是毛玻璃，上面放衬底和渲染视图。
+/// 毛玻璃单独一层，才能只调它的透明度而不影响上面的文字和图形（D-051）。
+fn backdrop(
+    mtm: MainThreadMarker,
+    frame: NSRect,
+    radius: f64,
+) -> (Retained<NSView>, Retained<NSVisualEffectView>) {
+    let c = NSView::initWithFrame(NSView::alloc(mtm), frame);
+    c.setWantsLayer(true);
+    // SAFETY: 层支持的视图，layer 属性返回它的后备图层。
+    let layer: Option<ca::Layer> = unsafe { objc2::msg_send![&*c, layer] };
+    if let Some(l) = layer {
+        ca::set_corner_radius(&l, radius);
+        ca::set_masks_to_bounds(&l, true);
+    }
+    let e = vibrant(mtm, frame, radius);
+    c.addSubview(&e);
+    (c, e)
+}
+
+/// 按透明度滑块设毛玻璃的强度；“降低透明度”时保持不透明。
+fn set_backdrop_strength(e: &NSVisualEffectView, slider: u8) {
+    let a = if theme::reduce_transparency() {
+        1.0
+    } else {
+        theme::material_alpha(slider)
+    };
+    e.setAlphaValue(a);
+}
+
 /// 毛玻璃底（NSVisualEffectView）：跟随系统透明度设置，“降低透明度”时系统自动换成不透明。
 fn vibrant(mtm: MainThreadMarker, frame: NSRect, radius: f64) -> Retained<NSVisualEffectView> {
     let v = NSVisualEffectView::initWithFrame(NSVisualEffectView::alloc(mtm), frame);

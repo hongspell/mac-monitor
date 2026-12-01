@@ -10,7 +10,7 @@ use objc2_app_kit::{
     NSAppearanceCustomization, NSBackingStoreType, NSColor, NSEvent, NSNormalWindowLevel, NSView,
     NSVisualEffectView, NSWindow, NSWindowCollectionBehavior, NSWindowLevel, NSWindowStyleMask,
 };
-use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize};
+use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize, NSString};
 
 use super::ca::{self, Layer};
 use super::theme::widget::Layout;
@@ -73,6 +73,30 @@ define_class!(
             self.ivars().palette.set(theme::palette_for(&self.effectiveAppearance()));
             self.rebuild_layers();
             self.setNeedsDisplay(true);
+        }
+
+        // 无障碍：整个视图是自绘的，旁白读不到里面的字。把它当成一段静态文字，内容是当前模型的文字版。
+        #[unsafe(method(isAccessibilityElement))]
+        fn is_accessibility_element(&self) -> bool {
+            true
+        }
+
+        #[unsafe(method_id(accessibilityRole))]
+        fn accessibility_role(&self) -> Option<Retained<NSString>> {
+            Some(NSString::from_str("AXStaticText"))
+        }
+
+        #[unsafe(method_id(accessibilityLabel))]
+        fn accessibility_label(&self) -> Option<Retained<NSString>> {
+            Some(NSString::from_str(crate::i18n::t(
+                self.ivars().model.borrow().lang,
+                crate::i18n::Key::AppName,
+            )))
+        }
+
+        #[unsafe(method_id(accessibilityValue))]
+        fn accessibility_value(&self) -> Option<Retained<NSString>> {
+            Some(NSString::from_str(&self.ivars().model.borrow().spoken()))
         }
 
         /// 编辑位置时，窗口不会成为前台（应用不激活），第一次点击也要能拖。
@@ -271,9 +295,9 @@ pub fn create(
     Retained<NSVisualEffectView>,
 ) {
     let view = DesktopView::new(mtm, style, layout, mods);
-    let effect = super::vibrant(mtm, view.bounds(), 18.0);
-    effect.addSubview(&view);
-    view.attach_underlay(&effect);
+    let (content, effect) = super::backdrop(mtm, view.bounds(), 18.0);
+    content.addSubview(&view);
+    view.attach_underlay(&content);
     // SAFETY: 标准的 NSWindow 初始化。
     let window = unsafe {
         NSWindow::initWithContentRect_styleMask_backing_defer(
@@ -296,7 +320,7 @@ pub fn create(
             | NSWindowCollectionBehavior::Stationary
             | NSWindowCollectionBehavior::IgnoresCycle,
     );
-    window.setContentView(Some(&effect));
+    window.setContentView(Some(&content));
     set_editing(&window, &view, false);
     (window, view, effect)
 }

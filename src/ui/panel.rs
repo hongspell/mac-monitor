@@ -10,7 +10,7 @@ use objc2::{AnyThread, DefinedClass, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
     NSAppearanceCustomization, NSEvent, NSTrackingArea, NSTrackingAreaOptions, NSView, NSWorkspace,
 };
-use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize};
+use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize, NSString};
 
 use super::ca::{self, Layer};
 use super::theme::{self, Ctx, Hit, PanelRenderer, Style, Touch};
@@ -129,6 +129,30 @@ define_class!(
             self.rebuild_layers();
             self.sync_underlay();
             self.setNeedsDisplay(true);
+        }
+
+        // 无障碍：整个视图是自绘的，旁白读不到里面的字。把它当成一段静态文字，内容是当前模型的文字版。
+        #[unsafe(method(isAccessibilityElement))]
+        fn is_accessibility_element(&self) -> bool {
+            true
+        }
+
+        #[unsafe(method_id(accessibilityRole))]
+        fn accessibility_role(&self) -> Option<Retained<NSString>> {
+            Some(NSString::from_str("AXStaticText"))
+        }
+
+        #[unsafe(method_id(accessibilityLabel))]
+        fn accessibility_label(&self) -> Option<Retained<NSString>> {
+            Some(NSString::from_str(crate::i18n::t(
+                self.ivars().model.borrow().lang,
+                crate::i18n::Key::AppName,
+            )))
+        }
+
+        #[unsafe(method_id(accessibilityValue))]
+        fn accessibility_value(&self) -> Option<Retained<NSString>> {
+            Some(NSString::from_str(&self.ivars().model.borrow().spoken()))
         }
     }
 );

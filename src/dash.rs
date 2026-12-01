@@ -126,6 +126,59 @@ pub struct DashModel {
     pub procs: Vec<(String, String, String)>,
 }
 
+impl DashModel {
+    /// 整个面板念出来的文字（无障碍）：摘要一句，然后每个模块“名称 数值单位，副信息”。面板是自绘的，旁白读不到。
+    pub fn spoken(&self) -> String {
+        let mut out: Vec<String> = Vec::new();
+        let summary: String = self
+            .insight
+            .tokens
+            .iter()
+            .map(|t| match t {
+                insight::Tok::Text(s) => s.clone(),
+                insight::Tok::Num { text, unit } => format!("{text}{unit}"),
+            })
+            .collect();
+        if !summary.is_empty() {
+            out.push(summary);
+        }
+        out.push(format!(
+            "CPU {}{}",
+            self.cpu.value,
+            if self.cpu.value == DASH { "" } else { "%" }
+        ));
+        for c in &self.cards {
+            let unit = if c.value == DASH { "" } else { c.unit };
+            let mut s = format!(
+                "{} {}{}{unit}",
+                c.title,
+                c.value,
+                if unit.len() > 1 { " " } else { "" }
+            );
+            if !c.sub.is_empty() {
+                s.push_str(", ");
+                s.push_str(&c.sub);
+            }
+            out.push(s);
+        }
+        for (name, cpu, mem) in &self.procs {
+            out.push(format!("{name} {cpu}, {mem}"));
+        }
+        out.join(". ")
+    }
+}
+
+impl DeskModel {
+    /// 桌面窗口念出来的文字（无障碍）。
+    pub fn spoken(&self) -> String {
+        self.metrics
+            .iter()
+            .map(|m| format!("{} {}", m.label, m.joined()))
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+}
+
 impl Default for DashModel {
     fn default() -> Self {
         dash(&Snapshot::default(), Lang::En)
@@ -825,6 +878,37 @@ pub fn typical_snapshot() -> Snapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn spoken_text_covers_summary_and_every_module() {
+        let m = dash(&typical_snapshot(), Lang::En);
+        let s = m.spoken();
+        assert!(s.starts_with("All calm. Xcode is the busiest app"), "{s}");
+        for part in [
+            "CPU 10%",
+            "Memory 62%, 9.90 GB used",
+            "Temp 48 °C, Nominal",
+            "Network 1.2 M/s",
+            "Storage 313 GB",
+            "Battery 74%",
+            "GPU 6%",
+            "Xcode 23.4%",
+        ] {
+            assert!(s.contains(part), "缺 {part}：{s}");
+        }
+        let d = desk(&typical_snapshot(), Lang::En, Mods::desk_default());
+        assert!(
+            d.spoken().starts_with("CPU 10%, Memory 62%"),
+            "{}",
+            d.spoken()
+        );
+        // 没有数据时不带单位。
+        assert!(
+            dash(&Snapshot::default(), Lang::En)
+                .spoken()
+                .contains("CPU —. Memory —")
+        );
+    }
 
     #[test]
     fn same_face_ignores_what_is_not_drawn_when_collapsed() {
