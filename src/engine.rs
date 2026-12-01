@@ -98,6 +98,18 @@ pub struct Engine {
     sink: Option<Sink>,
 }
 
+/// 菜单栏死区；MACMON_MENU_DEADBAND=0 关掉（测量对照）。
+fn menu_deadband() -> i64 {
+    static V: std::sync::OnceLock<i64> = std::sync::OnceLock::new();
+    *V.get_or_init(|| {
+        if std::env::var("MACMON_MENU_DEADBAND").is_ok_and(|v| v == "0") {
+            0
+        } else {
+            view::MENU_DEADBAND
+        }
+    })
+}
+
 fn job_index(j: Job) -> usize {
     scheduler::idx(j)
 }
@@ -479,7 +491,12 @@ impl Engine {
             view::menu_vals(&self.snap, self.mode.menu),
             view::alert(&self.snap),
         );
-        let changed = self.last_menu.as_ref().is_none_or(|(t, _)| *t != title);
+        // 和已经发出去（显示着）的值比，超出死区才算变（D-050）。
+        let band = menu_deadband();
+        let changed = self
+            .last_menu
+            .as_ref()
+            .is_none_or(|((v, a), _)| *a != title.1 || view::menu_should_update(v, &title.0, band));
         if changed || self.pending_menu {
             let too_soon = self
                 .last_menu

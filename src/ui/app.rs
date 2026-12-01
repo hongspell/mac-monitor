@@ -488,6 +488,7 @@ impl AppDelegate {
         let Some(item) = self.ivars().item.get() else {
             return;
         };
+        crate::log::trace("menu bar image");
         let st = self.ivars().settings.get();
         let style = self.menu_style();
         let w = menubar::width(style, st.menu).ceil();
