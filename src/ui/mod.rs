@@ -28,9 +28,16 @@ fn flipped_overlay(root: &ca::Layer, bounds: NSRect, scale: f64) -> Option<ca::L
 /// 毛玻璃底（NSVisualEffectView）：跟随系统透明度设置，“降低透明度”时系统自动换成不透明。
 fn vibrant(mtm: MainThreadMarker, frame: NSRect, radius: f64) -> Retained<NSVisualEffectView> {
     let v = NSVisualEffectView::initWithFrame(NSVisualEffectView::alloc(mtm), frame);
-    v.setMaterial(NSVisualEffectMaterial::Popover);
-    v.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
-    v.setState(NSVisualEffectState::Active);
+    if std::env::var("MACMON_NO_VIBRANCY").is_ok_and(|v| v == "1") {
+        // 测量对照：不透明、不模糊（相当于纯色底）。
+        v.setMaterial(NSVisualEffectMaterial::WindowBackground);
+        v.setBlendingMode(NSVisualEffectBlendingMode::WithinWindow);
+        v.setState(NSVisualEffectState::Inactive);
+    } else {
+        v.setMaterial(NSVisualEffectMaterial::Popover);
+        v.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
+        v.setState(NSVisualEffectState::Active);
+    }
     v.setWantsLayer(true);
     // SAFETY: 层支持的视图，layer 属性返回它的后备图层。
     let layer: Option<ca::Layer> = unsafe { objc2::msg_send![&*v, layer] };

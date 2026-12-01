@@ -565,7 +565,11 @@ impl Voice {
     /// 换文字（只有文字或位置变了才重新排版成图）；返回措辞是否变了（星芒“思考”用）。
     pub fn set(&mut self, a: &NSAttributedString, r: NSRect, key: u64) -> bool {
         let sig = (a.string().to_string(), (r.size.width.to_bits(), r.size.height.to_bits()));
-        ca::no_actions(|| ca::set_frame(&self.text, r));
+        ca::no_actions(|| {
+            ca::set_frame(&self.text, r);
+            // 遮罩跟着文字大小走（打开时可能还是一行“正在收集数据…”）。
+            ca::set_frame(&self.mask, rect(0.0, 0.0, 2.0 * r.size.width.max(1.0), r.size.height));
+        });
         if self.last.as_ref() != Some(&sig) {
             // SAFETY: contentsScale 读取。
             let scale: f64 = unsafe { msg_send![&*self.text, contentsScale] };
@@ -599,8 +603,9 @@ impl Voice {
 }
 
 // ================= 里程表数字（UI Moments Odometer Stepper） =================
-// 每一位一个“条带”：0–9 竖排的一张位图（同字体同颜色的所有条带共用一张），外面套一个裁剪容器；
-// 数值变化时条带的 position.y 用回弹动画滚到新数字，约 280 ms。非数字字符用单字位图。
+// 每一位一个“条带”：0–9 竖排的字形遮罩（灰度 + alpha，同字体的所有条带共用一张，与颜色无关），
+// 条带本身是纯色图层（颜色 = 背景色，换颜色不用重画字形），外面套一个裁剪容器；
+// 数值变化时条带的 position.y 用回弹动画滚到新数字，约 280 ms。非数字字符用单字遮罩。
 
 struct GlyphImage {
     _rep: Retained<NSBitmapImageRep>,
@@ -610,20 +615,23 @@ struct GlyphImage {
 }
 
 thread_local! {
-    static GLYPHS: RefCell<HashMap<(String, u32, u32, u32), GlyphImage>> = RefCell::new(HashMap::new());
+    static GLYPHS: RefCell<HashMap<(String, String, u32, u32), GlyphImage>> = RefCell::new(HashMap::new());
 }
 
-/// 渲染一段竖排文字（每个字符一行）成位图，缓存。返回 (CGImage, 单字宽, 单行高)。
-fn glyph_image(chars: &str, f: &NSFont, t: Tok, scale: f64) -> Option<(*const std::ffi::c_void, f64, f64)> {
-    let key = (chars.to_string(), (f.pointSize() * 10.0) as u32 ^ ((f.fontName().hash_code() as u32) << 8), t.0 ^ ((t.1 * 255.0) as u32) << 24, (scale * 10.0) as u32);
+// 缓存只按字体和字号区分（与颜色无关），三套风格合计十几张小遮罩；图层直接引用这些图像，所以不清理。
+
+/// 渲染一段竖排文字（每个字符一行）成灰度 + alpha 遮罩，缓存。返回 (CGImage, 单字宽, 单行高)。
+fn glyph_image(chars: &str, f: &NSFont, scale: f64) -> Option<(*const std::ffi::c_void, f64, f64)> {
+    let key = (chars.to_string(), f.fontName().to_string(), (f.pointSize() * 10.0) as u32, (scale * 10.0) as u32);
     if let Some(r) = GLYPHS.with(|g| g.borrow().get(&key).map(|i| (i.cg, i.w, i.h))) {
         return Some(r);
     }
+    let white = Tok(0xFFFFFF, 1.0);
     let cw = chars.chars().map(|c| text_w(&c.to_string(), f)).fold(0.0, f64::max).ceil();
     let lh = (f.ascender() - f.descender()).ceil();
     let n = chars.chars().count() as f64;
     let (pw, ph) = ((cw * scale) as isize, (lh * n * scale) as isize);
-    // SAFETY: 标准 RGBA 位图初始化，planes 为空让 AppKit 分配。
+    // SAFETY: 灰度 + alpha 位图（每像素 2 字节），planes 为空让 AppKit 分配。
     let rep = unsafe {
         NSBitmapImageRep::initWithBitmapDataPlanes_pixelsWide_pixelsHigh_bitsPerSample_samplesPerPixel_hasAlpha_isPlanar_colorSpaceName_bytesPerRow_bitsPerPixel(
             NSBitmapImageRep::alloc(),
@@ -631,10 +639,10 @@ fn glyph_image(chars: &str, f: &NSFont, t: Tok, scale: f64) -> Option<(*const st
             pw.max(1),
             ph.max(1),
             8,
-            4,
+            2,
             true,
             false,
-            objc2_app_kit::NSDeviceRGBColorSpace,
+            objc2_app_kit::NSDeviceWhiteColorSpace,
             0,
             0,
         )
@@ -645,9 +653,9 @@ fn glyph_image(chars: &str, f: &NSFont, t: Tok, scale: f64) -> Option<(*const st
     NSGraphicsContext::setCurrentContext(Some(&ctx));
     // 位图上下文原点在左下：第 0 个字符画在最上面。
     for (i, c) in chars.chars().enumerate() {
-        let a = astr(&c.to_string(), f, t);
+        let a = astr(&c.to_string(), f, white);
         let x = (cw - a.size().width) / 2.0;
-        a.drawAtPoint(NSPoint::new(x, lh * (n - 1.0 - i as f64) - f.descender().min(0.0) * 0.0));
+        a.drawAtPoint(NSPoint::new(x, lh * (n - 1.0 - i as f64)));
     }
     NSGraphicsContext::restoreGraphicsState_class();
     // SAFETY: NSBitmapImageRep.CGImage 返回由 rep 持有的 CGImageRef；rep 存进缓存保活。
@@ -659,18 +667,10 @@ fn glyph_image(chars: &str, f: &NSFont, t: Tok, scale: f64) -> Option<(*const st
     Some((cg, cw, lh))
 }
 
-trait HashCode {
-    fn hash_code(&self) -> u64;
-}
-impl HashCode for Retained<NSString> {
-    fn hash_code(&self) -> u64 {
-        self.to_string().bytes().fold(1469598103934665603u64, |h, b| (h ^ u64::from(b)).wrapping_mul(1099511628211))
-    }
-}
-
 struct Col {
     clip: Layer,
     strip: Layer,
+    _mask: Layer,
     ch: char,
 }
 
@@ -681,40 +681,38 @@ pub struct Odo {
     font: Retained<NSFont>,
     color: Tok,
     scale: f64,
-    text: String,
 }
 
 impl Odo {
     pub fn new(parent: &Layer, scale: f64, font: Retained<NSFont>, color: Tok) -> Option<Odo> {
         let root = ca::plain(scale)?;
         ca::add(parent, &root);
-        Some(Odo { root, cols: vec![], font, color, scale, text: String::new() })
+        Some(Odo { root, cols: vec![], font, color, scale })
     }
 
     /// 文字的宽度（排版用）。
     pub fn width(&self, s: &str) -> f64 {
-        let digit_w = glyph_image("0123456789", &self.font, self.color, self.scale).map_or(10.0, |g| g.1);
+        let digit_w = glyph_image("0123456789", &self.font, self.scale).map_or(10.0, |g| g.1);
         s.chars().map(|c| if c.is_ascii_digit() { digit_w } else { text_w(&c.to_string(), &self.font).ceil() }).sum()
     }
 
-    /// 放到 (x, y)（左上角）并显示 `s`；`animate` 时只让变了的数字位滚动。颜色变了整体重建。
+    /// 放到 (x, y)（左上角）并显示 `s`；`animate` 时只让变了的数字位滚动。
     pub fn set(&mut self, s: &str, x: f64, y: f64, color: Tok, animate: bool) {
-        let rebuild = color != self.color
-            || s.chars().count() != self.cols.len()
+        let rebuild = s.chars().count() != self.cols.len()
             || s.chars().zip(self.cols.iter()).any(|(a, c)| a.is_ascii_digit() != c.ch.is_ascii_digit() || (!a.is_ascii_digit() && a != c.ch));
-        self.color = color;
-        let Some((dimg, dw, lh)) = glyph_image("0123456789", &self.font, color, self.scale) else { return };
+        let Some((dimg, dw, lh)) = glyph_image("0123456789", &self.font, self.scale) else { return };
+        let col = color.color();
         if rebuild {
             for c in self.cols.drain(..) {
                 ca::remove(&c.clip);
             }
             let mut cx = 0.0;
             for ch in s.chars() {
-                let (Some(clip), Some(strip)) = (ca::plain(self.scale), ca::plain(self.scale)) else { return };
+                let (Some(clip), Some(strip), Some(mask)) = (ca::plain(self.scale), ca::plain(self.scale), ca::plain(self.scale)) else { return };
                 let (img, w, n) = if ch.is_ascii_digit() {
                     (dimg, dw, 10.0)
                 } else {
-                    match glyph_image(&ch.to_string(), &self.font, color, self.scale) {
+                    match glyph_image(&ch.to_string(), &self.font, self.scale) {
                         Some((i, w, _)) => (i, w, 1.0),
                         None => continue,
                     }
@@ -722,23 +720,35 @@ impl Odo {
                 ca::no_actions(|| {
                     ca::set_frame(&clip, rect(cx, 0.0, w, lh));
                     ca::set_masks_to_bounds(&clip, true);
-                    ca::set_contents(&strip, img);
+                    ca::set_contents(&mask, img);
+                    ca::set_frame(&mask, rect(0.0, 0.0, w, lh * n));
+                    ca::set_mask(&strip, &mask);
+                    ca::set_background(&strip, &col);
                     let idx = ch.to_digit(10).map_or(0.0, f64::from);
                     ca::set_frame(&strip, rect(0.0, -idx * lh, w, lh * n));
                 });
                 ca::add(&clip, &strip);
                 ca::add(&self.root, &clip);
-                self.cols.push(Col { clip, strip, ch });
+                self.cols.push(Col { clip, strip, _mask: mask, ch });
                 cx += w;
             }
+            self.color = color;
         } else {
+            if color != self.color {
+                ca::no_actions(|| {
+                    for c in &self.cols {
+                        ca::set_background(&c.strip, &col);
+                    }
+                });
+                self.color = color;
+            }
             for (c, ch) in self.cols.iter_mut().zip(s.chars()) {
                 if ch == c.ch || !ch.is_ascii_digit() {
                     continue;
                 }
                 let (from, to) = (c.ch.to_digit(10).map_or(0.0, f64::from), f64::from(ch.to_digit(10).unwrap_or(0)));
-                let (w, h) = (dw, lh * 10.0);
-                ca::no_actions(|| ca::set_frame(&c.strip, rect(0.0, -to * lh, w, h)));
+                let h = lh * 10.0;
+                ca::no_actions(|| ca::set_frame(&c.strip, rect(0.0, -to * lh, dw, h)));
                 if animate {
                     // 位置是锚点（中心）：y = -idx*lh + h/2
                     ca::animate_at(&c.strip, "position.y", -from * lh + h / 2.0, -to * lh + h / 2.0, 0.28, 0.0, true);
@@ -748,7 +758,6 @@ impl Odo {
         }
         let total: f64 = self.width(s);
         ca::no_actions(|| ca::set_frame(&self.root, rect(x, y, total, lh)));
-        self.text = s.to_string();
     }
 
     pub fn hide(&self, h: bool) {
@@ -820,6 +829,8 @@ impl Touch {
 /// 菜单栏的一段：文字、字体、颜色（None = 系统菜单栏文字色）。
 pub struct MenuSeg {
     pub text: String,
+    /// 直接指定含这个字形的字体（✻ 在 Zapf Dingbats、盲文在 Apple Braille），省掉每次重绘的字体回退查找（D-039）。
+    pub named: Option<&'static str>,
     pub face: Face,
     pub size_delta: f64,
     pub weight: W,
@@ -832,9 +843,12 @@ pub fn menu_segments(style: Style, v: &crate::view::MenuVals, alert: Level, p: &
         Level::Crit => Some(p.brick),
         _ => None,
     };
-    let seg = |t: String, face, d, w, c| MenuSeg { text: t, face, size_delta: d, weight: w, color: c };
+    let seg = |t: String, face, d, w, c| MenuSeg { text: t, named: None, face, size_delta: d, weight: w, color: c };
     let dash = crate::format::DASH;
-    let mut out = vec![seg("✻ ".into(), Face::Sans, 0.0, W::Regular, Some(p.clay))];
+    let mut out = vec![
+        MenuSeg { named: Some("ZapfDingbatsITC"), ..seg("✻".into(), Face::Sans, -1.0, W::Regular, Some(p.clay)) },
+        seg(" ".into(), Face::Sans, 0.0, W::Regular, None),
+    ];
     let show_cpu = v.items.cpu || !v.items.temp;
     let show_temp = v.items.temp || !v.items.cpu;
     match style {
@@ -853,7 +867,8 @@ pub fn menu_segments(style: Style, v: &crate::view::MenuVals, alert: Level, p: &
             if show_cpu {
                 let bars = ['⣀', '⣄', '⣤', '⣦', '⣶', '⣷', '⣿'];
                 let b = v.cpu.map_or(' ', |c| bars[((c.clamp(0, 100) as usize) * 7 / 101).min(6)]);
-                out.push(seg(format!("{b} "), Face::Sans, 0.0, W::Regular, Some(warn.unwrap_or(p.clay))));
+                out.push(MenuSeg { named: Some("AppleBraille"), ..seg(b.to_string(), Face::Sans, 0.0, W::Regular, Some(warn.unwrap_or(p.clay))) });
+                out.push(seg(" ".into(), Face::Sans, 0.0, W::Regular, None));
                 out.push(seg(v.cpu.map_or(format!("{dash}%"), |c| format!("{c:>3}%")), Face::Digits, 0.0, W::Medium, warn));
             }
             if show_cpu && show_temp {
