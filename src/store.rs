@@ -1,4 +1,6 @@
-//! 快照：各指标最新值 + 最近 60 个点的环形历史。只在内存里。
+//! 快照：各指标最新值 + 最近 60 个点的环形历史（每点带采样时刻）。只在内存里。
+
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
@@ -73,12 +75,106 @@ impl<T: Copy + Serialize, const N: usize> Serialize for Ring<T, N> {
     }
 }
 
+/// 曲线的时间格：2 秒一格，60 格 = 最近 2 分钟（D-048）。
+pub const SLOT: Duration = Duration::from_secs(2);
+/// 相邻两点隔得比这更久（睡眠、锁屏、该项停采）就算断档：断档之前的点不再参与曲线和平均。
+/// 正常最长间隔是 10 秒刷新 × 低电量加倍 = 20 秒。
+pub const MAX_GAP: Duration = Duration::from_secs(25);
+
+/// 一个历史点：采样时刻 + 值。
+#[derive(Debug, Clone, Copy)]
+pub struct Pt {
+    pub at: Instant,
+    pub v: f32,
+}
+
+/// 一条带时间戳的历史。采样节奏会变（面板开 2 秒、关 3/5/10 秒、低电量加倍、暂停时不采），
+/// 所以“最近 N 秒”和曲线的横轴都按时刻算，不按点数算。
+#[derive(Debug, Clone, Default)]
+pub struct Track {
+    ring: Ring<Pt, HISTORY_LEN>,
+}
+
+impl Track {
+    pub fn push_at(&mut self, at: Instant, v: f32) {
+        self.ring.push(Pt { at, v });
+    }
+
+    /// 预览和测试用：接在上一个点后面一格（空的时候从现在起）。
+    pub fn push(&mut self, v: f32) {
+        let at = match self.ring.iter().last() {
+            Some(p) => p.at + SLOT,
+            None => Instant::now(),
+        };
+        self.push_at(at, v);
+    }
+
+    /// 原始值，从旧到新（不看时刻）。
+    pub fn iter(&self) -> impl Iterator<Item = f32> + '_ {
+        self.ring.iter().map(|p| p.v)
+    }
+
+    /// 最后一次断档之后的连续一段，从旧到新。
+    fn run(&self) -> Vec<Pt> {
+        let all: Vec<Pt> = self.ring.iter().collect();
+        let start = all
+            .windows(2)
+            .rposition(|w| w[1].at.saturating_duration_since(w[0].at) > MAX_GAP)
+            .map_or(0, |i| i + 1);
+        all[start..].to_vec()
+    }
+
+    /// 最新点往前 `window` 之内的值（含最新点），从旧到新；没有点时为空。
+    pub fn recent(&self, window: Duration) -> Vec<f32> {
+        let run = self.run();
+        let Some(last) = run.last() else {
+            return Vec::new();
+        };
+        run.iter()
+            .filter(|p| last.at.saturating_duration_since(p.at) <= window)
+            .map(|p| p.v)
+            .collect()
+    }
+
+    /// 均匀时间轴上的曲线：以最新点为右端，每 `SLOT` 一格，最多 `HISTORY_LEN` 格，从旧到新。
+    /// 每格取该时刻之前最近的一个点（采得慢时是阶梯）；早于第一个点的格不出。
+    pub fn series(&self) -> Vec<f32> {
+        let run = self.run();
+        let (Some(first), Some(last)) = (run.first(), run.last()) else {
+            return Vec::new();
+        };
+        let half = SLOT / 2;
+        let mut out = Vec::with_capacity(HISTORY_LEN);
+        let mut j = 0;
+        for k in (0..HISTORY_LEN as u32).rev() {
+            // 格子时刻 = last - k·SLOT；用“距最新点多久”比较，不做 Instant 减法（开机不久时会下溢）。
+            let back = SLOT * k;
+            if last.at.saturating_duration_since(first.at) + half < back {
+                continue;
+            }
+            while j + 1 < run.len()
+                && last.at.saturating_duration_since(run[j + 1].at) + half >= back
+            {
+                j += 1;
+            }
+            out.push(run[j].v);
+        }
+        out
+    }
+}
+
+impl Serialize for Track {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_seq(self.iter())
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct History {
-    pub cpu: Ring<f32, HISTORY_LEN>,
-    pub mem_used: Ring<f32, HISTORY_LEN>,
-    pub net_rx: Ring<f32, HISTORY_LEN>,
-    pub net_tx: Ring<f32, HISTORY_LEN>,
+    pub cpu: Track,
+    pub mem_used: Track,
+    pub net_rx: Track,
+    pub net_tx: Track,
 }
 
 /// 每一项为 None 表示没有值（未采集、只建立了基线，或读取失败）——界面显示“—”。
@@ -134,6 +230,60 @@ mod tests {
         assert_eq!(v.len(), HISTORY_LEN);
         assert_eq!(v[0], 1000 - HISTORY_LEN);
         assert_eq!(v[HISTORY_LEN - 1], 999);
+    }
+
+    #[test]
+    fn track_series_is_uniform_in_time() {
+        let t0 = Instant::now();
+        let at = |s: u64| t0 + Duration::from_secs(s);
+        // 面板关着 10 秒一采，然后打开 2 秒一采。
+        let mut t = Track::default();
+        t.push_at(at(0), 1.0);
+        t.push_at(at(10), 2.0);
+        t.push_at(at(12), 3.0);
+        t.push_at(at(14), 4.0);
+        // 0–8 秒 5 格沿用第一个点，然后 2、3、4。
+        assert_eq!(t.series(), [1.0, 1.0, 1.0, 1.0, 1.0, 2.0, 3.0, 4.0]);
+        assert_eq!(t.recent(Duration::from_secs(6)), [2.0, 3.0, 4.0]);
+        assert_eq!(t.recent(Duration::from_secs(3)), [3.0, 4.0]);
+        // 定时器抖动：早到或晚到不到半格，不丢点也不重复。
+        let mut j = Track::default();
+        for (ms, v) in [(0, 1.0), (1900, 2.0), (4100, 3.0), (6000, 4.0)] {
+            j.push_at(t0 + Duration::from_millis(ms), v);
+        }
+        assert_eq!(j.series(), [1.0, 2.0, 3.0, 4.0]);
+    }
+
+    #[test]
+    fn track_drops_everything_before_a_gap() {
+        let t0 = Instant::now();
+        let at = |s: u64| t0 + Duration::from_secs(s);
+        let mut t = Track::default();
+        t.push_at(at(0), 90.0);
+        t.push_at(at(2), 92.0);
+        // 睡了 10 分钟。
+        t.push_at(at(602), 5.0);
+        assert_eq!(t.series(), [5.0]);
+        assert_eq!(t.recent(Duration::from_secs(6)), [5.0]);
+        t.push_at(at(604), 6.0);
+        assert_eq!(t.series(), [5.0, 6.0]);
+        // 20 秒（10 秒刷新 + 低电量）不算断档。
+        t.push_at(at(624), 7.0);
+        assert_eq!(t.series().len(), 12);
+        assert!(Track::default().series().is_empty());
+        assert!(Track::default().recent(SLOT).is_empty());
+    }
+
+    #[test]
+    fn track_series_caps_at_history_len() {
+        let mut t = Track::default();
+        for i in 0..200 {
+            t.push(i as f32);
+        }
+        let s = t.series();
+        assert_eq!(s.len(), HISTORY_LEN);
+        assert_eq!(s[HISTORY_LEN - 1], 199.0);
+        assert_eq!(s[0], 140.0);
     }
 
     #[test]

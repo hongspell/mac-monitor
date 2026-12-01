@@ -1261,9 +1261,46 @@ pub fn detail_rows(
     for (i, (name, val)) in rows.iter().enumerate() {
         let cx = x + (i % cols) as f64 * (colw + gap);
         let ry = y + (i / cols) as f64 * row_h;
-        text(name, &k, p.ink2, cx, ry);
-        text_r(val, &v, p.ink, cx + colw, ry);
+        let vw = text_r(val, &v, p.ink, cx + colw, ry);
+        // 名称放不下（很长的卷名）就截断，不压到右边的数值上。
+        let name = fit(name, &k, colw - vw - DETAIL_MIN_GAP);
+        text(&name, &k, p.ink2, cx, ry);
     }
+}
+
+/// 按宽度截断：放不下时去掉末尾的字并加“…”。
+pub fn fit(s: &str, f: &NSFont, max_w: f64) -> String {
+    if text_w(s, f) <= max_w {
+        return s.to_string();
+    }
+    let mut chars: Vec<char> = s.chars().collect();
+    while chars.pop().is_some() {
+        let t: String = chars.iter().collect::<String>() + "…";
+        if text_w(&t, f) <= max_w {
+            return t;
+        }
+    }
+    String::new()
+}
+
+// ================= 共用：明细上面的小结（按宽度换行） =================
+
+fn summary_astr(s: &str, t: Tok) -> Retained<NSAttributedString> {
+    astr(s, &font(Face::Serif, 13.0, W::Regular), t)
+}
+
+/// 小结换行后比单行多出来的高度（一行放得下时是 0）。排版用它把明细块加高、把下面的行往下挪。
+pub fn detail_summary_extra(s: &str, w: f64) -> f64 {
+    let a = summary_astr(s, Tok(0, 1.0));
+    (text_h(&a, w) - text_h(&a, 10_000.0)).max(0.0)
+}
+
+/// 画小结（放不下就换行），返回多出来的高度。
+pub fn draw_detail_summary(s: &str, t: Tok, x: f64, y: f64, w: f64) -> f64 {
+    let a = summary_astr(s, t);
+    let h = text_h(&a, w);
+    text_box(&a, rect(x, y, w, h + 2.0));
+    (h - text_h(&a, 10_000.0)).max(0.0)
 }
 
 // ================= 共用：摘要的“依据”行（按宽度换行） =================

@@ -205,6 +205,24 @@ pub fn run(
                     render_view(&v, v.width(), v.height(), 16.0, pal, &path)?;
                     out.push(path);
                     v.set_expanded_basis(None, false);
+                    // 压力场景（D-048）：展开 CPU（英文小结要换行）；很长的卷名、网络暂时没值。
+                    v.set_expanded(Some(CardId::Cpu));
+                    let path = dir.join(format!("{}-panel-{pc}-{lc}-stress-cpu.png", style.name()));
+                    render_view(&v, v.width(), v.height(), 16.0, pal, &path)?;
+                    out.push(path);
+                    let mut hard = snap.clone();
+                    hard.network = None;
+                    if let Some(vol) = hard.volumes.as_mut().and_then(|v| v.first_mut()) {
+                        vol.name = "Backup of Macintosh HD - Data 2026 (external SSD)".into();
+                    }
+                    let _ = v.set_model(dash::dash(&hard, lang));
+                    v.set_expanded(Some(CardId::Disk));
+                    let path =
+                        dir.join(format!("{}-panel-{pc}-{lc}-stress-disk.png", style.name()));
+                    render_view(&v, v.width(), v.height(), 16.0, pal, &path)?;
+                    out.push(path);
+                    let _ = v.set_model(dash::dash(&snap, lang));
+                    v.set_expanded(None);
                 }
                 // 桌面窗口（默认：卡片 + 默认模块）
                 let d = DesktopView::new(mtm, style, Layout::Card, Mods::desk_default());

@@ -6,7 +6,7 @@
 
 One process, two places where work happens:
 
-- **Utility queue** (GCD, QoS utility): one dispatch timer drives the `Scheduler` (`src/scheduler.rs`), which decides which collectors are due given what is visible (menu bar only / desktop widget / open panel) and the refresh interval. The `Engine` (`src/engine.rs`) runs them, updates the `Snapshot` (latest values + 60-point history, `src/store.rs`), builds display models and sends them to the main thread **only when something visible changed**.
+- **Utility queue** (GCD, QoS utility): one dispatch timer drives the `Scheduler` (`src/scheduler.rs`), which decides which collectors are due given what is visible (menu bar only / desktop widget / open panel) and the refresh interval. The `Engine` (`src/engine.rs`) runs them, updates the `Snapshot` (latest values + 60-point timestamped history, `src/store.rs`), builds display models and sends them to the main thread **only when something visible changed**.
 - **Main thread**: AppKit. `src/ui/app.rs` owns the status item, the panel window, the desktop window and the settings menu, and applies updates.
 
 Collection pauses on display sleep, screen lock, user switch and system sleep (timer stretched to an hour); on resume, baselines are rebuilt so the first sample isn't a bogus delta.

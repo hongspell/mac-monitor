@@ -66,6 +66,8 @@ impl ProcessCollector {
     fn spawn() -> Result<Child, String> {
         Command::new("/bin/ps")
             .args(["-A", "-c", "-r", "-o", "pid=,pcpu=,rss=,comm="])
+            // 固定区域设置：逗号小数的区域（de_DE、fr_FR…）下 ps 输出 “26,5”，解析不了，整张表会是空的。
+            .env("LC_ALL", "C")
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())

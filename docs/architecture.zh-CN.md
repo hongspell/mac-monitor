@@ -6,7 +6,7 @@
 
 一个进程，两处干活：
 
-- **utility 队列**（GCD，QoS utility）：一个 dispatch 定时器驱动 `Scheduler`（`src/scheduler.rs`），按当前可见的部分（只有菜单栏 / 桌面窗口 / 面板打开）和刷新间隔决定哪些采集器到期；`Engine`（`src/engine.rs`）执行它们、更新 `Snapshot`（最新值 + 60 点历史，`src/store.rs`）、生成显示模型，**只在可见内容变化时**发给主线程。
+- **utility 队列**（GCD，QoS utility）：一个 dispatch 定时器驱动 `Scheduler`（`src/scheduler.rs`），按当前可见的部分（只有菜单栏 / 桌面窗口 / 面板打开）和刷新间隔决定哪些采集器到期；`Engine`（`src/engine.rs`）执行它们、更新 `Snapshot`（最新值 + 60 点带时间戳的历史，`src/store.rs`）、生成显示模型，**只在可见内容变化时**发给主线程。
 - **主线程**：AppKit。`src/ui/app.rs` 管菜单栏项、面板窗口、桌面窗口和设置菜单，并应用更新。
 
 显示器睡眠、锁屏、切换用户、系统睡眠时暂停采集（定时器拉长到 1 小时）；恢复时重建基线，第一轮不产生错误的差值。

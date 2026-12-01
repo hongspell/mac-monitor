@@ -24,6 +24,11 @@ impl Rect {
             && o.y + o.h <= self.y + self.h
     }
 
+    /// 点是否在矩形内（左、下边含，右、上边不含）。
+    pub fn contains_point(&self, x: f64, y: f64) -> bool {
+        x >= self.x && x < self.x + self.w && y >= self.y && y < self.y + self.h
+    }
+
     fn overlap(&self, o: &Rect) -> f64 {
         let w = (self.x + self.w).min(o.x + o.w) - self.x.max(o.x);
         let h = (self.y + self.h).min(o.y + o.h) - self.y.max(o.y);
@@ -61,6 +66,21 @@ pub fn keep_on_screen(win: Rect, screens: &[Rect]) -> (f64, f64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn point_picks_the_right_screen_when_stacked() {
+        // 外接屏摆在内屏正上方：两块屏的 x 范围重叠，只有 y 能区分。
+        let internal = Rect::new(0.0, 0.0, 1470.0, 956.0);
+        let above = Rect::new(-225.0, 956.0, 1920.0, 1080.0);
+        let item_on_external = (700.0, 956.0 + 1080.0 - 12.0);
+        let hit: Vec<bool> = [internal, above]
+            .iter()
+            .map(|s| s.contains_point(item_on_external.0, item_on_external.1))
+            .collect();
+        assert_eq!(hit, [false, true]);
+        assert!(internal.contains_point(700.0, 944.0));
+        assert!(!internal.contains_point(1470.0, 10.0), "右边不含");
+    }
 
     const MAIN: Rect = Rect {
         x: 0.0,

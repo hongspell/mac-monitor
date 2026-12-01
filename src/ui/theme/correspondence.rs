@@ -108,8 +108,10 @@ impl PanelRenderer for Panel {
             y += ROW_H;
             if ex_row == Some(i) {
                 let rows = row_card(m, i).map_or(&m.cpu.detail, |c| &c.detail);
-                let n = detail_lines(rows, W_PANEL - 2.0 * PAD - 20.0, 14.0);
-                let h = 10.0 + 22.0 + n as f64 * DROW + 8.0;
+                let dw = W_PANEL - 2.0 * PAD - 20.0;
+                let n = detail_lines(rows, dw, 14.0);
+                let extra = detail_summary_extra(&detail_summary(row_id(i), m), dw);
+                let h = 10.0 + 22.0 + extra + n as f64 * DROW + 8.0;
                 l.detail = Some((i, rect(PAD, y, W_PANEL - 2.0 * PAD, h)));
                 y += h + 4.0;
             }
@@ -296,18 +298,18 @@ impl PanelRenderer for Panel {
         if let Some((i, r)) = l.detail {
             glass(r, 6.0, c);
             let rows = row_card(m, i).map_or(&m.cpu.detail, |cd| &cd.detail);
-            text(
+            let extra = draw_detail_summary(
                 &detail_summary(row_id(i), m),
-                &font(Face::Serif, 13.0, W::Regular),
                 p.ink,
                 r.origin.x + 10.0,
                 r.origin.y + 9.0,
+                r.size.width - 20.0,
             );
             detail_rows(
                 rows,
                 c,
                 r.origin.x + 10.0,
-                r.origin.y + 32.0,
+                r.origin.y + 32.0 + extra,
                 r.size.width - 20.0,
                 DROW,
                 14.0,

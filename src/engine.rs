@@ -303,7 +303,10 @@ impl Engine {
             Job::Cpu => {
                 let r = self.cpu.sample();
                 if let Ok(Some(c)) = &r {
-                    self.snap.history.cpu.push(c.total as f32);
+                    self.snap
+                        .history
+                        .cpu
+                        .push_at(Instant::now(), c.total as f32);
                 }
                 match r {
                     Ok(Some(c)) => self.snap.cpu = Some(c),
@@ -319,7 +322,10 @@ impl Engine {
             }
             Job::Memory => match self.mem.sample() {
                 Ok(m) => {
-                    self.snap.history.mem_used.push(m.used as f32);
+                    self.snap
+                        .history
+                        .mem_used
+                        .push_at(Instant::now(), m.used as f32);
                     self.snap.memory = Some(m);
                 }
                 Err(e) => {
@@ -336,8 +342,9 @@ impl Engine {
             },
             Job::Network => match self.net.sample() {
                 Ok(Some(n)) => {
-                    self.snap.history.net_rx.push(n.rx_rate as f32);
-                    self.snap.history.net_tx.push(n.tx_rate as f32);
+                    let at = Instant::now();
+                    self.snap.history.net_rx.push_at(at, n.rx_rate as f32);
+                    self.snap.history.net_tx.push_at(at, n.tx_rate as f32);
                     self.snap.network = Some(n);
                 }
                 Ok(None) => baseline = true,
