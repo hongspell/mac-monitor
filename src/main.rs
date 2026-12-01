@@ -33,6 +33,8 @@ const USAGE: &str = "用法：
   mac-monitor --ui-open-panel                      界面模式，启动后自动打开详情面板（资源测量用）
   mac-monitor --ui-desktop-visible                 界面模式，把桌面窗口当作一直可见（资源测量用，最坏情况）
   mac-monitor --ui-all                             以上两项同时
+  mac-monitor --bench-material <A|B|C|D> <panel|desktop> <秒数>
+                                                   材质测量：按真实节奏显示面板或桌面窗口（喂模拟数据），到时间退出
   mac-monitor --login-item status|on|off           查询/设置登录时启动（与菜单项同一套代码；要从 .app 里运行）
   mac-monitor --render-preview <dir> [--theme instrument|field|correspondence|all] [--lang zh|en|all]
                                                    开发用：把各风格的面板和桌面窗口画成 PNG（屏幕外渲染，典型快照）";
@@ -69,6 +71,29 @@ fn main() -> ExitCode {
             }
         }
         Some("--dump-once") => dump_once(),
+        Some("--bench-material") if args.len() == 4 => {
+            let Some(secs) = args[3].parse::<u64>().ok().filter(|s| *s > 0) else {
+                eprintln!("{USAGE}");
+                return ExitCode::from(2);
+            };
+            let r = ui::bench(
+                || {
+                    let mut e = Engine::new();
+                    e.set_sink(Box::new(|_| {}));
+                    Runtime::start(e)
+                },
+                &args[1],
+                &args[2],
+                secs,
+            );
+            match r {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => {
+                    eprintln!("{e}");
+                    ExitCode::from(2)
+                }
+            }
+        }
         Some("--render-preview") if args.len() >= 2 => {
             let opt = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).map(String::as_str);
             match ui::preview::run(std::path::Path::new(&args[1]), opt("--theme"), opt("--lang")) {

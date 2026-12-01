@@ -386,6 +386,45 @@ pub fn desk(s: &Snapshot, l: Lang) -> DeskModel {
     }
 }
 
+/// 材质测量用：在典型快照上做第 `n` 次小幅随机变化（确定性的伪随机，不读传感器）。
+pub fn jitter_snapshot(n: u64) -> Snapshot {
+    let mut s = typical_snapshot();
+    let mut x = n.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+    let mut rnd = || {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        (x % 10_000) as f64 / 10_000.0 * 2.0 - 1.0
+    };
+    if let Some(c) = s.cpu.as_mut() {
+        c.total = (c.total + rnd() * 6.0).clamp(1.0, 100.0);
+        for u in c.cores.iter_mut() {
+            u.user = (u.user + rnd() * 8.0).clamp(0.0, 90.0);
+        }
+    }
+    let hist: Vec<f32> = s.history.cpu.iter().collect();
+    s.history.cpu = Default::default();
+    for (i, v) in hist.iter().enumerate() {
+        let k = (i as u64 + n) as usize % hist.len().max(1);
+        s.history.cpu.push(hist.get(k).copied().unwrap_or(*v));
+    }
+    if let Some(m) = s.memory.as_mut() {
+        m.used = (m.used as f64 * (1.0 + rnd() * 0.02)) as u64;
+    }
+    if let Some(net) = s.network.as_mut() {
+        net.rx_rate *= 1.0 + rnd() * 0.5;
+        net.tx_rate *= 1.0 + rnd() * 0.5;
+    }
+    if let Some(t) = s.thermal.as_mut() {
+        t.cpu_max += rnd() * 2.0;
+    }
+    if let Some(b) = s.battery.as_mut() {
+        b.percent -= (n % 7) as f64 * 0.2;
+    }
+    s.gpu = s.gpu.map(|g| (g + rnd() * 4.0).clamp(0.0, 100.0));
+    s
+}
+
 /// 预览用的典型快照（M4 Air 上一次空闲使用时的读数，取整）。
 pub fn typical_snapshot() -> Snapshot {
     use crate::sampler::battery::BatterySnap;

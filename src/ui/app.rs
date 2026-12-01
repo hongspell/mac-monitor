@@ -204,6 +204,8 @@ thread_local! {
     static APP: OnceCell<Retained<AppDelegate>> = const { OnceCell::new() };
     /// 资源测量用：把桌面窗口当作一直可见（采集和重绘都照常进行），得到最坏情况。
     static FORCE_DESKTOP_VISIBLE: Cell<bool> = const { Cell::new(false) };
+    /// --bench-material：(面板为真/桌面窗口为假, 秒数)。
+    static BENCH: Cell<Option<(bool, u64)>> = const { Cell::new(None) };
     static MEASURE: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -410,6 +412,7 @@ impl AppDelegate {
         let view = PanelView::new(mtm, self.style());
         let effect = super::vibrant(mtm, view.bounds(), 16.0);
         effect.addSubview(&view);
+        view.attach_underlay(&effect);
         let window = NSPanel::initWithContentRect_styleMask_backing_defer(
             NSPanel::alloc(mtm),
             view.bounds(),
@@ -460,6 +463,38 @@ impl AppDelegate {
             self.ivars().runtime.set_paused(pause::LOCKED, true);
         }
         style_cycle_if_requested();
+        if let Some((panel, secs)) = BENCH.with(|b| b.get()) {
+            self.start_bench(panel, secs);
+        }
+    }
+
+    /// 材质测量：停掉采集，按真实节奏（面板 2 秒、桌面窗口 3 秒）喂典型快照的小幅变化，触发真实动效；到时间退出。
+    fn start_bench(&self, panel: bool, secs: u64) {
+        self.ivars().runtime.set_paused(pause::LOCKED, true);
+        if panel && let Some(w) = self.ivars().desktop_window.get() {
+            w.orderOut(None);
+        }
+        let lang = self.lang();
+        let items = self.ivars().settings.get().menu;
+        fn tick(n: u64, panel: bool, lang: Lang, items: format::MenuItems) {
+            let s = crate::dash::jitter_snapshot(n);
+            let up = UiUpdate {
+                menu: Some((crate::view::menu_vals(&s, items), Alert::Normal)),
+                panel: panel.then(|| Box::new(crate::dash::dash(&s, lang))),
+                desktop: (!panel).then(|| crate::dash::desk(&s, lang)),
+            };
+            APP.with(|a| {
+                if let Some(d) = a.get() {
+                    d.apply(up);
+                }
+            });
+            let period = if panel { 2 } else { 3 };
+            let when = dispatch2::DispatchTime::try_from(std::time::Duration::from_secs(period));
+            let _ = dispatch2::DispatchQueue::main().after(when.unwrap_or(dispatch2::DispatchTime::NOW), move || tick(n + 1, panel, lang, items));
+        }
+        tick(0, panel, lang, items);
+        let when = dispatch2::DispatchTime::try_from(std::time::Duration::from_secs(secs + 2));
+        let _ = dispatch2::DispatchQueue::main().after(when.unwrap_or(dispatch2::DispatchTime::NOW), || std::process::exit(0));
     }
 
     /// 桌面窗口位置：给了 `origin` 就用它，否则保持当前位置；最后拉回屏幕可见区内。
@@ -484,6 +519,14 @@ impl AppDelegate {
         };
         let (x, y) = geometry::keep_on_screen(Rect::new(x, y, size.width, size.height), &screens);
         w.setFrameOrigin(NSPoint::new(x, y));
+        self.refresh_desk_material();
+    }
+
+    /// 桌面窗口的材质（方案 D 要按位置重新裁壁纸）。
+    fn refresh_desk_material(&self) {
+        if let (Some(v), Some(e)) = (self.ivars().desktop_view.get(), self.ivars().desktop_effect.get()) {
+            v.refresh_material(e);
+        }
     }
 
     fn set_editing(&self, on: bool) {
@@ -618,8 +661,9 @@ impl AppDelegate {
     fn observe_system_events(&self) {
         let ws = NSWorkspace::sharedWorkspace().notificationCenter();
         // SAFETY: 读取 AppKit 导出的通知名常量。
-        let names: [&NSNotificationName; 6] = unsafe {
+        let names: [&NSNotificationName; 7] = unsafe {
             [
+                objc2_app_kit::NSWorkspaceActiveSpaceDidChangeNotification,
                 NSWorkspaceWillSleepNotification,
                 NSWorkspaceDidWakeNotification,
                 NSWorkspaceScreensDidSleepNotification,
@@ -682,6 +726,11 @@ impl AppDelegate {
 
     fn on_system_event(&self, name: &str) {
         let rt = &self.ivars().runtime;
+        if name == "NSWorkspaceActiveSpaceDidChangeNotification" {
+            // 换了桌面空间：壁纸可能不同（材质方案 D）。
+            self.refresh_desk_material();
+            return;
+        }
         let (reason, on) = match name {
             "NSWorkspaceWillSleepNotification" => (pause::SYSTEM_SLEEP, true),
             "NSWorkspaceDidWakeNotification" => (pause::SYSTEM_SLEEP, false),
@@ -917,6 +966,20 @@ pub fn post_update(up: UiUpdate) {
 
 /// 进入界面模式；不返回。`open_panel`、`force_desktop` 只供资源测量：
 /// 启动后自动打开详情面板；把桌面窗口当作一直可见。
+/// `--bench-material <方案> <panel|desktop> <秒数>`。
+pub fn bench(runtime_factory: impl FnOnce() -> Runtime, scheme: &str, surface: &str, secs: u64) -> Result<(), String> {
+    let mat = theme::Material::parse(scheme).ok_or_else(|| format!("未知方案：{scheme}（A|B|C|D）"))?;
+    let panel = match surface {
+        "panel" => true,
+        "desktop" => false,
+        _ => return Err(format!("未知的面：{surface}（panel|desktop）")),
+    };
+    let _ = theme::BENCH_MATERIAL.set(mat);
+    BENCH.with(|b| b.set(Some((panel, secs))));
+    run(runtime_factory, panel, !panel);
+    Ok(())
+}
+
 pub fn run(runtime_factory: impl FnOnce() -> Runtime, open_panel: bool, force_desktop: bool) {
     FORCE_DESKTOP_VISIBLE.with(|f| f.set(force_desktop));
     MEASURE.with(|m| m.set(open_panel || force_desktop));

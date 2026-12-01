@@ -3,16 +3,23 @@
 mod app;
 mod ca;
 mod desktop;
+mod material;
 mod panel;
 pub mod preview;
 pub mod theme;
 
-pub use app::{post_update, run};
+pub use app::{bench, post_update, run};
 
 use objc2::MainThreadOnly;
 use objc2::rc::Retained;
 use objc2_app_kit::{NSAutoresizingMaskOptions, NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView};
 use objc2_foundation::{MainThreadMarker, NSRect};
+
+/// E：测量用，MACMON_FULL_REDRAW=1 时每次更新整体重绘（对照“只重绘变化的小区域”）。
+fn full_redraw() -> bool {
+    static V: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *V.get_or_init(|| std::env::var("MACMON_FULL_REDRAW").is_ok_and(|v| v == "1"))
+}
 
 /// 在视图的后备图层上建一个覆盖层（与视图同为左上原点），会动的图层都放在它里面。
 fn flipped_overlay(root: &ca::Layer, bounds: NSRect, scale: f64) -> Option<ca::Layer> {

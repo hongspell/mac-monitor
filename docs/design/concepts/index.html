@@ -22,10 +22,11 @@
 /* 色板：Claude 暖色 + 墨（结构）与陶（数据和智能体的声音） */
 .light {
   --paper: #FAF9F5; --card: #FFFFFF; --line: #E8E4DA;
-  --ink: #1F1E1D; --ink2: #6B6A63; --ink3: #A3A099; --track: #EFEBE3;
+  --ink: #1F1E1D; --ink2: #5C5B55; --ink3: #8E8B84; --track: #EFEBE3;
   --clay: #D97757; --amber: #C98A2B; --brick: #B5452E; --sage: #7D9A6B;
   --ink-a: 31,30,29;
   --mat: rgba(250,249,245,.70); --mat-solid: #F4F2EC; --mat-edge: rgba(255,255,255,.65);
+  --glass: rgba(255,255,255,.42); --glass-c: rgba(255,255,255,.20); --glass-b: rgba(255,255,255,.62); --glass-solid: #ECE9E2; --edge-t: rgba(255,255,255,.55); --edge-b: rgba(255,255,255,.06); --ishadow: rgba(80,60,30,.10); --glow: rgba(255,255,255,.55);
   --shadow: 0 24px 60px -18px rgba(60,40,20,.35), 0 2px 6px rgba(60,40,20,.08);
 }
 .dark {
@@ -34,6 +35,7 @@
   --clay: #E08A6B; --amber: #E0A24A; --brick: #D0644B; --sage: #93AE80;
   --ink-a: 236,234,228;
   --mat: rgba(31,30,29,.62); --mat-solid: #24231F; --mat-edge: rgba(255,255,255,.08);
+  --glass: rgba(0,0,0,.26); --glass-c: rgba(0,0,0,.14); --glass-b: rgba(0,0,0,.45); --glass-solid: #2C2B28; --edge-t: rgba(255,255,255,.12); --edge-b: rgba(255,255,255,.02); --ishadow: rgba(0,0,0,.35); --glow: rgba(20,19,18,.62);
   --shadow: 0 28px 70px -20px rgba(0,0,0,.7), 0 2px 8px rgba(0,0,0,.35);
 }
 * { box-sizing: border-box; }
@@ -60,6 +62,12 @@ body { font-family: var(--sans); background: #111; color: #eee; -webkit-font-smo
 
 /* ---------- 舞台：假壁纸 + 假菜单栏 ---------- */
 .stage { position: fixed; inset: 0; overflow: hidden; }
+.stage { --wall:
+    radial-gradient(60% 70% at 18% 22%, #f2a65a 0%, transparent 60%),
+    radial-gradient(55% 60% at 82% 18%, #5b8dd6 0%, transparent 62%),
+    radial-gradient(70% 70% at 70% 85%, #3f7f6e 0%, transparent 60%),
+    radial-gradient(60% 60% at 15% 90%, #b5476b 0%, transparent 60%),
+    linear-gradient(135deg, #2b2440, #1d3047); }
 .wall { position: absolute; inset: 0;
   background:
     radial-gradient(60% 70% at 18% 22%, #f2a65a 0%, transparent 60%),
@@ -90,6 +98,20 @@ body { font-family: var(--sans); background: #111; color: #eee; -webkit-font-smo
 @keyframes open { from { opacity: 0; transform: scale(.97) translateY(-4px); } }
 .desk { position: absolute; top: 64px; right: 44px; color: var(--ink); border-radius: 18px; overflow: hidden; }
 
+/* ===== 数据区的“第二层玻璃”（材质方案：A 半透明色调 + 渐变高光描边；B 再加混合模式；C 嵌套模糊；D 桌面窗口静态预模糊） ===== */
+.glass { position: relative; background: var(--glass); box-shadow: inset 0 1px 3px var(--ishadow); }
+.glass::before { content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none;
+  background: linear-gradient(180deg, var(--edge-t), var(--edge-b));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
+.mB .glass { background: transparent; }
+.mB .glass::after { content: ""; position: absolute; inset: 0; border-radius: inherit; z-index: -1; pointer-events: none; background: var(--glass-b); mix-blend-mode: soft-light; }
+.mC .glass { background: var(--glass-c); -webkit-backdrop-filter: blur(14px) saturate(1.5); backdrop-filter: blur(14px) saturate(1.5); }
+.rt .glass, .rt.mB .glass { background: var(--glass-solid); -webkit-backdrop-filter: none; backdrop-filter: none; }
+.rt .glass::after { display: none; }
+.mD .desk.mat { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--mat); isolation: isolate; }
+.mD .desk.mat::before { content: ""; position: absolute; inset: -40px; z-index: -1; background: var(--wall) fixed; filter: blur(30px) saturate(1.7); }
+.rt.mD .desk.mat::before { display: none; }
+
 /* 通用小件 */
 .star { display: inline-block; width: 1em; height: 1em; color: var(--clay); vertical-align: -0.12em; }
 .star svg { width: 100%; height: 100%; display: block; overflow: visible; }
@@ -117,7 +139,8 @@ body { font-family: var(--sans); background: #111; color: #eee; -webkit-font-smo
 .c1 .head .star { font-size: 18px; }
 .c1 .head .sp { flex: 1; }
 .c1 .head .more { font: 600 15px/1 var(--sans); color: var(--ink2); padding: 2px 4px; }
-.c1 .letter { margin: 12px 0 0; font: 400 16px/1.58 var(--serif); color: var(--ink); letter-spacing: .005em; text-wrap: pretty; }
+.c1 .summary { margin: 12px -12px 0; padding: 10px 12px 12px; border-radius: 6px; }
+.c1 .letter { margin: 0; font: 400 16px/1.58 var(--serif); color: var(--ink); letter-spacing: .005em; text-wrap: pretty; }
 .c1 .letter .n { font-family: var(--sans); font-variant-numeric: tabular-nums; font-weight: 600; color: var(--clay); }
 .c1 .letter .wg { display: inline-block; vertical-align: -0.08em; margin: 0 .2em 0 .15em; }
 .c1 .basis { margin-top: 8px; font: 11px/1.5 var(--mono); color: var(--ink3); }
@@ -129,7 +152,7 @@ body { font-family: var(--sans); background: #111; color: #eee; -webkit-font-smo
 .c1 .row .v small { font: 400 12px/1 var(--sans); color: var(--ink2); margin-left: 3px; }
 .c1 .row .g { align-self: center; }
 .c1 .row .note { grid-column: 2 / 4; margin-top: 3px; font: italic 400 12px/1.35 var(--serif); color: var(--ink2); }
-.c1 .row .more-d { grid-column: 1 / 4; margin-top: 8px; font: 400 13px/1.55 var(--serif); color: var(--ink); background: rgba(var(--ink-a),.035); border-radius: 8px; padding: 9px 11px; }
+.c1 .row .more-d { grid-column: 1 / 4; margin-top: 8px; font: 400 13px/1.55 var(--serif); color: var(--ink); border-radius: 6px; padding: 9px 11px; }
 .c1 .ps { margin-top: 8px; font: italic 400 13.5px/1.5 var(--serif); color: var(--ink2); }
 .c1 .ps b { font-style: normal; font-weight: 600; color: var(--ink); }
 .c1 .sign { margin-top: 6px; text-align: right; font: italic 400 13px/1 var(--serif); color: var(--ink3); }
@@ -151,7 +174,7 @@ body { font-family: var(--sans); background: #111; color: #eee; -webkit-font-smo
 /* ================= 概念 2：仪器 ================= */
 .c2 { --hair: rgba(var(--ink-a), .16); }
 .c2 .plate { position: relative; }
-.c2 .cell { position: relative; padding: 12px 14px 12px; border-right: 1px solid var(--hair); border-bottom: 1px solid var(--hair); }
+.c2 .cell { position: relative; padding: 12px 14px 12px; border-right: 1px solid var(--hair); border-bottom: 1px solid var(--hair); box-shadow: inset 0 1px 0 var(--edge-b), inset 1px 0 0 var(--edge-b); }
 .c2 .cell:last-child { border-right: 0; }
 .c2 .grid { display: grid; grid-template-columns: 1fr 1fr; }
 .c2 .grid .cell:nth-child(2n) { border-right: 0; }
@@ -162,7 +185,7 @@ body { font-family: var(--sans); background: #111; color: #eee; -webkit-font-smo
 .c2 .mid { margin-top: 8px; font: 300 24px/1 var(--mono); color: var(--ink); display: flex; align-items: baseline; white-space: nowrap; }
 .c2 .mid small { font: 400 10.5px/1 var(--mono); color: var(--ink2); margin-left: 3px; }
 .c2 .sub { margin-top: 6px; font: 400 10.5px/1.3 var(--mono); color: var(--ink2); letter-spacing: .02em; white-space: nowrap; }
-.c2 .display { margin: 12px; padding: 11px 13px 12px; border-radius: 9px; background: rgba(var(--ink-a), .05); box-shadow: inset 0 1px 2px rgba(0,0,0,.12), inset 0 0 0 1px rgba(var(--ink-a),.08); }
+.c2 .display { margin: 10px; padding: 11px 13px 12px; border-radius: 6px; }
 .c2 .display .t { display: flex; align-items: center; gap: 7px; font: 500 9.5px/1 var(--mono); letter-spacing: .12em; color: var(--ink3); }
 .c2 .display .t .star { font-size: 13px; }
 .c2 .display .t .lamp { margin-left: auto; width: 6px; height: 6px; border-radius: 50%; background: var(--sage); box-shadow: 0 0 0 2px rgba(var(--ink-a),.06); }
@@ -181,7 +204,7 @@ body { font-family: var(--sans); background: #111; color: #eee; -webkit-font-smo
 .c2 .led i { position: absolute; left: 0; right: 0; bottom: 0; background: var(--clay); transition: height .28s var(--spring), opacity .28s; }
 .c2 .ledk { display: flex; justify-content: space-between; margin-top: 4px; font: 9px/1 var(--mono); color: var(--ink3); letter-spacing: .1em; }
 .c2 .cell:hover .tag b { color: var(--clay); }
-.c2 .detail { padding: 10px 14px 12px; border-bottom: 1px solid var(--hair); font: 400 11px/1.7 var(--mono); color: var(--ink2); display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
+.c2 .detail { margin: 8px 10px; border-radius: 6px; padding: 10px 14px 12px; font: 400 11px/1.7 var(--mono); color: var(--ink2); display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
 .c2 .detail span b { float: right; color: var(--ink); font-weight: 400; }
 .c2 .detail .sum { grid-column: 1/3; font: italic 13px/1.5 var(--serif); color: var(--ink); margin-bottom: 4px; }
 .c2d { width: 284px; }
@@ -206,9 +229,10 @@ body { font-family: var(--sans); background: #111; color: #eee; -webkit-font-smo
 .c3 .field { position: relative; }
 .c3 .reg { position: absolute; border-radius: 10px; }
 .c3 .reg.on { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--clay) 55%, transparent); }
-.c3 .pill { position: absolute; left: 6px; top: 6px; padding: 6px 9px 7px; border-radius: 9px; background: color-mix(in srgb, var(--paper) 52%, transparent);
-  -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); box-shadow: 0 0 0 .5px rgba(var(--ink-a), .08); }
-.rt .c3 .pill { background: color-mix(in srgb, var(--paper) 90%, transparent); }
+.c3 .pill { position: absolute; left: 0; top: 0; padding: 12px 22px 16px 14px; border-radius: 40px;
+  background: radial-gradient(farthest-side at 42% 45%, var(--glow) 0%, var(--glow) 38%, transparent 100%); }
+.mC .c3 .pill { -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); -webkit-mask: radial-gradient(farthest-side at 42% 45%, #000 55%, transparent 100%); mask: radial-gradient(farthest-side at 42% 45%, #000 55%, transparent 100%); }
+.rt .c3 .pill { background: radial-gradient(farthest-side at 42% 45%, var(--glass-solid) 0%, var(--glass-solid) 45%, transparent 100%); }
 .c3 .pill .k { font: 500 10.5px/1 var(--sans); color: var(--ink2); letter-spacing: .05em; display: flex; align-items: center; gap: 5px; }
 .c3 .pill .v { margin-top: 5px; font: 400 22px/1 var(--mono); color: var(--ink); white-space: nowrap; }
 .c3 .pill .v small { font: 400 10.5px/1 var(--sans); color: var(--ink2); margin-left: 2px; }
@@ -235,7 +259,7 @@ body { font-family: var(--sans); background: #111; color: #eee; -webkit-font-smo
 .c3 .chip:hover .k { color: var(--clay); }
 .c3 .foot { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; padding: 0 4px; font: 400 12px/1 var(--sans); color: var(--ink2); }
 .c3 .foot b { color: var(--ink); font-weight: 500; }
-.c3 .detail { grid-column: 1/3; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--paper) 78%, transparent); font: 12px/1.7 var(--sans); color: var(--ink2); display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
+.c3 .detail { grid-column: 1/3; padding: 10px 12px; border-radius: 4px; font: 12px/1.7 var(--sans); color: var(--ink2); display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
 .c3 .detail b { float: right; color: var(--ink); font: 400 11.5px/1.7 var(--mono); }
 .c3 .detail .sum { grid-column: 1/3; font: italic 13px/1.5 var(--serif); color: var(--ink); }
 .c3d { width: 290px; height: 134px; position: relative; }
@@ -499,7 +523,7 @@ function plainHTML(tokens, wg) { return tokens.map(t => typeof t === "string" ? 
    状态
    ===================================================================== */
 const S = { concept: 1, theme: matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark", lang: "zh", view: "panel", rt: false, rm: false,
-  sim: false, scen: "calm", d: null, prev: null, loading: true, expanded: null, basis: false, insightKey: "", timer: null };
+  sim: false, scen: "calm", mat: "A", d: null, prev: null, loading: true, expanded: null, basis: false, insightKey: "", timer: null };
 const L = () => T[S.lang];
 
 /* =====================================================================
@@ -512,12 +536,12 @@ const C1 = {
       <div style="margin-top:16px"><span class="skel" style="height:14px;width:92%"></span><span class="skel" style="height:14px;width:80%;margin-top:9px"></span><span class="skel" style="height:14px;width:56%;margin-top:9px"></span></div>
       <div class="rule"></div>${[1,2,3,4,5,6,7].map(() => `<div class="row"><span class="skel" style="height:9px;width:44px"></span><span class="skel" style="height:20px;width:90px"></span><span class="skel" style="height:9px;width:84px"></span></div>`).join("")}</div></div>`;
     const ins = insight(d, S.lang);
-    const rows = this.rows(d).map(r => `<div class="row press" data-x="${r.id}"><span class="k">${r.k}</span><span class="v" data-v="${r.id}">${odoHTML(r.v)}<small>${r.u}</small></span><span class="g" data-g="${r.id}">${r.g}</span><span class="note" data-n="${r.id}">${r.note}</span>${S.expanded === r.id ? `<div class="more-d fold">${r.more}</div>` : ""}</div>`).join("");
+    const rows = this.rows(d).map(r => `<div class="row press" data-x="${r.id}"><span class="k">${r.k}</span><span class="v" data-v="${r.id}">${odoHTML(r.v)}<small>${r.u}</small></span><span class="g" data-g="${r.id}">${r.g}</span><span class="note" data-n="${r.id}">${r.note}</span>${S.expanded === r.id ? `<div class="more-d glass fold">${r.more}</div>` : ""}</div>`).join("");
     const top = d.procs[0];
     return `<div class="c1"><div class="sheet">
       <div class="head">${star("s-main")} <span>${t.fromMac.toUpperCase()} · ${t.now.toUpperCase()}</span><span class="sp"></span><span class="more press" title="设置">⋯</span></div>
-      <p class="letter stream press" data-letter>${streamHTML(ins.tokens, true)}</p>
-      ${S.basis ? `<div class="basis fold">${t.basis} · ${ins.basis}</div>` : ""}
+      <div class="summary glass"><p class="letter stream press" data-letter>${streamHTML(ins.tokens, true)}</p>
+      ${S.basis ? `<div class="basis fold">${t.basis} · ${ins.basis}</div>` : ""}</div>
       <div class="rule"></div>${rows}
       <div class="ps press" data-x="proc">${t.ps} ${zh ? `<b>${top[0]}</b> 用得最多：${top[1].toFixed(1)}% CPU，${mem(top[2])} 内存。` : `<b>${top[0]}</b> is busiest: ${top[1].toFixed(1)}% CPU, ${mem(top[2])}.`}</div>
       ${S.expanded === "proc" ? `<div class="c1-procs fold" style="margin-top:8px;font:11.5px/1.75 var(--mono);color:var(--ink2)">${d.procs.map(p => `<div style="display:flex;justify-content:space-between"><span>${p[0]}</span><span>${p[1].toFixed(1)}%  ${mem(p[2]).padStart(8)}</span></div>`).join("")}</div>` : ""}
@@ -575,17 +599,17 @@ const C2 = {
       { id: "gpu", tag: ["GPU", "07"], v: pct(d.gpu), u: "%", viz: `<div style="margin-top:9px">${ruler(d.gpu / 100, 132, 34)}</div>`, sub: `${t.power} ${d.pw.toFixed(1)} W`, more: [[t.watts, d.pw.toFixed(1) + " W"]] },
     ]; },
   panel(d) { const t = L();
-    if (S.loading) return `<div class="c2"><div class="display"><div class="t">${star()} STATUS / 00</div><span class="skel" style="height:13px;width:90%;margin-top:10px"></span><span class="skel" style="height:13px;width:62%;margin-top:7px"></span></div>
+    if (S.loading) return `<div class="c2"><div class="display glass"><div class="t">${star()} STATUS / 00</div><span class="skel" style="height:13px;width:90%;margin-top:10px"></span><span class="skel" style="height:13px;width:62%;margin-top:7px"></span></div>
       <div class="cell" style="border-right:0;border-top:1px solid var(--hair)"><div class="tag">CPU <b>01</b></div><span class="skel" style="height:36px;width:120px;margin-top:10px"></span></div>
       <div class="grid">${[1,2,3,4,5,6].map(() => `<div class="cell"><div class="tag"><span class="skel" style="height:8px;width:50px"></span></div><span class="skel" style="height:22px;width:70px;margin-top:10px"></span></div>`).join("")}</div></div>`;
     const ins = insight(d, S.lang); const pa = d.p.reduce((a, b) => a + b) / 4, ea = d.e.reduce((a, b) => a + b) / 6;
     const cells = this.cells(d);
     let grid = "";
     for (let i = 0; i < cells.length; i += 2) { grid += cells.slice(i, i + 2).map(c => `<div class="cell press" data-x="${c.id}"><div class="tag">${c.tag[0]} <b>${c.tag[1]}</b></div><div class="mid" data-v="${c.id}">${odoHTML(c.v)}<small>${c.u}</small></div>${c.viz}<div class="sub" data-s="${c.id}">${c.sub}</div></div>`).join("");
-      const ex = cells.slice(i, i + 2).find(c => c.id === S.expanded); if (ex) grid += `<div class="detail fold" style="grid-column:1/3">${this.sum(ex.id, d)}${ex.more.map(m => `<span>${m[0]}<b>${m[1]}</b></span>`).join("")}</div>`; }
+      const ex = cells.slice(i, i + 2).find(c => c.id === S.expanded); if (ex) grid += `<div class="detail glass fold" style="grid-column:1/3">${this.sum(ex.id, d)}${ex.more.map(m => `<span>${m[0]}<b>${m[1]}</b></span>`).join("")}</div>`; }
     const top = d.procs[0];
     return `<div class="c2"><div class="plate">
-      <div class="display press" data-letter-wrap><div class="t">${star("s-main")} STATUS / 00 <span class="lamp" style="background:${["var(--sage)", "var(--clay)", "var(--amber)", "var(--brick)"][ins.level]}"></span></div>
+      <div class="display glass press" data-letter-wrap><div class="t">${star("s-main")} STATUS / 00 <span class="lamp" style="background:${["var(--sage)", "var(--clay)", "var(--amber)", "var(--brick)"][ins.level]}"></span></div>
         <p class="stream" data-letter>${streamHTML(ins.tokens, false)}</p>${S.basis ? `<div class="basis fold">${ins.basis}</div>` : ""}</div>
       <div class="cell press" data-x="cpu" style="border-right:0;border-top:1px solid var(--hair)"><div class="tag">CPU <b>01</b></div>
         <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:12px">
@@ -593,10 +617,10 @@ const C2 = {
           <div style="flex:1;max-width:170px"><div class="leds" data-leds>${this.leds(d)}</div><div class="ledk"><span>P ${pct(pa)}</span><span>E ${pct(ea)}</span></div></div></div>
         <div style="margin-top:12px" data-rul>${ruler(d.cpu / 100, 310, 51)}</div>
         <div class="ledk" style="margin-top:2px"><span>0</span><span>25</span><span>50</span><span>75</span><span>100</span></div></div>
-      ${S.expanded === "cpu" ? `<div class="detail fold">${this.sum("cpu", d)}<span>${t.user}<b>${pct(d.user)}%</b></span><span>${t.sys}<b>${pct(d.sys)}%</b></span><span>${t.load}<b>${d.load.map(x => x.toFixed(2)).join(" ")}</b></span></div>` : ""}
+      ${S.expanded === "cpu" ? `<div class="detail glass fold">${this.sum("cpu", d)}<span>${t.user}<b>${pct(d.user)}%</b></span><span>${t.sys}<b>${pct(d.sys)}%</b></span><span>${t.load}<b>${d.load.map(x => x.toFixed(2)).join(" ")}</b></span></div>` : ""}
       <div class="grid" style="border-top:1px solid var(--hair)">${grid}</div>
       <div class="foot press" data-x="proc"><span style="letter-spacing:.12em;color:var(--ink3)">PROC / 08</span><b>${top[0].toUpperCase()}</b><span data-pc>${top[1].toFixed(1)}%</span><span>${mem(top[2])}</span><span class="more">⋯</span></div>
-      ${S.expanded === "proc" ? `<div class="detail fold" style="grid-template-columns:1fr;border-top:1px solid var(--hair)">${d.procs.map(p => `<span>${p[0]}<b>${p[1].toFixed(1)}%  ${mem(p[2])}</b></span>`).join("")}</div>` : ""}
+      ${S.expanded === "proc" ? `<div class="detail glass fold" style="grid-template-columns:1fr">${d.procs.map(p => `<span>${p[0]}<b>${p[1].toFixed(1)}%  ${mem(p[2])}</b></span>`).join("")}</div>` : ""}
     </div></div>`; },
   sum(id, d) { const zh = S.lang === "zh"; const m = {
       cpu: zh ? "性能核在干大部分的活，能效核还很空。" : "The P-cores are carrying the load; the E-cores have room to spare.",
@@ -662,12 +686,12 @@ const C3 = {
     const regs = this.REG.map(([id, x, y, w, h]) => { const r = R[id];
       return `<div class="reg press ${ex === id ? "on" : ""}" data-x="${id}" data-reg="${id}" style="left:${x - 14}px;top:${y}px;width:${w}px;height:${h}px">
         <div class="pill"><div class="k">${r.k}</div><div class="v ${levelCls(r.lv || 0)}" data-v="${id}">${odoHTML(r.v)}<small>${r.u}</small></div><div class="s" data-s="${id}">${r.s}</div></div></div>`; }).join("");
-    const det = ex ? `<div class="detail fold"><div class="sum">${C2.sum(ex, d).replace(/<\/?div[^>]*>/g, "")}</div>${R[ex].more.map(m => `<span>${m[0]}<b>${m[1]}</b></span>`).join("")}</div>` : "";
+    const det = ex ? `<div class="detail glass fold"><div class="sum">${C2.sum(ex, d).replace(/<\/?div[^>]*>/g, "")}</div>${R[ex].more.map(m => `<span>${m[0]}<b>${m[1]}</b></span>`).join("")}</div>` : "";
     return `<div class="c3"><canvas data-field></canvas><div class="layer">
       <div class="mind press" data-letter-wrap>${star("s-main")}<div><p class="stream" data-letter>${streamHTML(ins.tokens, false)}</p>${S.basis ? `<div class="basis fold">${ins.basis}</div>` : ""}</div></div>
       <div class="field" style="height:424px">${regs}</div>${det}
       <div class="foot press" data-x="proc"><span>${t.proc} · <b>${top[0]}</b> <span data-pc>${top[1].toFixed(1)}%</span></span><span style="font:600 14px/1 var(--sans)">⋯</span></div>
-      ${S.expanded === "proc" ? `<div class="detail fold" style="margin-top:8px;grid-template-columns:1fr">${d.procs.map(p => `<span>${p[0]}<b>${p[1].toFixed(1)}%  ${mem(p[2])}</b></span>`).join("")}</div>` : ""}
+      ${S.expanded === "proc" ? `<div class="detail glass fold" style="margin-top:8px;grid-template-columns:1fr">${d.procs.map(p => `<span>${p[0]}<b>${p[1].toFixed(1)}%  ${mem(p[2])}</b></span>`).join("")}</div>` : ""}
     </div></div>`; },
   update(d) { const root = document.querySelector(".c3:not(.c3d)"); if (!root) return; const ins = insight(d, S.lang); const R = this.regs(d);
     for (const id in R) { setOdo(root.querySelector(`[data-v="${id}"] .odo`), R[id].v); const s = root.querySelector(`[data-s="${id}"]`); if (s) s.textContent = R[id].s; }
@@ -735,7 +759,7 @@ function think() { if (S.rm) return; document.querySelectorAll(".s-main").forEac
 function stage() {
   const C = CONCEPTS[S.concept], d = S.d, t = L();
   const root = document.getElementById("stage");
-  root.className = `stage ${S.theme}${S.rt ? " rt" : ""}${S.rm ? " rm" : ""}`;
+  root.className = `stage ${S.theme}${S.rt ? " rt" : ""}${S.rm ? " rm" : ""} m${S.mat}`;
   document.body.className = S.theme;
   const mbItem = `<span class="item on">${C.menubar()[0]}</span>`;
   const menubar = `<div class="menubar"><span style="width:14px;height:14px;border-radius:50%;background:var(--ink);opacity:.85"></span><span class="app">Finder</span><span>${S.lang === "zh" ? "文件" : "File"}</span><span>${S.lang === "zh" ? "编辑" : "Edit"}</span><span>${S.lang === "zh" ? "显示" : "View"}</span><span class="sp"></span>
@@ -772,6 +796,7 @@ function bar() {
     seg("theme", [["dark", zh ? "深色" : "Dark"], ["light", zh ? "浅色" : "Light"]]) +
     seg("lang", [["zh", "中文"], ["en", "English"]]) +
     `<span class="lbl">${zh ? "场景" : "Scenario"}</span>` + seg("scen", [["calm", zh ? "平静" : "Calm"], ["busy", zh ? "编译中" : "Building"], ["tight", zh ? "内存紧张" : "Low memory"], ["hot", zh ? "过热" : "Hot"]]) +
+ `<span class="lbl">${zh ? "材质" : "Material"}</span>` + seg("mat", [["A", "A 色调"], ["B", "B 混合"], ["C", "C 叠模糊"], ["D", "D 桌面预模糊"]]) +
     `<label class="tog"><input type="checkbox" id="sim" ${S.sim ? "checked" : ""}> ${zh ? "模拟数据更新（每 2 秒）" : "Simulate updates (2 s)"}</label>` +
     `<button class="seg" id="once" style="all:unset;cursor:pointer;padding:4px 9px;border-radius:7px;background:rgba(255,255,255,.08)">${zh ? "跳一次" : "Tick once"}</button>` +
     `<label class="tog"><input type="checkbox" id="rt" ${S.rt ? "checked" : ""}> ${zh ? "降低透明度" : "Reduce transparency"}</label>` +

@@ -38,6 +38,7 @@ pub struct Ivars {
     renderer: RefCell<Box<dyn DeskRenderer>>,
     overlay: RefCell<Option<Layer>>,
     palette: Cell<&'static theme::Palette>,
+    underlay: RefCell<Option<super::material::Underlay>>,
 }
 
 define_class!(
@@ -96,6 +97,7 @@ impl DesktopView {
             renderer: RefCell::new(renderer),
             overlay: RefCell::new(None),
             palette: Cell::new(&theme::DARK),
+            underlay: RefCell::new(None),
         });
         // SAFETY: NSView 的 initWithFrame: 签名正确。
         let v: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: frame] };
@@ -118,6 +120,8 @@ impl DesktopView {
             p: self.ivars().palette.get(),
             motion,
             scale: self.window().map_or(2.0, |w| w.backingScaleFactor()),
+            mat: theme::material(true),
+            opaque: theme::reduce_transparency(),
         }
     }
 
@@ -165,7 +169,7 @@ impl DesktopView {
         let motion = visible && super::panel::motion::desk_anim() && !super::panel::reduce_motion();
         let c = self.ctx(motion);
         let lang_changed = old.lang != self.ivars().model.borrow().lang;
-        let rects = if lang_changed { None } else { self.ivars().renderer.borrow().dirty(&old, &self.ivars().model.borrow()) };
+        let rects = if lang_changed || super::full_redraw() { None } else { self.ivars().renderer.borrow().dirty(&old, &self.ivars().model.borrow()) };
         match rects {
             Some(v) => {
                 for r in v {
@@ -184,6 +188,30 @@ impl DesktopView {
         self.setNeedsDisplay(true);
     }
 
+    /// 放进外层毛玻璃之后调用：建衬底（材质方案 D 的静态壁纸背景）。
+    pub fn attach_underlay(&self, outer: &NSView) {
+        *self.ivars().underlay.borrow_mut() = Some(super::material::Underlay::new(self.mtm(), outer, self));
+    }
+
+    /// 重算材质：D 方案在窗口位置、屏幕、桌面空间、壁纸可能变化时调用；失败（动态壁纸等）回退 A。
+    pub fn refresh_material(&self, effect: &NSVisualEffectView) {
+        let Some(w) = self.window() else { return };
+        let mat = theme::material(true);
+        let opaque = theme::reduce_transparency();
+        let mut ok = false;
+        if let Some(u) = self.ivars().underlay.borrow_mut().as_mut() {
+            if mat == theme::Material::D && !opaque {
+                if let Some(screen) = w.screen() {
+                    ok = u.set_wallpaper(w.frame(), &screen);
+                }
+            } else {
+                u.clear_wallpaper();
+            }
+        }
+        super::material::outer_state(effect, mat, ok);
+        crate::log::trace(&format!("desktop material {:?} wallpaper_ok={ok}", mat));
+    }
+
     pub fn set_editing(&self, on: bool) {
         self.ivars().editing.set(on);
         self.setNeedsDisplay(true);
@@ -195,6 +223,7 @@ pub fn create(mtm: MainThreadMarker, style: Style) -> (Retained<NSWindow>, Retai
     let view = DesktopView::new(mtm, style);
     let effect = super::vibrant(mtm, view.bounds(), 18.0);
     effect.addSubview(&view);
+    view.attach_underlay(&effect);
     // SAFETY: 标准的 NSWindow 初始化。
     let window = unsafe {
         NSWindow::initWithContentRect_styleMask_backing_defer(

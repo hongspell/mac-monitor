@@ -56,6 +56,11 @@ fn ps_text(m: &DashModel) -> String {
     }
 }
 
+/// 摘要区的一层极淡的同材质底：离面板边 10，圆角 6（与外层 16 同心）。
+fn summary_glass(l: &Lay) -> NSRect {
+    rect(10.0, l.voice.origin.y - 10.0, W_PANEL - 20.0, l.rule_y - 6.0 - (l.voice.origin.y - 10.0))
+}
+
 impl PanelRenderer for Panel {
     fn width(&self) -> f64 {
         W_PANEL
@@ -102,7 +107,8 @@ impl PanelRenderer for Panel {
     fn draw(&self, m: &DashModel, _ex: Option<CardId>, basis: bool, c: &Ctx) {
         let p = c.p;
         let l = &self.l;
-        fill(rect(0.0, 0.0, W_PANEL, l.h), 16.0, p.tint);
+        panel_base(rect(0.0, 0.0, W_PANEL, l.h), 16.0, c);
+        glass(summary_glass(l), 6.0, c);
         let head = format!("{} · {}", t(m.lang, Key::FromMac), if m.lang == crate::i18n::Lang::Zh { "刚刚" } else { "just now" });
         text(&head.to_uppercase(), &font(Face::Sans, 10.5, W::Medium), p.ink3, PAD + 24.0, 20.0);
         text_r("⋯", &font(Face::Sans, 15.0, W::Semibold), p.ink2, W_PANEL - PAD, 16.0);
@@ -173,7 +179,7 @@ impl PanelRenderer for Panel {
             }
         }
         if let Some((i, r)) = l.detail {
-            fill(r, 8.0, p.inka(0.035));
+            glass(r, 6.0, c);
             let rows = row_card(m, i).map_or(&m.cpu.detail, |cd| &cd.detail);
             text(&detail_summary(row_id(i), m), &font(Face::Serif, 13.0, W::Regular), p.ink, r.origin.x + 10.0, r.origin.y + 9.0);
             detail_rows(rows, c, r.origin.x + 10.0, r.origin.y + 32.0, r.size.width - 20.0, DROW, 14.0);
@@ -280,6 +286,14 @@ impl PanelRenderer for Panel {
         }
     }
 
+    fn glass_rects(&self) -> Vec<(NSRect, f64)> {
+        let mut v = vec![(summary_glass(&self.l), 6.0)];
+        if let Some((_, r)) = self.l.detail {
+            v.push((r, 6.0));
+        }
+        v
+    }
+
     fn opened(&mut self, _m: &DashModel, c: &Ctx) {
         if let Some((star, voice, _)) = &self.parts
             && c.motion
@@ -314,7 +328,7 @@ impl DeskRenderer for Desk {
     fn draw(&self, m: &DeskModel, editing: bool, c: &Ctx) {
         let p = c.p;
         let r = rect(0.0, 0.0, DESK.width, DESK.height);
-        fill(r, 18.0, p.tint);
+        panel_base(r, 18.0, c);
         if editing {
             stroke(r, 18.0, 2.0, p.clay);
         }
