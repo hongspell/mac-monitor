@@ -229,3 +229,23 @@ ps 自己约 20–30 ms CPU，算在 ps 进程上，不在本进程。读输出�
   `--render-preview <dir>`：不建窗口，`cacheDisplayInRect:toBitmapImageRep:` 画到 2x 位图再存 PNG，不需要屏幕录制权限。
 - objc2-app-kit 多开特性 NSGradient、NSShadow、NSBitmapImageRep、NSImageRep、NSAffineTransform；objc2-foundation 多开 NSData、NSAffineTransform。没加新 crate。
 - 第一段不改实时界面（app.rs、panel.rs、desktop.rs 未动），等用户审核规范后第二段再接入。
+
+## D-036 2026-12-01 界面改版第二段：实现、动效取舍、实测
+用户审核通过规范（第 9 节取舍全部同意），另改 4 处：网络卡曲线挪到右侧垂直居中（56×32，带面积和柔光）；
+桌面窗口 4 列等宽、下载用紧凑单位（`1.2M/s`，`format::rate_compact`）、宽度 236→248；桌面窗口常驻 1 pt 渐变细描边（α0.35，静态）；
+核心数运行时读取（有单元测试 `core_groups_from_runtime_kinds`）。
+实现：
+- 显示模型换成 `dash::DashModel` / `DeskModel`（engine 直接生成），旧的 PanelModel/DesktopModel 删除；view.rs 只留告警、名称、菜单栏文字、进程行。
+- Core Animation 不引入 objc2-quartz-core：`src/ui/ca.rs` 按类名 + msg_send 调 CALayer/CAShapeLayer/CAGradientLayer/CABasicAnimation/CATransition/CATransaction。
+- 会动的图形都在无后备缓冲的图层里（`src/ui/live.rs`）：曲线（形状层遮罩的渐变层）、环形弧（锥形渐变 + 环形遮罩，strokeEnd）、细条填充（渐变层 frame）。
+  静态绘制（dash_draw，live = true）只画轨道和文字。锥形渐变的接缝放在 12 点钟逆时针 10° 处，避开弧线起点圆头。
+- 面板和桌面视图显式 layer-backed 后，后备图层默认变成 16 位浮点（sample 里看到 ARGB16F 合成）；给后备图层设 contentsFormat = RGBA8，延续 D-026。
+- 菜单栏：`CPU 12% · 48°`，“CPU”小一号次要色，数字 SF Mono medium，“·”三级色；只显示温度时是 `48°`。补齐改用普通空格（等宽字体里同宽）。
+- “选项…”按钮去掉，设置菜单从进程条右端“⋯”弹出；点卡片展开/收起（手风琴），面板关闭时恢复折叠；悬停高亮。
+- 智能摘要太长时从后往前去掉片段（片段已按严重程度排序）。
+- 开发工具：`MACMON_SNAPSHOT=<png>`（面板打开后用 CALayer renderInContext: 存图层树，不需要屏幕录制权限）、`MACMON_APPEARANCE`、
+  `MACMON_NO_FADE`、`MACMON_NO_BREATHE`。
+动效取舍（锁屏测量，见 spec 5.1）：A3 面板交叉淡化去掉（峰值 30.1 MB 超预算，常驻 +3.5 MB）；A8 展开淡化同理去掉；
+A4/A5 改为图层动画承担数值过渡；A1、A6、A7、A9、B1 保留。毛玻璃没有用（条件无法在亮屏下验证，纯色方案峰值已贴近 30 MB）。
+测量条件：第二段全程屏幕锁着、显示器关着（pmset：09:41:20 显示器关），按 D-027 用 `--ui-desktop-visible` / `--ui-all` 测最坏情况；
+D-034 那类只在亮屏解锁时出现的图形内存问题、A7 的 WindowServer 增量、减少动态效果、点击/悬停交互都没法验证，标“未验证（锁屏）”。

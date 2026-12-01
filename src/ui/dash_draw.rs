@@ -38,7 +38,7 @@ fn stroke(r: NSRect, radius: f64, width: f64, t: Tok) {
     p.stroke();
 }
 
-fn lerp(a: Tok, b: Tok, t: f64) -> Retained<NSColor> {
+pub fn lerp(a: Tok, b: Tok, t: f64) -> Retained<NSColor> {
     let ch = |c: u32, s: u32| f64::from((c >> s) & 0xff) / 255.0;
     let mix = |s: u32| ch(a.0, s) + (ch(b.0, s) - ch(a.0, s)) * t;
     NSColor::colorWithSRGBRed_green_blue_alpha(mix(16), mix(8), mix(0), a.1 + (b.1 - a.1) * t)
@@ -167,7 +167,7 @@ fn bar(x: f64, y: f64, w: f64, frac: f32, p: &Palette, level: Option<Tok>) {
 }
 
 /// 平滑曲线（Catmull-Rom 转三次贝塞尔）上的点。
-fn spark_points(v: &[f32], x: f64, y: f64, w: f64, h: f64) -> Vec<NSPoint> {
+pub fn spark_points(v: &[f32], x: f64, y: f64, w: f64, h: f64) -> Vec<NSPoint> {
     let n = crate::store::HISTORY_LEN as f64 - 1.0;
     let step = w / n;
     let x0 = x + w - step * (v.len() as f64 - 1.0);
@@ -177,7 +177,7 @@ fn spark_points(v: &[f32], x: f64, y: f64, w: f64, h: f64) -> Vec<NSPoint> {
         .collect()
 }
 
-fn curve_to(path: &NSBezierPath, pts: &[NSPoint], i: usize) {
+pub fn curve_to(path: &NSBezierPath, pts: &[NSPoint], i: usize) {
     let p0 = pts[i.saturating_sub(1)];
     let p1 = pts[i];
     let p2 = pts[i + 1];
@@ -251,7 +251,7 @@ fn inner_w() -> f64 {
     PANEL_W - 2.0 * OUTER
 }
 
-fn tile_id(i: usize) -> CardId {
+pub fn tile_id(i: usize) -> CardId {
     [CardId::Memory, CardId::Temp, CardId::Net, CardId::Disk, CardId::Battery, CardId::Gpu][i]
 }
 
@@ -259,54 +259,98 @@ fn detail_h(rows: usize) -> f64 {
     if rows == 0 { 0.0 } else { CARD_PAD * 2.0 + rows.div_ceil(2) as f64 * DETAIL_ROW }
 }
 
-/// 面板高度（与绘制同一套布局）。
-pub fn panel_height(m: &DashModel, expanded: Option<CardId>) -> f64 {
-    let mut h = OUTER + SUMMARY_H + GAP + CPU_H + GAP + 3.0 * TILE_H + 2.0 * GAP + GAP + FOOT_H + OUTER;
-    match expanded {
-        Some(CardId::Cpu) => h += detail_h(m.cpu.detail.len() * 2) - CARD_PAD + 2.0,
-        Some(CardId::Procs) => h += m.procs.len().saturating_sub(1) as f64 * DETAIL_ROW + 6.0,
-        Some(id) => {
-            if let Some(i) = (0..6).find(|i| tile_id(*i) == id) {
-                h += GAP + detail_h(m.cards[i].detail.len());
-            }
-        }
-        None => {}
-    }
-    h.min(PANEL_MAX_H)
+/// 面板布局：各区域的矩形（与绘制、点击判断、局部重绘共用）。
+#[derive(Clone, Copy, PartialEq)]
+pub struct Layout {
+    pub h: f64,
+    pub summary: NSRect,
+    pub cpu: NSRect,
+    /// CPU 曲线的区域（实时界面里由图层画）。
+    pub cpu_spark: NSRect,
+    pub tiles: [NSRect; 6],
+    /// 展开的小卡片的明细卡：(小卡片序号, 矩形)。
+    pub detail: Option<(usize, NSRect)>,
+    pub footer: NSRect,
+    /// 进程条右端“⋯”的点击区域。
+    pub options: NSRect,
 }
 
-pub fn draw_panel(m: &DashModel, p: &Palette, f: &Fonts, expanded: Option<CardId>) {
-    let h = panel_height(m, expanded);
-    // 背景
-    fill(rect(0.0, 0.0, PANEL_W, h), R_PANEL, p.bg_panel);
-    stroke(rect(0.0, 0.0, PANEL_W, h), R_PANEL, 1.0, p.border);
+fn cpu_extra(m: &DashModel) -> f64 {
+    8.0 + m.cpu.detail.len().div_ceil(2) as f64 * DETAIL_ROW + 2.0
+}
 
+fn procs_extra(m: &DashModel) -> f64 {
+    m.procs.len().saturating_sub(1) as f64 * DETAIL_ROW + 6.0
+}
+
+pub fn layout(m: &DashModel, expanded: Option<CardId>) -> Layout {
+    let w = inner_w();
     let mut y = OUTER;
-    summary(m, p, f, y);
+    let summary = rect(OUTER, y, w, SUMMARY_H);
     y += SUMMARY_H + GAP;
-
-    let cpu_extra = if expanded == Some(CardId::Cpu) { detail_h(m.cpu.detail.len() * 2) - CARD_PAD + 2.0 } else { 0.0 };
-    cpu(m, p, f, y, cpu_extra);
-    y += CPU_H + cpu_extra + GAP;
-
-    // 小卡片：3 行 × 2 列；展开的那张下面插入一条全宽明细。
-    let mut row_top = y;
+    let ch = CPU_H + if expanded == Some(CardId::Cpu) { cpu_extra(m) } else { 0.0 };
+    let cpu = rect(OUTER, y, w, ch);
+    let sx = OUTER + 112.0;
+    let cpu_spark = rect(sx, y + CARD_PAD, OUTER + w - CARD_PAD - sx, 50.0);
+    y += ch + GAP;
+    let mut tiles = [NSRect::ZERO; 6];
+    let mut detail = None;
     for row in 0..3 {
         for col in 0..2 {
             let i = row * 2 + col;
             let (x, _) = tile_origin(i, 0.0);
-            tile(&m.cards[i], p, f, x, row_top, expanded == Some(tile_id(i)));
+            tiles[i] = rect(x, y, tile_w(), TILE_H);
         }
-        row_top += TILE_H + GAP;
+        y += TILE_H + GAP;
         if let Some(i) = (row * 2..row * 2 + 2).find(|i| expanded == Some(tile_id(*i))) {
-            let c = &m.cards[i];
-            let dh = detail_h(c.detail.len());
-            detail_card(&c.detail, p, f, OUTER, row_top, inner_w(), dh);
-            row_top += dh + GAP;
+            let dh = detail_h(m.cards[i].detail.len());
+            if dh > 0.0 {
+                detail = Some((i, rect(OUTER, y, w, dh)));
+                y += dh + GAP;
+            }
         }
     }
-    y = row_top;
-    footer(m, p, f, y, expanded == Some(CardId::Procs));
+    let fh = FOOT_H + if expanded == Some(CardId::Procs) { procs_extra(m) } else { 0.0 };
+    let footer = rect(OUTER, y, w, fh);
+    let options = rect(OUTER + w - 34.0, y, 34.0, FOOT_H);
+    y += fh + OUTER;
+    Layout { h: y, summary, cpu, cpu_spark, tiles, detail, footer, options }
+}
+
+/// 面板高度（与绘制同一套布局）。
+pub fn panel_height(m: &DashModel, expanded: Option<CardId>) -> f64 {
+    layout(m, expanded).h
+}
+
+/// 点击位置对应的卡片（坐标是面板视图的翻转坐标）。
+pub fn hit(l: &Layout, x: f64, y: f64) -> Option<CardId> {
+    let inside = |r: &NSRect| x >= r.origin.x && x < r.origin.x + r.size.width && y >= r.origin.y && y < r.origin.y + r.size.height;
+    if inside(&l.cpu) {
+        return Some(CardId::Cpu);
+    }
+    if inside(&l.footer) {
+        return Some(CardId::Procs);
+    }
+    (0..6).find(|i| inside(&l.tiles[*i])).map(tile_id)
+}
+
+/// `live` 为真时不画曲线、环形弧和细条填充（实时界面里由图层画，见 live.rs）。
+pub fn draw_panel(m: &DashModel, p: &Palette, f: &Fonts, expanded: Option<CardId>, live: bool) {
+    let l = layout(m, expanded);
+    // 背景
+    fill(rect(0.0, 0.0, PANEL_W, l.h), R_PANEL, p.bg_panel);
+    stroke(rect(0.0, 0.0, PANEL_W, l.h), R_PANEL, 1.0, p.border);
+
+    summary(m, p, f, l.summary.origin.y);
+    let extra = l.cpu.size.height - CPU_H;
+    cpu(m, p, f, l.cpu.origin.y, extra, !live);
+    for i in 0..6 {
+        tile(&m.cards[i], p, f, l.tiles[i], expanded == Some(tile_id(i)), live);
+    }
+    if let Some((i, r)) = l.detail {
+        detail_card(&m.cards[i].detail, p, f, r.origin.x, r.origin.y, r.size.width, r.size.height);
+    }
+    footer(m, p, f, l.footer.origin.y, expanded == Some(CardId::Procs));
 }
 
 fn card_bg(x: f64, y: f64, w: f64, h: f64, p: &Palette, active: bool) {
@@ -347,10 +391,18 @@ fn summary(m: &DashModel, p: &Palette, f: &Fonts, y: f64) {
     });
     draw(lv.headline(), &f.label, dot, x + CARD_PAD + 13.0, y + CARD_PAD);
     draw_r("✦ 智能摘要", &f.label, p.text3, x + w - CARD_PAD, y + CARD_PAD);
-    draw(&m.insight.text, &f.body, p.text1, x + CARD_PAD, y + CARD_PAD + 20.0);
+    // 放不下时从后往前去掉片段（片段按严重程度排过序，去掉的是最不重要的）。
+    let max = w - 2.0 * CARD_PAD;
+    let mut segs: Vec<&str> = m.insight.text.split(" · ").collect();
+    let mut line = segs.join(" · ");
+    while segs.len() > 1 && text(&line, &f.body, p.text1).size().width > max {
+        segs.pop();
+        line = segs.join(" · ");
+    }
+    draw(&line, &f.body, p.text1, x + CARD_PAD, y + CARD_PAD + 20.0);
 }
 
-fn cpu(m: &DashModel, p: &Palette, f: &Fonts, y: f64, extra: f64) {
+fn cpu(m: &DashModel, p: &Palette, f: &Fonts, y: f64, extra: f64, with_spark: bool) {
     let x = OUTER;
     let w = inner_w();
     card_bg(x, y, w, CPU_H + extra, p, extra > 0.0);
@@ -359,8 +411,10 @@ fn cpu(m: &DashModel, p: &Palette, f: &Fonts, y: f64, extra: f64) {
     let vt = p.level(c.level).unwrap_or(p.text1);
     value_unit(&c.value, "%", &f.hero, &f.label, vt, p.text2, x + CARD_PAD, y + CARD_PAD + 16.0);
     // 迷你曲线：右侧 60%。
-    let sx = x + 112.0;
-    spark(&c.history, sx, y + CARD_PAD, x + w - CARD_PAD - sx, 50.0, p, true);
+    if with_spark {
+        let sx = x + 112.0;
+        spark(&c.history, sx, y + CARD_PAD, x + w - CARD_PAD - sx, 50.0, p, true);
+    }
     // 性能核 / 能效核：各一个平均值 + 一排热力格。
     let gy = y + 70.0;
     let half = (w - 2.0 * CARD_PAD) / 2.0;
@@ -396,12 +450,28 @@ fn split_unit(c: &Card) -> (&str, &str) {
     }
 }
 
-fn tile(c: &Card, p: &Palette, f: &Fonts, x: f64, y: f64, active: bool) {
-    let w = tile_w();
+/// 小卡片里图形的位置（相对面板）：环形仪表外接正方形、曲线区域、细条轨道。
+pub fn tile_ring_rect(t: NSRect) -> NSRect {
+    let (x, y, w) = (t.origin.x, t.origin.y, t.size.width);
+    rect(x + w - CARD_PAD - RING_D, y + CARD_PAD + 16.0, RING_D, RING_D)
+}
+pub fn tile_spark_rect(t: NSRect) -> NSRect {
+    let (x, y, w) = (t.origin.x, t.origin.y, t.size.width);
+    let cy = y + CARD_PAD + 16.0 + RING_D / 2.0;
+    rect(x + w - CARD_PAD - SPARK_TILE_W, cy - SPARK_TILE_H / 2.0, SPARK_TILE_W, SPARK_TILE_H)
+}
+pub fn tile_bar_rect(t: NSRect) -> NSRect {
+    let (x, y, w) = (t.origin.x, t.origin.y, t.size.width);
+    rect(x + CARD_PAD, y + TILE_H - CARD_PAD - 24.0, w - 2.0 * CARD_PAD, BAR_H)
+}
+
+/// `live` 为真时只画轨道，弧、细条填充和曲线由图层画（live.rs）。
+fn tile(c: &Card, p: &Palette, f: &Fonts, t: NSRect, active: bool, live: bool) {
+    let (x, y, w) = (t.origin.x, t.origin.y, t.size.width);
     card_bg(x, y, w, TILE_H, p, active);
     let lv = p.level(c.level);
     draw(c.title, &f.label, p.text2, x + CARD_PAD, y + CARD_PAD);
-    // 右上角展开箭头（悬停时才显示；静止帧里画成很淡的）。
+    // 右上角展开箭头。
     draw_r(if active { "⌃" } else { "⌄" }, &f.label, p.text3, x + w - CARD_PAD, y + CARD_PAD - 2.0);
     let (v, u) = split_unit(c);
     let vy = y + CARD_PAD + 16.0;
@@ -409,12 +479,20 @@ fn tile(c: &Card, p: &Palette, f: &Fonts, x: f64, y: f64, active: bool) {
     let sub_y = y + TILE_H - CARD_PAD - 14.0;
     match &c.viz {
         Viz::Ring(fr) => {
-            ring(x + w - CARD_PAD - RING_D / 2.0, y + CARD_PAD + 16.0 + RING_D / 2.0, RING_D, RING_W, *fr, p, lv);
+            let r = tile_ring_rect(t);
+            let (cx, cy) = (r.origin.x + RING_D / 2.0, r.origin.y + RING_D / 2.0);
+            ring(cx, cy, RING_D, RING_W, if live { 0.0 } else { *fr }, p, lv);
         }
-        // 曲线放在标题行右侧（主数值可能很宽，比如“1.2 MB/s”）。
-        Viz::Spark(h) => spark(h, x + w - CARD_PAD - 18.0 - 56.0, y + CARD_PAD - 1.0, 56.0, 16.0, p, false),
-        Viz::Bar(fr) => bar(x + CARD_PAD, sub_y - 10.0, w - 2.0 * CARD_PAD, *fr, p, lv),
-        Viz::None => {}
+        // 曲线与环形仪表同一位置：右侧、垂直居中，带面积填充和柔光。
+        Viz::Spark(h) if !live => {
+            let r = tile_spark_rect(t);
+            spark(h, r.origin.x, r.origin.y, r.size.width, r.size.height, p, true)
+        }
+        Viz::Bar(fr) => {
+            let r = tile_bar_rect(t);
+            bar(r.origin.x, r.origin.y, r.size.width, if live { 0.0 } else { *fr }, p, lv)
+        }
+        _ => {}
     }
     draw(&c.sub, &f.label, p.text2, x + CARD_PAD, sub_y);
 }
@@ -438,7 +516,7 @@ fn detail_card(rows: &[(String, String)], p: &Palette, f: &Fonts, x: f64, y: f64
 fn footer(m: &DashModel, p: &Palette, f: &Fonts, y: f64, expanded: bool) {
     let x = OUTER;
     let w = inner_w();
-    let extra = if expanded { m.procs.len().saturating_sub(1) as f64 * DETAIL_ROW + 6.0 } else { 0.0 };
+    let extra = if expanded { procs_extra(m) } else { 0.0 };
     card_bg(x, y, w, FOOT_H + extra, p, expanded);
     let ty = y + (FOOT_H - 15.0) / 2.0;
     let lw = draw("主要进程", &f.label, p.text2, x + CARD_PAD, ty);
@@ -478,27 +556,66 @@ pub fn translate(dx: f64, dy: f64, f: impl FnOnce()) {
     NSGraphicsContext::restoreGraphicsState_class();
 }
 
-pub fn draw_desk(m: &DeskModel, p: &Palette, f: &Fonts, editing: bool) {
+/// 桌面窗口曲线的区域。
+pub const DESK_SPARK: NSRect = NSRect::new(NSPoint::new(104.0, 16.0), NSSize::new(DESK_W - 14.0 - 104.0, 42.0));
+
+/// `live` 为真时不画曲线（由图层画）。
+pub fn draw_desk(m: &DeskModel, p: &Palette, f: &Fonts, editing: bool, live: bool) {
     let r = rect(0.0, 0.0, DESK_W, DESK_H);
     fill(r, R_DESK, if editing { p.bg_desk.alpha(0.9) } else { p.bg_desk });
+    // 品牌细描边：常驻、静态；编辑位置时换成 2 pt 完整渐变边框。
     if editing {
         gradient_border(r, R_DESK, 2.0, p.cyan, p.violet);
     } else {
-        stroke(r, R_DESK, 1.0, p.border);
+        gradient_border(r, R_DESK, 1.0, p.cyan.alpha(0.35), p.violet.alpha(0.35));
     }
     let pad = 14.0;
     draw("CPU", &f.label, p.text2, pad, pad);
     let vt = p.level(m.cpu_level).unwrap_or(p.text1);
     value_unit(&m.cpu, "%", &f.hero, &f.label, vt, p.text2, pad, pad + 15.0);
-    spark(&m.history, 104.0, pad + 2.0, DESK_W - pad - 104.0, 42.0, p, false);
+    if !live {
+        let r = DESK_SPARK;
+        spark(&m.history, r.origin.x, r.origin.y, r.size.width, r.size.height, p, false);
+    }
     divider(pad, 72.0, DESK_W - 2.0 * pad, p);
-    // 4 格：宽度按内容分配（下载最宽）。
-    let widths = [44.0, 44.0, 80.0, 40.0];
-    let gap = (DESK_W - 2.0 * pad - widths.iter().sum::<f64>()) / 3.0;
-    let mut x = pad;
-    for ((label, value, lv), w) in m.cells.iter().zip(widths) {
+    // 4 列等宽，每列左对齐。
+    let colw = (DESK_W - 2.0 * pad) / 4.0;
+    for (i, (label, value, lv)) in m.cells.iter().enumerate() {
+        let x = pad + i as f64 * colw;
         draw(label, &f.label, p.text2, x, 82.0);
         draw(value, &f.mono_mid, p.level(*lv).unwrap_or(p.text1), x, 99.0);
-        x += w + gap;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dash::{dash, typical_snapshot};
+
+    #[test]
+    fn heights_within_max_and_hits() {
+        let m = dash(&typical_snapshot());
+        let base = layout(&m, None);
+        assert_eq!(base.h, 558.0);
+        for id in [
+            CardId::Cpu,
+            CardId::Memory,
+            CardId::Temp,
+            CardId::Net,
+            CardId::Disk,
+            CardId::Battery,
+            CardId::Gpu,
+            CardId::Procs,
+        ] {
+            let l = layout(&m, Some(id));
+            assert!(l.h <= PANEL_MAX_H, "{id:?} {}", l.h);
+            assert!(l.h >= base.h, "{id:?}");
+        }
+        let l = layout(&m, Some(CardId::Memory));
+        assert!(l.detail.is_some());
+        let t = l.tiles[3];
+        assert_eq!(hit(&l, t.origin.x + 5.0, t.origin.y + 5.0), Some(CardId::Disk));
+        assert_eq!(hit(&l, l.footer.origin.x + 5.0, l.footer.origin.y + 5.0), Some(CardId::Procs));
+        assert_eq!(hit(&l, 2.0, 2.0), None);
     }
 }

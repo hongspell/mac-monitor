@@ -143,7 +143,15 @@ pub struct Fonts {
     pub mono_mid: Retained<NSFont>,
 }
 
-pub fn fonts() -> Fonts {
+/// 整个进程共用的一套字体（主线程），每次绘制不再新建。
+pub fn fonts() -> &'static Fonts {
+    thread_local! {
+        static F: &'static Fonts = Box::leak(Box::new(make_fonts()));
+    }
+    F.with(|f| *f)
+}
+
+fn make_fonts() -> Fonts {
     // SAFETY: 读取 AppKit 导出的字重常量。
     let (regular, medium, semibold) = unsafe { (NSFontWeightRegular, NSFontWeightMedium, NSFontWeightSemibold) };
     Fonts {
@@ -160,7 +168,8 @@ pub fn fonts() -> Fonts {
 pub mod size {
     /// 面板宽度。
     pub const PANEL_W: f64 = 320.0;
-    /// 面板最大高度（展开一张卡片时）。
+    /// 面板最大高度（展开一张卡片时），由 dash_draw 的测试保证。
+    #[cfg_attr(not(test), allow(dead_code))]
     pub const PANEL_MAX_H: f64 = 680.0;
     /// 面板外边距。
     pub const OUTER: f64 = 14.0;
@@ -183,6 +192,9 @@ pub mod size {
     /// 环形仪表直径、线宽。
     pub const RING_D: f64 = 42.0;
     pub const RING_W: f64 = 5.0;
+    /// 小卡片里的曲线（与环形仪表同位置）。
+    pub const SPARK_TILE_W: f64 = 56.0;
+    pub const SPARK_TILE_H: f64 = 32.0;
     /// 细条高度。
     pub const BAR_H: f64 = 4.0;
     /// 热力格边长和间距。
@@ -192,7 +204,7 @@ pub mod size {
     pub const DETAIL_ROW: f64 = 18.0;
 
     /// 桌面窗口。
-    pub const DESK_W: f64 = 236.0;
+    pub const DESK_W: f64 = 248.0;
     pub const DESK_H: f64 = 128.0;
     pub const R_DESK: f64 = 16.0;
 }

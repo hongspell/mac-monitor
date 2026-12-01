@@ -21,7 +21,8 @@ use crate::sampler::temperature::{ThermalCollector, ThermalLevel};
 use crate::scheduler::{self, JOBS, Job, Mode, Scheduler};
 use crate::store::Snapshot;
 use crate::format::MenuItems;
-use crate::view::{self, Alert, DesktopModel, PanelModel};
+use crate::dash::{self, DashModel, DeskModel};
+use crate::view::{self, Alert};
 
 /// 菜单栏最快每 2 秒更新一次（留 5% 余量抵消定时器抖动）。
 const MENU_MIN_GAP: Duration = Duration::from_millis(1900);
@@ -39,8 +40,8 @@ pub mod pause {
 pub struct UiUpdate {
     /// 菜单栏文字和告警级别（决定文字颜色）。
     pub menu: Option<(String, Alert)>,
-    pub panel: Option<PanelModel>,
-    pub desktop: Option<DesktopModel>,
+    pub panel: Option<Box<DashModel>>,
+    pub desktop: Option<DeskModel>,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -90,8 +91,8 @@ pub struct Engine {
     last_menu: Option<((String, Alert), Instant)>,
     menu_items: MenuItems,
     pending_menu: bool,
-    last_panel: Option<PanelModel>,
-    last_desktop: Option<DesktopModel>,
+    last_panel: Option<DashModel>,
+    last_desktop: Option<DeskModel>,
     sink: Option<Sink>,
 }
 
@@ -416,16 +417,16 @@ impl Engine {
         }
 
         if self.mode.panel_open {
-            let p = view::panel(&self.snap);
+            let p = dash::dash(&self.snap);
             if self.last_panel.as_ref() != Some(&p) {
                 self.last_panel = Some(p.clone());
-                up.panel = Some(p);
+                up.panel = Some(Box::new(p));
             }
         }
 
         // 面板打开时桌面窗口暂停更新：两个窗口同时重绘时 Core Animation 的缓冲一起被弄脏，是内存峰值的来源（D-029）。
         if self.mode.desktop && !self.mode.panel_open {
-            let d = view::desktop(&self.snap);
+            let d = dash::desk(&self.snap);
             if self.last_desktop.as_ref() != Some(&d) {
                 self.last_desktop = Some(d.clone());
                 up.desktop = Some(d);

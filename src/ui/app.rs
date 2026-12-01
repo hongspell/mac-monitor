@@ -15,8 +15,8 @@ use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSApplicationDidChangeScreenParametersNotification,
-    NSAttributedStringNSStringDrawing, NSBackingStoreType, NSButton, NSControlStateValueOff, NSControlStateValueOn,
-    NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSFont, NSFontAttributeName, NSFontWeightRegular, NSMenu,
+    NSAttributedStringNSStringDrawing, NSBackingStoreType, NSControlStateValueOff, NSControlStateValueOn,
+    NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSFont, NSFontAttributeName, NSMenu,
     NSMenuItem, NSPanel, NSPopUpMenuWindowLevel, NSScreen, NSStatusBar, NSStatusItem, NSWindow,
     NSWindowCollectionBehavior, NSWindowDidChangeOcclusionStateNotification, NSWindowOcclusionState,
     NSWindowStyleMask, NSWorkspace, NSWorkspaceDidWakeNotification, NSWorkspaceScreensDidSleepNotification,
@@ -30,7 +30,7 @@ use objc2_foundation::{
 };
 
 use super::desktop::{self, DesktopView};
-use super::panel::{self, PanelView};
+use super::panel::PanelView;
 use crate::engine::{UiUpdate, pause};
 use crate::format;
 use crate::geometry::{self, Rect};
@@ -63,7 +63,6 @@ pub struct Ivars {
     anchor: Cell<NSRect>,
     panel: OnceCell<Retained<PanelView>>,
     menu: OnceCell<Retained<NSMenu>>,
-    options: OnceCell<Retained<NSButton>>,
     title: RefCell<(String, Alert)>,
     settings: Cell<Settings>,
     items: OnceCell<MenuRefs>,
@@ -102,16 +101,6 @@ define_class!(
                     || e.modifierFlags().contains(NSEventModifierFlags::Control)
             });
             if secondary { self.show_menu_from_item() } else { self.toggle_panel() }
-        }
-
-        #[unsafe(method(optionsClicked:))]
-        fn options_clicked(&self, sender: Option<&AnyObject>) {
-            let (Some(menu), Some(btn)) = (self.ivars().menu.get(), sender.and_then(|s| s.downcast_ref::<NSButton>()))
-            else {
-                return;
-            };
-            let b = btn.bounds();
-            menu.popUpMenuPositioningItem_atLocation_inView(None, NSPoint::new(0.0, b.size.height + 4.0), Some(btn));
         }
 
         #[unsafe(method(systemEvent:))]
@@ -186,29 +175,50 @@ thread_local! {
     static MEASURE: Cell<bool> = const { Cell::new(false) };
 }
 
-fn menu_font() -> Retained<NSFont> {
-    let size = NSFont::menuBarFontOfSize(0.0).pointSize();
-    // SAFETY: 读取 AppKit 导出的字重常量。
-    NSFont::monospacedDigitSystemFontOfSize_weight(size, unsafe { NSFontWeightRegular })
-}
-
-/// 菜单栏文字；告警时用橙色/红色（阈值变色，不发通知）。
+/// 菜单栏文字：“CPU”标签小一号、次要色；数字 SF Mono medium（等宽，宽度不跳）；“·”三级色。
+/// 告警时数字用橙色/红色（阈值变色，不发通知）。纯文字，没有动画（spec 第 2 节）。
 fn menu_title(s: &str, alert: Alert) -> Retained<NSAttributedString> {
-    // SAFETY: 读取 AppKit 导出的属性键常量。
-    let (kf, kc): (&NSAttributedStringKey, &NSAttributedStringKey) =
-        unsafe { (NSFontAttributeName, objc2_app_kit::NSForegroundColorAttributeName) };
-    let font = menu_font();
-    let color = match alert {
+    use objc2_app_kit::{NSColor, NSForegroundColorAttributeName, NSFontWeightMedium};
+    use objc2_foundation::{NSMutableAttributedString, NSRange};
+    let size = NSFont::menuBarFontOfSize(0.0).pointSize();
+    // SAFETY: 读取 AppKit 导出的字重常量和属性键常量。
+    let (medium, kf, kc): (f64, &NSAttributedStringKey, &NSAttributedStringKey) =
+        unsafe { (NSFontWeightMedium, NSFontAttributeName, NSForegroundColorAttributeName) };
+    let mono = NSFont::monospacedSystemFontOfSize_weight(size - 1.0, medium);
+    let label = NSFont::systemFontOfSize_weight(size - 3.0, medium);
+    let num_color: Option<Retained<NSColor>> = match alert {
         Alert::Normal => None,
-        Alert::Warn => Some(objc2_app_kit::NSColor::systemOrangeColor()),
-        Alert::Critical => Some(objc2_app_kit::NSColor::systemRedColor()),
+        Alert::Warn => Some(NSColor::systemOrangeColor()),
+        Alert::Critical => Some(NSColor::systemRedColor()),
     };
-    let attrs: Retained<NSDictionary<NSAttributedStringKey, AnyObject>> = match &color {
-        Some(c) => NSDictionary::from_slices(&[kf, kc], &[font.as_ref() as &AnyObject, c.as_ref() as &AnyObject]),
-        None => NSDictionary::from_slices(&[kf], &[font.as_ref() as &AnyObject]),
+    let attrs = |font: &NSFont, color: Option<&NSColor>| -> Retained<NSDictionary<NSAttributedStringKey, AnyObject>> {
+        match color {
+            Some(c) => NSDictionary::from_slices(&[kf, kc], &[font.as_ref() as &AnyObject, c.as_ref() as &AnyObject]),
+            None => NSDictionary::from_slices(&[kf], &[font.as_ref() as &AnyObject]),
+        }
     };
-    // SAFETY: 属性值类型与键匹配（NSFont、NSColor）。
-    unsafe { NSAttributedString::new_with_attributes(&NSString::from_str(s), &attrs) }
+    let out = NSMutableAttributedString::new();
+    let push = |text: &str, a: &Retained<NSDictionary<NSAttributedStringKey, AnyObject>>| {
+        // SAFETY: 属性值类型与键匹配（NSFont、NSColor）。
+        let part = unsafe { NSAttributedString::new_with_attributes(&NSString::from_str(text), a) };
+        out.appendAttributedString(&part);
+    };
+    let num = attrs(&mono, num_color.as_deref());
+    let mut rest = s;
+    if let Some(r) = rest.strip_prefix(format::MENU_CPU_LABEL) {
+        push("CPU ", &attrs(&label, Some(&NSColor::secondaryLabelColor())));
+        rest = r;
+    }
+    match rest.split_once(format::MENU_SEP) {
+        Some((a, b)) => {
+            push(a, &num);
+            push(format::MENU_SEP, &attrs(&mono, Some(&NSColor::tertiaryLabelColor())));
+            push(b, &num);
+        }
+        None => push(rest, &num),
+    }
+    let _ = NSRange::new(0, 0);
+    Retained::into_super(out)
 }
 
 fn menu_item(mtm: MainThreadMarker, title: &str, action: Option<Sel>, target: Option<&AnyObject>) -> Retained<NSMenuItem> {
@@ -239,7 +249,6 @@ impl AppDelegate {
             anchor: Cell::new(NSRect::ZERO),
             panel: OnceCell::new(),
             menu: OnceCell::new(),
-            options: OnceCell::new(),
             title: RefCell::new((String::new(), Alert::Normal)),
             settings: Cell::new(config::load()),
             items: OnceCell::new(),
@@ -317,17 +326,8 @@ impl AppDelegate {
         self.ivars().runtime.set_refresh(st.refresh);
         crate::log::trace(&format!("settings loaded: {st:?}"));
 
-        // 详情面板。
+        // 详情面板。设置菜单从进程条右端的“⋯”弹出（panel.rs 的 mouseDown）。
         let view = PanelView::new(mtm);
-        // SAFETY: 动作方法已定义；目标由 APP 单例保活。
-        let options = unsafe {
-            NSButton::buttonWithTitle_target_action(ns_string!("选项…"), Some(self), Some(sel!(optionsClicked:)), mtm)
-        };
-        options.setBordered(false);
-        options.sizeToFit();
-        view.addSubview(&options);
-        self.place_options_button(&options, view.bounds().size.height);
-        let _ = self.ivars().options.set(options);
         let window = NSPanel::initWithContentRect_styleMask_backing_defer(
             NSPanel::alloc(mtm),
             view.bounds(),
@@ -481,17 +481,9 @@ impl AppDelegate {
         self.ivars().desktop_visible.set(visible);
         crate::log::trace(&format!("desktop visible = {visible}"));
         if visible && let Some(v) = self.ivars().desktop_view.get() {
-            v.setNeedsDisplay(true);
+            v.refresh_all();
         }
         self.ivars().runtime.set_desktop_visible(visible);
-    }
-
-    fn place_options_button(&self, b: &NSButton, panel_h: f64) {
-        let size = b.frame().size;
-        b.setFrame(NSRect::new(
-            NSPoint::new(panel::WIDTH - 14.0 - size.width, panel_h - 8.0 - size.height),
-            size,
-        ));
     }
 
     fn observe_system_events(&self) {
@@ -609,7 +601,7 @@ impl AppDelegate {
         let mtm = self.mtm();
         let (Some(w), Some(view)) = (self.ivars().window.get(), self.ivars().panel.get()) else { return };
         let a = self.ivars().anchor.get();
-        let size = view.bounds().size;
+        let size = NSSize::new(view.bounds().size.width, view.height());
         let screen = NSScreen::screens(mtm)
             .iter()
             .find(|s| {
@@ -632,7 +624,11 @@ impl AppDelegate {
         self.ivars().runtime.set_panel_open(true);
         self.ivars().anchor.set(self.anchor_rect());
         self.position_panel();
+        if let Some(v) = self.ivars().panel.get() {
+            v.did_open();
+        }
         w.orderFrontRegardless();
+        snapshot_if_requested();
         // 点其他应用（包括桌面和菜单栏）时关闭；点菜单栏项本身由它的动作处理。
         let block = RcBlock::new(|_e: NonNull<NSEvent>| {
             APP.with(|a| {
@@ -670,6 +666,9 @@ impl AppDelegate {
             && w.isVisible()
         {
             w.orderOut(None);
+            if let Some(v) = self.ivars().panel.get() {
+                v.did_close();
+            }
             self.ivars().runtime.set_panel_open(false);
         }
     }
@@ -700,20 +699,57 @@ impl AppDelegate {
             v.set_model(d, self.ivars().desktop_visible.get());
         }
         if let (Some(m), Some(view)) = (up.panel, self.ivars().panel.get())
-            && let Some(h) = view.set_model(m) {
-                // 选项按钮固定在右下角；高度变了，窗口重新定位（顶边不动）。
-                if let Some(b) = self.ivars().options.get() {
-                    self.place_options_button(b, h);
-                }
-                if self.panel_shown() {
-                    self.position_panel();
-                }
-            }
+            && view.set_model(*m).is_some()
+            && self.panel_shown()
+        {
+            // 高度变了，窗口重新定位（顶边不动）。
+            self.position_panel();
+        }
     }
 }
 
 fn menu_width(items: format::MenuItems) -> f64 {
     (menu_title(&format::menu_widest(items), Alert::Normal).size().width + 12.0).ceil()
+}
+
+/// 面板内容高度变了（展开/收起卡片）：窗口重新定位，顶边不动。
+pub(super) fn panel_resized() {
+    APP.with(|a| {
+        if let Some(d) = a.get()
+            && d.panel_shown()
+        {
+            d.position_panel();
+        }
+    });
+}
+
+/// 进程条右端的“⋯”：弹出设置菜单。
+pub(super) fn show_options_from_panel(view: &objc2_app_kit::NSView, at: NSPoint) {
+    APP.with(|a| {
+        if let Some(d) = a.get()
+            && let Some(menu) = d.ivars().menu.get()
+        {
+            menu.popUpMenuPositioningItem_atLocation_inView(None, at, Some(view));
+        }
+    });
+}
+
+/// 开发用：设了 MACMON_SNAPSHOT=<文件> 时，面板打开 1.5 秒后把它的图层树（含动画图层的最终状态）存成 PNG。
+fn snapshot_if_requested() {
+    let Ok(path) = std::env::var("MACMON_SNAPSHOT") else { return };
+    let ms = std::env::var("MACMON_SNAPSHOT_DELAY_MS").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(1500);
+    let when = dispatch2::DispatchTime::try_from(std::time::Duration::from_millis(ms));
+    let _ = dispatch2::DispatchQueue::main().after(when.unwrap_or(dispatch2::DispatchTime::NOW), move || {
+        APP.with(|a| {
+            if let Some(d) = a.get()
+                && let Some(w) = d.ivars().window.get()
+                && let Some(v) = w.contentView()
+            {
+                let r = super::preview::snapshot_layer(&v, std::path::Path::new(&path));
+                crate::log::trace(&format!("snapshot {path}: {r:?}"));
+            }
+        });
+    });
 }
 
 /// 从任意线程调用：把更新投递到主线程。
@@ -738,6 +774,16 @@ pub fn run(runtime_factory: impl FnOnce() -> Runtime, open_panel: bool, force_de
     };
     let app = NSApplication::sharedApplication(mtm);
     app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
+    // 开发用：MACMON_APPEARANCE=light|dark 强制外观（检查浅色/深色）。
+    if let Ok(a) = std::env::var("MACMON_APPEARANCE") {
+        // SAFETY: 读取 AppKit 导出的外观名常量。
+        let name = unsafe {
+            if a == "light" { objc2_app_kit::NSAppearanceNameAqua } else { objc2_app_kit::NSAppearanceNameDarkAqua }
+        };
+        if let Some(ap) = objc2_app_kit::NSAppearance::appearanceNamed(name) {
+            objc2_app_kit::NSAppearanceCustomization::setAppearance(&*app, Some(&ap));
+        }
+    }
     let delegate = AppDelegate::new(mtm, runtime_factory());
     app.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
     APP.with(|a| {

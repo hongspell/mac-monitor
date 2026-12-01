@@ -48,6 +48,22 @@ pub fn rate(v: Option<f64>) -> String {
     }
 }
 
+/// 紧凑网速：数字和单位分开，单位用一个字母（“1.2”“M/s”）；≥ 10 取整，最多 3 位数字。
+pub fn rate_compact(v: Option<f64>) -> (String, &'static str) {
+    let Some(mut x) = v.filter(|x| x.is_finite()).map(|x| x.max(0.0)) else {
+        return (DASH.into(), "");
+    };
+    let units = ["B/s", "K/s", "M/s", "G/s"];
+    let mut i = 0;
+    // 进位后取整/保留一位，避免出现“1000K/s”这样的 4 位数。
+    while i + 1 < units.len() && x >= 999.5 {
+        x /= 1000.0;
+        i += 1;
+    }
+    let n = if i > 0 && x < 9.95 { format!("{x:.1}") } else { format!("{}", x.round() as i64) };
+    (n, units[i])
+}
+
 /// 负载，保留两位小数。
 pub fn load(v: Option<[f64; 3]>) -> String {
     match v {
@@ -98,18 +114,22 @@ impl Default for MenuItems {
     }
 }
 
-/// 菜单栏文字：“CPU 12%  48°”。
-/// 百分比和温度左侧用数字等宽空格（U+2007）补齐到 4 个字符，宽度固定、文字不左右跳。
-/// 两项都关时按都开处理（设置层面也不允许全关）。
+/// 菜单栏文字：“CPU 12% · 48°”（只显示 CPU：“CPU 12%”；只显示温度：“48°”）。
+/// 数字部分用 SF Mono 显示（界面层按 “CPU ” 前缀和 “ · ” 分隔符切分上色），左侧用普通空格补齐到 4 个字符，
+/// 等宽字体里空格和数字同宽，宽度固定、文字不左右跳。两项都关时按都开处理（设置层面也不允许全关）。
 pub fn menu_title_with(cpu: Option<f64>, temp: Option<f64>, items: MenuItems) -> String {
-    let p = format!("{:\u{2007}>4}", percent(cpu));
-    let t = format!("{:\u{2007}>4}", temp_short(temp));
+    let p = format!("{:>4}", percent(cpu));
+    let t = format!("{:>4}", temp_short(temp));
     match (items.cpu, items.temp) {
-        (true, false) => format!("CPU {p}"),
-        (false, true) => format!("CPU {t}"),
-        _ => format!("CPU {p}  {t}"),
+        (true, false) => format!("{MENU_CPU_LABEL}{p}"),
+        (false, true) => t,
+        _ => format!("{MENU_CPU_LABEL}{p}{MENU_SEP}{t}"),
     }
 }
+
+/// 菜单栏文字里的 CPU 标签和分隔符（界面层据此切分，分别设置字体和颜色）。
+pub const MENU_CPU_LABEL: &str = "CPU ";
+pub const MENU_SEP: &str = " · ";
 
 #[cfg(test)]
 pub fn menu_title(cpu: Option<f64>, temp: Option<f64>) -> String {
@@ -122,19 +142,21 @@ pub fn menu_widest(items: MenuItems) -> String {
 }
 
 #[cfg(test)]
-pub const MENU_TITLE_WIDEST: &str = "CPU 100%  100°";
-
-/// 0–1 的比例，量化到 1/200，用于判断条形图是否需要重绘。
-pub fn fraction(part: u64, total: u64) -> u16 {
-    if total == 0 {
-        return 0;
-    }
-    ((part.min(total) as f64 / total as f64) * 200.0).round() as u16
-}
+pub const MENU_TITLE_WIDEST: &str = "CPU 100% · 100°";
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compact_rates() {
+        assert_eq!(rate_compact(Some(1_240_000.0)), ("1.2".to_string(), "M/s"));
+        assert_eq!(rate_compact(Some(86_000.0)), ("86".to_string(), "K/s"));
+        assert_eq!(rate_compact(Some(999_700.0)), ("1.0".to_string(), "M/s"));
+        assert_eq!(rate_compact(Some(512.0)), ("512".to_string(), "B/s"));
+        assert_eq!(rate_compact(Some(12_400_000.0)), ("12".to_string(), "M/s"));
+        assert_eq!(rate_compact(None), (DASH.to_string(), ""));
+    }
 
     #[test]
     fn percent_rounds_and_clamps() {
@@ -176,10 +198,10 @@ mod tests {
 
     #[test]
     fn menu_title_and_widest() {
-        let f = '\u{2007}';
-        assert_eq!(menu_title(Some(7.2), Some(48.4)), format!("CPU {f}{f}7%  {f}48°"));
-        assert_eq!(menu_title(Some(42.0), None), format!("CPU {f}42%  {f}{f}{f}—"));
-        assert_eq!(menu_title(None, None), format!("CPU {f}{f}{f}—  {f}{f}{f}—"));
+        let f = ' ';
+        assert_eq!(menu_title(Some(7.2), Some(48.4)), format!("CPU {f}{f}7% · {f}48°"));
+        assert_eq!(menu_title(Some(42.0), None), format!("CPU {f}42% · {f}{f}{f}—"));
+        assert_eq!(menu_title(None, None), format!("CPU {f}{f}{f}— · {f}{f}{f}—"));
         assert_eq!(menu_title(Some(100.0), Some(99.6)), MENU_TITLE_WIDEST);
         // 所有可能的文本字符数相同（宽度固定的前提）。
         let n = MENU_TITLE_WIDEST.chars().count();
@@ -190,11 +212,11 @@ mod tests {
 
     #[test]
     fn menu_items_subsets() {
-        let f = '\u{2007}';
+        let f = ' ';
         let only_cpu = MenuItems { cpu: true, temp: false };
         let only_temp = MenuItems { cpu: false, temp: true };
         assert_eq!(menu_title_with(Some(5.0), Some(48.0), only_cpu), format!("CPU {f}{f}5%"));
-        assert_eq!(menu_title_with(Some(5.0), Some(48.0), only_temp), format!("CPU {f}48°"));
+        assert_eq!(menu_title_with(Some(5.0), Some(48.0), only_temp), format!("{f}48°"));
         assert_eq!(menu_widest(only_cpu), "CPU 100%");
         assert_eq!(menu_widest(MenuItems { cpu: false, temp: false }), MENU_TITLE_WIDEST);
     }
@@ -212,11 +234,4 @@ mod tests {
         assert_eq!(hm(0), "0:00");
     }
 
-    #[test]
-    fn fraction_quantized() {
-        assert_eq!(fraction(1, 2), 100);
-        assert_eq!(fraction(5, 0), 0);
-        assert_eq!(fraction(10, 5), 200);
-        assert_eq!(load(Some([1.234, 0.5, 0.0])), "1.23  0.50  0.00");
-    }
 }

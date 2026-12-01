@@ -1,6 +1,6 @@
 //! 桌面窗口：无边框、透明背景、在壁纸之上桌面图标之下，所有桌面空间可见，默认不响应鼠标。
-//! 内容 6 行（CPU 带迷你曲线），半透明纯色圆角背景，没有毛玻璃和动画。
-//! 被遮挡（occlusionState 不含 Visible）时不重绘，见 app.rs 的遮挡通知处理。
+//! 新版（docs/design/spec.md）：CPU 主数值 + 曲线，下面 4 格；半透明纯色圆角背景 + 静态渐变细描边；没有毛玻璃。
+//! 只在数值更新时做一次 250 ms 淡化过渡（spec B1），没有循环动画；被遮挡时不重绘，见 app.rs 的遮挡通知处理。
 
 use std::cell::{Cell, RefCell};
 
@@ -8,23 +8,22 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
-    NSAttributedStringNSStringDrawing, NSBackingStoreType, NSBezierPath, NSColor, NSEvent, NSFont, NSFontAttributeName,
-    NSFontWeightRegular, NSForegroundColorAttributeName, NSNormalWindowLevel, NSView, NSWindow,
-    NSWindowCollectionBehavior, NSWindowLevel, NSWindowStyleMask,
+    NSAppearanceCustomization, NSBackingStoreType, NSColor, NSEvent, NSNormalWindowLevel, NSView, NSWindow, NSWindowCollectionBehavior,
+    NSWindowLevel, NSWindowStyleMask,
 };
-use objc2_foundation::{
-    MainThreadMarker, NSAttributedString, NSAttributedStringKey, NSDictionary, NSPoint, NSRect, NSSize, NSString,
-};
+use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize};
 
-use crate::view::DesktopModel;
+use super::ca;
+use super::live::Spark;
+use super::dash_draw;
+use super::theme::{self, Palette, size::*};
+use crate::dash::{DeskModel, desk_dirty};
 
-pub const WIDTH: f64 = 250.0;
-const PAD: f64 = 10.0;
-const ROW: f64 = 18.0;
-const ROWS: usize = 6;
-pub const HEIGHT: f64 = PAD * 2.0 + ROW * ROWS as f64;
-const VALUE_X: f64 = 48.0;
-const SPARK_W: f64 = 90.0;
+pub const WIDTH: f64 = DESK_W;
+pub const HEIGHT: f64 = DESK_H;
+/// 上半（CPU 和曲线）与下半（4 格）的分界。
+const SPLIT: f64 = 72.0;
+pub const VALUE_FADE_SECS: f64 = 0.25;
 
 /// CGWindowLevelKey 里 kCGDesktopIconWindowLevelKey 的值。
 const DESKTOP_ICON_LEVEL_KEY: i32 = 18;
@@ -42,8 +41,11 @@ pub fn desktop_level() -> NSWindowLevel {
 }
 
 pub struct Ivars {
-    model: RefCell<DesktopModel>,
+    model: RefCell<DeskModel>,
     editing: Cell<bool>,
+    palette: Cell<&'static Palette>,
+    /// CPU 曲线（图层画，数据变了只换路径，不重绘内容视图）。
+    spark: std::cell::OnceCell<Option<Spark>>,
 }
 
 define_class!(
@@ -61,9 +63,20 @@ define_class!(
         }
 
         #[unsafe(method(drawRect:))]
-        fn draw_rect(&self, dirty: NSRect) {
+        fn draw_rect(&self, _dirty: NSRect) {
             crate::log::trace("desktop draw");
-            draw(&self.ivars().model.borrow(), self.ivars().editing.get(), dirty);
+            let f = theme::fonts();
+            dash_draw::draw_desk(&self.ivars().model.borrow(), self.ivars().palette.get(), f, self.ivars().editing.get(), true);
+        }
+
+        #[unsafe(method(viewDidChangeEffectiveAppearance))]
+        fn appearance_changed(&self) {
+            let p = theme::palette_for(&self.effectiveAppearance());
+            self.ivars().palette.set(p);
+            if let Some(sp) = self.spark() {
+                sp.set_colors(p);
+            }
+            self.setNeedsDisplay(true);
         }
 
         /// 编辑位置时，窗口不会成为前台（应用不激活），第一次点击也要能拖。
@@ -86,21 +99,77 @@ define_class!(
 impl DesktopView {
     fn new(mtm: MainThreadMarker) -> Retained<Self> {
         let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(WIDTH, HEIGHT));
-        let this = Self::alloc(mtm).set_ivars(Ivars { model: RefCell::new(DesktopModel::default()), editing: Cell::new(false) });
+        let this = Self::alloc(mtm).set_ivars(Ivars {
+            model: RefCell::new(DeskModel::default()),
+            editing: Cell::new(false),
+            palette: Cell::new(&theme::DARK),
+            spark: std::cell::OnceCell::new(),
+        });
         // SAFETY: NSView 的 initWithFrame: 签名正确。
-        unsafe { msg_send![super(this), initWithFrame: frame] }
+        let v: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: frame] };
+        v.setWantsLayer(true);
+        // SAFETY: 层支持的视图，layer 属性返回它的后备图层。
+        let root: Option<Retained<AnyObject>> = unsafe { msg_send![&*v, layer] };
+        if let Some(root) = root {
+            super::ca::set_rgba8(&root);
+        }
+        v.ivars().palette.set(theme::palette_for(&v.effectiveAppearance()));
+        v
     }
 
-    /// 换模型；只把内容变了的行标记为需要重绘。`visible` 为 false（被遮挡）时只存不画，
+    /// 换模型；只把内容变了的半块标记为需要重绘。`visible` 为 false（被遮挡）时只存不画，
     /// 变为可见时由调用方整体重绘。
-    pub fn set_model(&self, m: DesktopModel, visible: bool) {
-        let rows = crate::view::desktop_dirty_rows(&self.ivars().model.borrow(), &m);
+    fn spark(&self) -> Option<&Spark> {
+        self.ivars()
+            .spark
+            .get_or_init(|| {
+                // SAFETY: 层支持的视图，layer 属性返回它的后备图层。
+                let root: Option<Retained<AnyObject>> = unsafe { msg_send![self, layer] };
+                let scale = self.window().map_or(2.0, |w| w.backingScaleFactor());
+                let o = super::live::overlay(&root?, self.bounds(), scale)?;
+                let sp = Spark::new(&o, scale, false)?;
+                sp.set_colors(self.ivars().palette.get());
+                // overlay 由 root 持有；Spark 持有它自己的图层。
+                Some(sp)
+            })
+            .as_ref()
+    }
+
+    /// 换模型：曲线只换图层路径；数值和 4 格只重绘变了的那半块。`visible` 为 false（被遮挡）时只存不画，
+    /// 变为可见时由调用方整体重绘（`refresh_all`）。
+    pub fn set_model(&self, m: DeskModel, visible: bool) {
+        let (top, hist, bottom) = desk_dirty(&self.ivars().model.borrow(), &m);
         *self.ivars().model.borrow_mut() = m;
-        if visible {
-            for i in rows {
-                self.setNeedsDisplayInRect(row_rect(i));
+        if !visible {
+            return;
+        }
+        if hist && let Some(sp) = self.spark() {
+            sp.set(dash_draw::DESK_SPARK, &self.ivars().model.borrow().history);
+        }
+        if !(top || bottom) {
+            return;
+        }
+        if super::panel::motion::desk_fade() && !super::panel::reduce_motion() {
+            // SAFETY: 层支持的视图，layer 属性返回它的后备图层。
+            let root: Option<Retained<AnyObject>> = unsafe { msg_send![self, layer] };
+            if let Some(root) = root {
+                ca::fade(&root, VALUE_FADE_SECS);
             }
         }
+        if top {
+            self.setNeedsDisplayInRect(NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(WIDTH, SPLIT)));
+        }
+        if bottom {
+            self.setNeedsDisplayInRect(NSRect::new(NSPoint::new(0.0, SPLIT), NSSize::new(WIDTH, HEIGHT - SPLIT)));
+        }
+    }
+
+    /// 重新可见时：整体重绘 + 曲线跟上最新数据。
+    pub fn refresh_all(&self) {
+        if let Some(sp) = self.spark() {
+            sp.set(dash_draw::DESK_SPARK, &self.ivars().model.borrow().history);
+        }
+        self.setNeedsDisplay(true);
     }
 
     pub fn set_editing(&self, on: bool) {
@@ -152,79 +221,3 @@ pub fn set_editing(window: &NSWindow, view: &DesktopView, on: bool) {
     view.set_editing(on);
 }
 
-// ---- 绘制 ----
-
-/// 第 i 行占的区域（含上下余量，首末行延伸到边缘）。
-fn row_rect(i: usize) -> NSRect {
-    let top = if i == 0 { 0.0 } else { PAD + i as f64 * ROW };
-    let bottom = if i + 1 >= ROWS { HEIGHT } else { PAD + (i + 1) as f64 * ROW };
-    NSRect::new(NSPoint::new(0.0, top), NSSize::new(WIDTH, bottom - top))
-}
-
-fn intersects(a: NSRect, b: NSRect) -> bool {
-    a.origin.x < b.origin.x + b.size.width
-        && b.origin.x < a.origin.x + a.size.width
-        && a.origin.y < b.origin.y + b.size.height
-        && b.origin.y < a.origin.y + a.size.height
-}
-
-fn text(s: &str, font: &NSFont, color: &NSColor) -> Retained<NSAttributedString> {
-    // SAFETY: 读取 AppKit 导出的属性键常量。
-    let (kf, kc): (&NSAttributedStringKey, &NSAttributedStringKey) =
-        unsafe { (NSFontAttributeName, NSForegroundColorAttributeName) };
-    let attrs: Retained<NSDictionary<NSAttributedStringKey, AnyObject>> =
-        NSDictionary::from_slices(&[kf, kc], &[font.as_ref() as &AnyObject, color.as_ref() as &AnyObject]);
-    // SAFETY: 属性字典的值类型与键匹配（NSFont、NSColor）。
-    unsafe { NSAttributedString::new_with_attributes(&NSString::from_str(s), &attrs) }
-}
-
-fn draw(m: &DesktopModel, editing: bool, dirty: NSRect) {
-    let bounds = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(WIDTH, HEIGHT));
-    let bg = NSColor::windowBackgroundColor().colorWithAlphaComponent(if editing { 0.85 } else { 0.55 });
-    bg.setFill();
-    NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(bounds, 10.0, 10.0).fill();
-    if editing {
-        let r = NSRect::new(NSPoint::new(1.0, 1.0), NSSize::new(WIDTH - 2.0, HEIGHT - 2.0));
-        let p = NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(r, 9.0, 9.0);
-        p.setLineWidth(2.0);
-        let dash = [6.0f64, 4.0];
-        // SAFETY: dash 数组长度为 2，与 count 一致，调用期间有效。
-        unsafe { p.setLineDash_count_phase(dash.as_ptr().cast_mut().cast(), 2, 0.0) };
-        NSColor::controlAccentColor().setStroke();
-        p.stroke();
-    }
-
-    // 与面板用同样的字号和字重（11、13 常规），CoreText 只缓存一套字体。
-    // SAFETY: 读取 AppKit 导出的字重常量。
-    let regular = unsafe { NSFontWeightRegular };
-    let name_font = NSFont::monospacedDigitSystemFontOfSize_weight(11.0, regular);
-    let value_font = NSFont::monospacedDigitSystemFontOfSize_weight(13.0, regular);
-    let second = NSColor::secondaryLabelColor();
-    let label = NSColor::labelColor();
-    for (i, (name, value)) in m.rows.iter().enumerate() {
-        // 只排版落在重绘区域里的行（文字排版是绘制开销的大头）。
-        if !intersects(row_rect(i), dirty) {
-            continue;
-        }
-        let y = PAD + i as f64 * ROW;
-        text(name, &name_font, &second).drawAtPoint(NSPoint::new(PAD, y + 1.0));
-        text(value, &value_font, &label).drawAtPoint(NSPoint::new(PAD + VALUE_X, y - 1.0));
-    }
-
-    // CPU 行右侧的迷你曲线：最近 60 个点。
-    if m.cpu_history.len() >= 2 && intersects(row_rect(0), dirty) {
-        let x1 = WIDTH - PAD;
-        let x0 = x1 - SPARK_W;
-        let (top, h) = (PAD + 2.0, ROW - 5.0);
-        let step = SPARK_W / (crate::store::HISTORY_LEN as f64 - 1.0);
-        let start = x1 - step * (m.cpu_history.len() as f64 - 1.0);
-        let path = NSBezierPath::bezierPath();
-        for (i, v) in m.cpu_history.iter().enumerate() {
-            let p = NSPoint::new(start.max(x0) + step * i as f64, top + h - h * f64::from(*v) / 100.0);
-            if i == 0 { path.moveToPoint(p) } else { path.lineToPoint(p) }
-        }
-        path.setLineWidth(1.2);
-        NSColor::controlAccentColor().setStroke();
-        path.stroke();
-    }
-}
