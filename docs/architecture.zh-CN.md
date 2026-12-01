@@ -22,7 +22,7 @@
 | `src/insight.rs` | 智能摘要规则和中英文句子模板。 |
 | `src/i18n.rs` | `enum Key` + 两张静态表；`t()` / `tf()`。 |
 | `src/ui/theme/` | 共用的色板、字体、绘图工具和动画部件（星芒、里程表数字、摘要的“声音”）；每套风格一个渲染器（`instrument.rs`、`field.rs`、`correspondence.rs`），实现 `PanelRenderer` / `DeskRenderer`。 |
-| `src/ui/panel.rs`、`src/ui/desktop.rs` | 宿主视图：持有模型和当前渲染器；静态内容每次变化画进一个 RGBA8 后备缓冲，会动的放在 Core Animation 图层树里，换风格或外观时整棵拆掉重建。 |
+| `src/ui/panel.rs`、`src/ui/desktop.rs` | 宿主视图：持有模型和当前渲染器；静态内容不走 drawRect，每次变化用 CoreGraphics 在 CPU 上画进自己的 IOSurface（8 位，两张轮换）并设成后备图层的内容，会动的放在 Core Animation 图层树里，换风格或外观时整棵拆掉重建。 |
 | `src/ui/material.rs` | 数据区材质方案 A/B/C/D（见 `docs/design/material-bench.md`）。 |
 | `src/ui/ca.rs` | 用 `msg_send!` 写的最小 Core Animation 封装（不加 crate）。 |
 | `src/ui/preview.rs` | `--render-preview`：屏幕外渲染各风格。 |

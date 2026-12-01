@@ -652,10 +652,14 @@ pub fn panel_base(r: NSRect, radius: f64, c: &Ctx) {
         if c.opaque {
             c.p.solid
         } else {
-            t.a(bg_alpha(t.1, c.bg))
+            // 留一点点底（4%）：滑块到 0 时窗口也不是纯透明像素，点击不会穿透（D-052）。
+            t.a(bg_alpha(t.1, c.bg).max(MIN_BG_ALPHA))
         },
     );
 }
+
+/// 面板和桌面窗口底色的下限。
+pub const MIN_BG_ALPHA: f64 = 0.04;
 
 /// 数据区的“第二层玻璃”：色调（按方案）+ 极淡内阴影（上沿往下 4 pt 渐隐）+ 上亮下暗的 1 px 渐变内描边。
 /// B 方案的色调由宿主的混合图层提供、C 方案下面已有一层嵌套毛玻璃，这里只画更淡的色调或不画。
@@ -814,11 +818,14 @@ pub struct Voice {
 }
 
 /// 把多行富文本画成一张位图（翻转坐标，左上开始），用作图层内容。
-fn text_bitmap(
-    a: &NSAttributedString,
+/// 在一张自己的 8 位 RGBA 位图（CPU 内存）里画东西，返回位图和它的 CGImage。`draw` 里的坐标是左上原点、单位是点。
+/// 宿主视图用它代替 drawRect（D-052）：macOS 27 上图层支持的视图在屏幕上重绘时，系统走 GPU 加速的绘图路径，
+/// 每画一次本进程名下多出约 54 MB 图形内存、持续约 1.2 秒；自己画进位图再交给图层就没有这笔开销。
+pub fn bitmap(
     w: f64,
     h: f64,
     scale: f64,
+    draw: impl FnOnce(),
 ) -> Option<(Retained<NSBitmapImageRep>, *const std::ffi::c_void)> {
     // SAFETY: 标准 RGBA 位图初始化，planes 为空让 AppKit 分配。
     let rep = unsafe {
@@ -838,7 +845,7 @@ fn text_bitmap(
     }?;
     rep.setSize(NSSize::new(w, h));
     let ctx = NSGraphicsContext::graphicsContextWithBitmapImageRep(&rep)?;
-    // SAFETY: CGContext 在 ctx 存活期间有效；翻转后用翻转的 NSGraphicsContext 画字。
+    // SAFETY: CGContext 在 ctx 存活期间有效；翻转后用翻转的 NSGraphicsContext 画。
     let flipped = unsafe {
         let cg: *mut std::ffi::c_void = msg_send![&*ctx, CGContext];
         unsafe extern "C" {
@@ -854,11 +861,20 @@ fn text_bitmap(
     }?;
     NSGraphicsContext::saveGraphicsState_class();
     NSGraphicsContext::setCurrentContext(Some(&flipped));
-    text_box(a, rect(0.0, 0.0, w, h));
+    draw();
     NSGraphicsContext::restoreGraphicsState_class();
     // SAFETY: CGImage 由 rep 持有；rep 由调用方保活。
     let cg: *const std::ffi::c_void = unsafe { msg_send![&*rep, CGImage] };
     if cg.is_null() { None } else { Some((rep, cg)) }
+}
+
+fn text_bitmap(
+    a: &NSAttributedString,
+    w: f64,
+    h: f64,
+    scale: f64,
+) -> Option<(Retained<NSBitmapImageRep>, *const std::ffi::c_void)> {
+    bitmap(w, h, scale, || text_box(a, rect(0.0, 0.0, w, h)))
 }
 
 impl Voice {

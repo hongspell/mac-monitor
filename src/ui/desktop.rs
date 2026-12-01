@@ -45,6 +45,8 @@ pub struct Ivars {
     mods: Cell<Mods>,
     /// 背景不透明度滑块（0–100）。
     bg: Cell<u8>,
+    /// 静态内容的位图。
+    backing: RefCell<super::Backing>,
 }
 
 define_class!(
@@ -61,18 +63,32 @@ define_class!(
             true
         }
 
-        #[unsafe(method(drawRect:))]
-        fn draw_rect(&self, _dirty: NSRect) {
+        /// 不走 drawRect：静态内容画进自己的位图，交给后备图层当内容（D-052，见 ui::Backing）。
+        #[unsafe(method(wantsUpdateLayer))]
+        fn wants_update_layer(&self) -> bool {
+            true
+        }
+
+        #[unsafe(method(updateLayer))]
+        fn update_layer(&self) {
             crate::log::trace("desktop draw");
+            let Some(root) = self.root() else { return };
             let c = self.ctx(false);
-            self.ivars().renderer.borrow().draw(&self.ivars().model.borrow(), self.ivars().editing.get(), &c);
+            let b = self.bounds().size;
+            self.ivars().backing.borrow_mut().render(&root, b.width, b.height, c.scale, || {
+                self.ivars().renderer.borrow().draw(
+                    &self.ivars().model.borrow(),
+                    self.ivars().editing.get(),
+                    &c,
+                );
+            });
         }
 
         #[unsafe(method(viewDidChangeEffectiveAppearance))]
         fn appearance_changed(&self) {
             self.ivars().palette.set(theme::palette_for(&self.effectiveAppearance()));
             self.rebuild_layers();
-            self.setNeedsDisplay(true);
+            self.redraw_all();
         }
 
         // 无障碍：整个视图是自绘的，旁白读不到里面的字。把它当成一段静态文字，内容是当前模型的文字版。
@@ -131,6 +147,7 @@ impl DesktopView {
             layout: Cell::new(layout),
             mods: Cell::new(mods),
             bg: Cell::new(crate::config::OPACITY_DEFAULT),
+            backing: RefCell::new(super::Backing::new()),
         });
         // SAFETY: NSView 的 initWithFrame: 签名正确。
         let v: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: frame] };
@@ -143,6 +160,12 @@ impl DesktopView {
             .set(theme::palette_for(&v.effectiveAppearance()));
         v.rebuild_layers();
         v
+    }
+
+    /// 整张重画静态内容。
+    fn redraw_all(&self) {
+        self.ivars().backing.borrow_mut().mark_all();
+        self.setNeedsDisplay(true);
     }
 
     fn root(&self) -> Option<Layer> {
@@ -194,21 +217,21 @@ impl DesktopView {
         let size = self.size();
         self.setFrameSize(size);
         self.rebuild_layers();
-        self.setNeedsDisplay(true);
+        self.redraw_all();
         Some(size)
     }
 
     /// 背景不透明度滑块：只重画静态底色。
     pub fn set_opacity(&self, v: u8) {
         if self.ivars().bg.replace(v) != v {
-            self.setNeedsDisplay(true);
+            self.redraw_all();
         }
     }
 
     pub fn set_palette(&self, p: &'static theme::Palette) {
         self.ivars().palette.set(p);
         self.rebuild_layers();
-        self.setNeedsDisplay(true);
+        self.redraw_all();
     }
 
     /// 换模型；`visible` 为 false（被遮挡）时只存不画，变为可见时由调用方整体重绘（`refresh_all`）。
@@ -230,11 +253,10 @@ impl DesktopView {
         };
         match rects {
             Some(v) => {
-                for r in v {
-                    self.setNeedsDisplayInRect(r);
-                }
+                self.ivars().backing.borrow_mut().mark(v);
+                self.setNeedsDisplay(true);
             }
-            None => self.setNeedsDisplay(true),
+            None => self.redraw_all(),
         }
         self.ivars()
             .renderer
@@ -249,7 +271,7 @@ impl DesktopView {
             .renderer
             .borrow_mut()
             .sync(&self.ivars().model.borrow(), &c, false);
-        self.setNeedsDisplay(true);
+        self.redraw_all();
     }
 
     /// 放进外层毛玻璃之后调用：建衬底（材质方案 D 的静态壁纸背景）。
@@ -279,7 +301,7 @@ impl DesktopView {
 
     pub fn set_editing(&self, on: bool) {
         self.ivars().editing.set(on);
-        self.setNeedsDisplay(true);
+        self.redraw_all();
     }
 }
 

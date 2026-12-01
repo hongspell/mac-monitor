@@ -15,6 +15,8 @@ All notable changes to this project are documented here. The format follows [Kee
 - "Menu Bar Shows" warns when the item is wide enough that macOS may hide it beside the notch.
 
 ### Fixed
+- Memory with the display on: every panel redraw briefly added 54–63 MB of graphics memory (footprint swung between 31 and 85–99 MB). Static content is now drawn on the CPU into an IOSurface; the panel stays at 25–28 MB (D-052).
+- With panel opacity at 0, clicks fell through the window, so cards and the options button could not be clicked.
 - Summary could contradict itself during a CPU spike ("the CPU is at just 92%"); the number now agrees with the wording.
 - Panel could open on the wrong display when one display is arranged above another.
 - Desktop widget returns to its saved position when an external display is reconnected.

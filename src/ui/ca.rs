@@ -94,6 +94,12 @@ pub fn remove(l: &AnyObject) {
     unsafe { msg_send![l, removeFromSuperlayer] }
 }
 /// 图层内容设成一张 CGImage（由调用方保活；多个图层可以共用同一张）。
+/// 内容位图的缩放（每点多少像素）。
+pub fn set_contents_scale(l: &AnyObject, scale: f64) {
+    // SAFETY: CALayer 的公开属性，参数是 CGFloat。
+    unsafe { msg_send![l, setContentsScale: scale] }
+}
+
 pub fn set_contents(l: &AnyObject, image: *const std::ffi::c_void) {
     unsafe {
         let _: () = msg_send![l, setContents: image.cast::<AnyObject>()];
