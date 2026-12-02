@@ -5,13 +5,21 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-cargo build --release
+# 打包用的构建把本机路径改写掉：编译器会把依赖源码的绝对路径（含用户名）写进二进制（panic 位置信息），
+# 而 .app 会公开发布。用单独的 target 目录，免得和平时的 `cargo build --release` 因为编译参数不同互相重编。
+RUSTFLAGS="--remap-path-prefix=$HOME=~ --remap-path-prefix=$PWD=. ${RUSTFLAGS:-}" \
+  CARGO_TARGET_DIR=target/dist cargo build --release
+bin=target/dist/release/mac-monitor
+if strings "$bin" | grep -q "$HOME"; then
+  echo "二进制里还有本机路径（$HOME），不打包" >&2
+  exit 1
+fi
 
 out=target/bundle/MacMonitor.app
 rm -rf "$out"
 mkdir -p "$out/Contents/MacOS"
 cp bundle/Info.plist "$out/Contents/Info.plist"
-cp target/release/mac-monitor "$out/Contents/MacOS/mac-monitor"
+cp "$bin" "$out/Contents/MacOS/mac-monitor"
 plutil -lint "$out/Contents/Info.plist" >/dev/null
 codesign --force --sign - --identifier local.macmonitor --timestamp=none "$out"
 codesign --verify --strict "$out"

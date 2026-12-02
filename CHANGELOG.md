@@ -36,6 +36,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - Quitting while editing the widget position lost the new position.
 - External exFAT/FAT/NTFS volumes showed as 100 % used.
 - A stuck `ps` could stall all sampling; debug builds crashed on the first bitmap.
+- Release binaries embedded absolute build paths (including the build machine's user name); `scripts/bundle.sh` now remaps them and refuses to package if any remain.
 - Field style: the expanded process list did not refresh. Instrument style: a cell without a value drew a dash on top of its placeholder.
 
 ## [0.2.1] — 2026-12-01
