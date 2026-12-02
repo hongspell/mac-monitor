@@ -1,5 +1,5 @@
 #!/bin/bash
-# 材质方案测量（docs/design/material-bench.md）。
+# 材质方案测量。
 # 用法：scripts/bench_material.sh [秒数=60] [遍数=2] [风格="0 1 2"]（0 仪器、1 场、2 来信）
 # 每个方案 × 面 × 风格：本进程 CPU（top）、WindowServer CPU 增量、GPU 占用增量（IOAccelerator Device Utilization %）、
 # footprint 峰值、空闲唤醒。基线是同一时段内不运行本程序时测的 WindowServer 和 GPU。

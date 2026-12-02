@@ -1,5 +1,5 @@
 //! 智能摘要：按本地规则从快照生成一两句对话口吻的话（纯函数，不联网、不用模型），中英两套模板。
-//! 规则（片段、阈值、排序）见 docs/design/spec.md 第 4 节；措辞模板与 docs/design/concepts/index.html 的 insight() 一致。
+//! 规则（片段、阈值、排序）见设计规范第 4 节；措辞模板与 HTML 概念稿的 insight() 一致。
 
 use crate::format;
 use crate::i18n::Lang;

@@ -23,7 +23,7 @@ Collection pauses on display sleep, screen lock, user switch and system sleep (t
 | `src/i18n.rs` | `enum Key` + two static tables; `t()` / `tf()`. |
 | `src/ui/theme/` | Shared palette, fonts, drawing helpers and animated parts (star, odometer digits, summary voice); one renderer per style (`instrument.rs`, `field.rs`, `correspondence.rs`) implementing `PanelRenderer` / `DeskRenderer`. |
 | `src/ui/panel.rs`, `src/ui/desktop.rs` | Host views: hold the model and the current renderer; static content bypasses `drawRect`: it is drawn on the CPU with CoreGraphics into the view's own 8-bit IOSurface (two, alternating) that becomes the backing layer's contents, moving parts live in a Core Animation layer tree that is torn down and rebuilt when the style or appearance changes. |
-| `src/ui/material.rs` | Data-area material schemes A/B/C/D (see `docs/design/material-bench.md`). |
+| `src/ui/material.rs` | Data-area material schemes A/B/C/D. |
 | `src/ui/ca.rs` | Minimal Core Animation wrapper via `msg_send!` (no extra crate). |
 | `src/ui/preview.rs` | `--render-preview`: off-screen rendering of every style. |
 

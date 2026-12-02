@@ -1,6 +1,6 @@
 //! 「仪器」Instrument：一块精密仪表面板。墨色发丝线把模块分成编号表头（CPU / 01），
 //! 里程表数字、刻度盘逐格点亮、示波器小窗、LED 核心柱；陶土橙只用在指针、点亮的刻度和正在变化的数据上。
-//! 对照 docs/design/concepts/index.html 的概念 2。
+//! 对照 HTML 概念稿的概念 2。
 
 use objc2_app_kit::NSBezierPath;
 use objc2_foundation::{NSPoint, NSRect};

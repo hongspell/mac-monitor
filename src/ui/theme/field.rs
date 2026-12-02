@@ -2,7 +2,7 @@
 //! 每个区域用点编码自己的数据：CPU 和网络是地形（横轴时间、纵轴量），内存/GPU/存储/电池按比例点亮（从右下角开始），
 //! 温度从下往上填；CPU 区底部一排核心点。读数浮在各区左上角，带一层轻微的底。
 //! 点阵每次数据更新在视图自己的后备缓冲里画一次（不用几百个图层）；“风吹过”是一层对角线渐变带的一次性平移（约 600 ms）。
-//! 对照 docs/design/concepts/index.html 的概念 3。
+//! 对照 HTML 概念稿的概念 3。
 
 use objc2_app_kit::NSBezierPath;
 use objc2_foundation::{NSPoint, NSRect};

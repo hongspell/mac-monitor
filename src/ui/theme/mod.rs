@@ -1,6 +1,6 @@
 //! 界面风格：三套（仪器 / 场 / 来信）共用同一份显示模型（DashModel、DeskModel、insight、i18n），
 //! 每套风格各自实现面板和桌面窗口的渲染器（instrument.rs、field.rs、correspondence.rs）。
-//! 切换风格只换渲染器和它的图层树，采集和调度不动。设计稿：docs/design/concepts/index.html。
+//! 切换风格只换渲染器和它的图层树，采集和调度不动。设计稿：HTML 概念稿。
 //!
 //! 本文件：暖色纸面色板、字体缓存、绘图小工具、渲染器 trait，以及几种风格共用的动画部件
 //! （星芒、里程表数字、摘要“声音”、悬停/按压高亮）。
@@ -97,7 +97,7 @@ pub struct Ctx {
     /// 系统“减少动态效果”关闭、且界面可见时为真。
     pub motion: bool,
     pub scale: f64,
-    /// 数据区的材质方案（docs/design/material-bench.md）。
+    /// 数据区的材质方案。
     pub mat: Material,
     /// 系统“降低透明度”：外层和数据区都不透明，只留明度差和描边。
     pub opaque: bool,

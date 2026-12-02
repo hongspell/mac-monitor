@@ -69,7 +69,7 @@ Left-click the menu bar item for the panel; right-click it (or click **⋯** in 
 | Refresh Interval (panel closed) | 3 s (default) · 5 s · 10 s — the open panel always refreshes every 2 s |
 | Launch at Login | via `SMAppService` (falls back to a LaunchAgent) |
 
-A hidden setting chooses how the data areas' glass is rendered: `defaults write local.macmonitor Material A|B|C|D` (A is the default — see [docs/design/material-bench.md](docs/design/material-bench.md)).
+A hidden setting chooses how the data areas' glass is rendered: `defaults write local.macmonitor Material A|B|C|D` (A is the default).
 
 ## Command line
 
@@ -152,7 +152,7 @@ Pure logic (formatting, models, insight rules, scheduling) is unit-tested; `unsa
 
 ## How this project was built
 
-mac-monitor was built end to end by an AI coding agent working through a phased plan (probe sensors → core collectors and panel → sensors and desktop widget → settings, login item and packaging → redesign), with measurable acceptance criteria and resource budgets at every phase. The interactive HTML design concepts are in [docs/design/concepts/](docs/design/concepts/).
+mac-monitor was built end to end by an AI coding agent working through a phased plan (probe sensors → core collectors and panel → sensors and desktop widget → settings, login item and packaging → redesign), with measurable acceptance criteria and resource budgets at every phase.
 
 ## Contributing
 

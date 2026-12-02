@@ -10,7 +10,7 @@ The projects below were used as references for ideas, parameters or data layouts
 - Project: <https://github.com/guanmo-ai/ui-moments> — MIT License, Copyright (c) 2026 guanmo-ai
 - What was used (re-implemented from scratch, no code copied):
   - **Press feedback parameters**: pressed state reached within 45 ms; release with `cubic-bezier(.2,.9,.34,1.16)`.
-    The HTML concept (`docs/design/concepts/index.html`) uses these values verbatim; the native app uses the 45 ms press timing and
+    The HTML design concept (not part of this repository) uses these values verbatim; the native app uses the 45 ms press timing and
     approximates the release curve with `CASpringAnimation` (stiffness 320, damping 24, mass 1) in `src/ui/ca.rs`.
   - **Motion ideas** (names and behaviour, re-implemented with Core Animation): Odometer Stepper (rolling digits, `src/ui/theme/mod.rs`),
     Detent Dial (tick-by-tick lighting, `src/ui/theme/instrument.rs`), Breath Orb (the star's one-shot "thinking" pulse),

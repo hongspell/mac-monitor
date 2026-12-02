@@ -69,7 +69,7 @@ open ~/Applications/MacMonitor.app
 | 刷新间隔（面板关闭时） | 3 秒（默认）· 5 秒 · 10 秒；面板打开时固定 2 秒 |
 | 登录时启动 | 用 `SMAppService`（失败时改用 LaunchAgent） |
 
-隐藏设置：数据区玻璃的实现方案 `defaults write local.macmonitor Material A|B|C|D`（默认 A，见 [docs/design/material-bench.md](docs/design/material-bench.md)）。
+隐藏设置：数据区玻璃的实现方案 `defaults write local.macmonitor Material A|B|C|D`（默认 A）。
 
 ## 命令行
 
@@ -152,7 +152,7 @@ flowchart LR
 
 ## 这个项目是怎样做出来的
 
-mac-monitor 由一个 AI 编程代理按分期计划从头完成（探测传感器 → 核心采集和面板 → 传感器和桌面窗口 → 设置、登录启动和打包 → 界面改版），每一期都有可测量的验收标准和资源预算。交互式 HTML 设计概念稿在 [docs/design/concepts/](docs/design/concepts/)。
+mac-monitor 由一个 AI 编程代理按分期计划从头完成（探测传感器 → 核心采集和面板 → 传感器和桌面窗口 → 设置、登录启动和打包 → 界面改版），每一期都有可测量的验收标准和资源预算。
 
 ## 参与贡献
 

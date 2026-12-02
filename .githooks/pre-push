@@ -12,7 +12,7 @@ common=$(git rev-parse --git-common-dir)
 private="$common/info/private-patterns"
 private_paths="$common/info/private-paths"
 
-paths='^(docs/(history|probe|plans)/|\.env($|\.)|.*\.local($|\.))'
+paths='^(docs/(history|probe|plans|design)/|\.env($|\.)|.*\.local($|\.))'
 content='/Users/[A-Za-z0-9._-]+/|/home/[a-z][a-z0-9._-]+/|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|sk-[A-Za-z0-9_-]{24,}|AKIA[0-9A-Z]{16}|BEGIN [A-Z ]*PRIVATE KEY'
 email='[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+'
 email_ok='^([^@]+@users\.noreply\.github\.com|noreply@github\.com|[^@]+@example\.(com|org))$'

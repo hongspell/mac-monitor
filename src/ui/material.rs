@@ -1,4 +1,4 @@
-//! 数据区的材质方案（docs/design/material-bench.md）：宿主视图下面的一层“衬底”视图。
+//! 数据区的材质方案：宿主视图下面的一层“衬底”视图。
 //! - A：什么也不放（数据区的色调、内阴影、渐变描边都在内容视图的 drawRect 里画）。
 //! - B：每个数据区一个设了 compositingFilter（softLight 混合）的色调图层，“更密的玻璃”，不额外模糊。
 //! - C：每个数据区嵌一层 withinWindow 的 NSVisualEffectView（磨砂叠磨砂）。

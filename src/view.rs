@@ -1,5 +1,5 @@
 //! 界面共用的纯函数：告警级别、名称、菜单栏文字、进程行。
-//! 面板和桌面窗口的显示模型在 dash.rs（新版界面，docs/design/spec.md）。
+//! 面板和桌面窗口的显示模型在 dash.rs（新版界面）。
 
 use crate::format;
 use crate::modules::{Mods, Module};

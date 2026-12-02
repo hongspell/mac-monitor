@@ -1,5 +1,5 @@
 //! 「来信」Correspondence：面板是你的 Mac 写给你的一封短信。星芒 + 衬线体的对话，下面是排版驱动的“账目”
-//! （没有卡片框，用留白和细点线分隔），结尾附言和署名。对照 docs/design/concepts/index.html 的概念 1。
+//! （没有卡片框，用留白和细点线分隔），结尾附言和署名。对照 HTML 概念稿的概念 1。
 
 use objc2_foundation::{NSPoint, NSRect};
 
