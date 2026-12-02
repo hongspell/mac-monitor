@@ -18,14 +18,11 @@ pub enum Alert {
     Critical,
 }
 
-pub const TEMP_WARN_C: f64 = 85.0;
-pub const TEMP_CRIT_C: f64 = 95.0;
-
 /// CPU 温度、内存压力、热状态三者取最严重的。
 pub fn alert(s: &Snapshot) -> Alert {
     let t = match s.thermal.as_ref().map(|t| t.cpu_max) {
-        Some(c) if c >= TEMP_CRIT_C => Alert::Critical,
-        Some(c) if c >= TEMP_WARN_C => Alert::Warn,
+        Some(c) if c >= s.limits.temp_crit() => Alert::Critical,
+        Some(c) if c >= s.limits.temp_warn => Alert::Warn,
         _ => Alert::Normal,
     };
     let m = match s.memory.as_ref().and_then(|m| m.pressure) {
@@ -62,6 +59,8 @@ pub struct MenuVals {
     pub disk: Option<i64>,
     /// 每个模块的告警级别（按 Module 的顺序）：只给数值上色。
     pub lv: [Alert; 8],
+    /// 整体告警（温度、热状态、内存压力、电量），不管对应的模块有没有显示在菜单栏：✻ 跟着它变色（D-055）。
+    pub star: Alert,
 }
 
 impl MenuVals {
@@ -70,13 +69,118 @@ impl MenuVals {
     }
 }
 
+/// 菜单栏死区（D-050）：CPU、GPU、温度变化不到这么多（百分点 / °C）时不换菜单栏图。
+/// 每换一次图，系统都要把菜单栏项重新同步给 MenuBarAgent，这是面板关闭时最大的单项开销（D-049）；
+/// 而这三个数平时一直在 ±1 之间抖。和已显示的值比，所以慢慢漂走也会在差到 2 时更新，显示值最多偏 1。
+pub const MENU_DEADBAND: i64 = 2;
+/// 整机功耗的死区，0.1 W。
+pub const MENU_DEADBAND_POWER: i64 = 3;
+
+/// 菜单栏该不该换图：`shown` 是现在显示着的值。
+/// 模块变了、有值/没值切换、告警颜色、充电状态、内存、电量、网速、磁盘变了都立刻换；
+/// CPU、GPU、温度、功耗要超出死区才换。`band` 为 0 时任何变化都换（MACMON_MENU_DEADBAND=0，测量对照）。
+pub fn menu_should_update(shown: &MenuVals, new: &MenuVals, band: i64) -> bool {
+    let moved = |a: Option<i64>, b: Option<i64>, band: i64| match (a, b) {
+        (Some(x), Some(y)) => (x - y).abs() >= band.max(1),
+        (None, None) => false,
+        _ => true,
+    };
+    let scale = |b: i64| if band == 0 { 0 } else { b };
+    shown.mods != new.mods
+        || shown.lv != new.lv
+        || shown.star != new.star
+        || shown.charging != new.charging
+        || shown.mem != new.mem
+        || shown.bat != new.bat
+        || shown.net != new.net
+        || shown.disk != new.disk
+        || moved(shown.cpu, new.cpu, scale(MENU_DEADBAND))
+        || moved(shown.gpu, new.gpu, scale(MENU_DEADBAND))
+        || moved(shown.temp, new.temp, scale(MENU_DEADBAND))
+        || moved(shown.power, new.power, scale(MENU_DEADBAND_POWER))
+}
+
+/// 菜单栏项念出来的文字（无障碍标签）：“CPU 10%，温度 48°C”。菜单栏项是一张图，旁白读不到里面的字。
+/// 没选任何模块时只有应用名。
+pub fn menu_spoken(v: &MenuVals, l: crate::i18n::Lang) -> String {
+    use crate::i18n::{Key, t};
+    // 设置菜单里的名字，去掉括号里的说明（“网速（下/上）”）。
+    let name = |m: Module| {
+        let n = t(l, m.key());
+        n.split(['(', '（']).next().unwrap_or(n).trim_end()
+    };
+    let num = |x: Option<i64>, unit: &str| {
+        x.map_or_else(|| format::DASH.to_string(), |n| format!("{n}{unit}"))
+    };
+    let parts: Vec<String> = v
+        .mods
+        .iter()
+        .map(|m| {
+            let val = match m {
+                Module::Cpu => num(v.cpu, "%"),
+                Module::Mem => num(v.mem, "%"),
+                Module::Temp => num(v.temp, "°C"),
+                Module::Gpu => num(v.gpu, "%"),
+                Module::Net => match &v.net {
+                    Some(((rx, ru), (tx, tu))) => format!(
+                        "{} {rx} {ru}B/s, {} {tx} {tu}B/s",
+                        t(l, Key::DownWord),
+                        t(l, Key::UpWord)
+                    )
+                    .replace("BB/s", "B/s"),
+                    None => format::DASH.to_string(),
+                },
+                Module::Bat => {
+                    let b = num(v.bat, "%");
+                    if v.charging && v.bat.is_some() {
+                        format!("{b} {}", t(l, Key::Charging2))
+                    } else {
+                        b
+                    }
+                }
+                Module::Power => v.power.map_or_else(
+                    || format::DASH.to_string(),
+                    |p| format!("{}.{} W", p / 10, p % 10),
+                ),
+                Module::Disk => num(v.disk, " GB"),
+            };
+            format!("{} {val}", name(m))
+        })
+        .collect();
+    if parts.is_empty() {
+        t(l, Key::AppName).to_string()
+    } else {
+        parts.join(if l == crate::i18n::Lang::Zh {
+            "，"
+        } else {
+            ", "
+        })
+    }
+}
+
+/// 菜单栏项是不是宽到可能放不下：刘海右边那一段要和别的菜单栏项、控制中心、时钟分，
+/// 我们自己占到四成以上就提醒（系统放不下时会把整个项藏掉，没有任何提示，应用这边也查不出来，D-051）。
+/// `right_of_notch` 为 None 表示没有刘海，不提醒。
+pub fn menu_crowded(item_w: f64, right_of_notch: Option<f64>) -> bool {
+    right_of_notch.is_some_and(|w| w > 0.0 && item_w > w * 0.4)
+}
+
 /// 网速的菜单栏写法：数字最多 3 位、单位一个字母（B/K/M/G）。
 pub fn rate_short(v: Option<f64>) -> Option<(String, &'static str)> {
     let (n, u) = format::rate_compact(v);
     if n == format::DASH {
         return None;
     }
-    Some((n, u.trim_end_matches("/s")))
+    // 菜单栏只留量级的那一个字母。
+    Some((
+        n,
+        match u {
+            "KB/s" => "K",
+            "MB/s" => "M",
+            "GB/s" => "G",
+            _ => "B",
+        },
+    ))
 }
 
 pub fn menu_vals(s: &Snapshot, mods: Mods) -> MenuVals {
@@ -86,8 +190,8 @@ pub fn menu_vals(s: &Snapshot, mods: Mods) -> MenuVals {
     };
     let temp_alert = {
         let t = match s.thermal.as_ref().map(|t| t.cpu_max) {
-            Some(c) if c >= TEMP_CRIT_C => Alert::Critical,
-            Some(c) if c >= TEMP_WARN_C => Alert::Warn,
+            Some(c) if c >= s.limits.temp_crit() => Alert::Critical,
+            Some(c) if c >= s.limits.temp_warn => Alert::Warn,
             _ => Alert::Normal,
         };
         let th = match s.thermal_state {
@@ -156,6 +260,7 @@ pub fn menu_vals(s: &Snapshot, mods: Mods) -> MenuVals {
             .filter(|_| has(Module::Disk))
             .map(|v| (v.available as f64 / 1e9).round() as i64),
         lv,
+        star: alert(s).max(bat_alert),
     }
 }
 
@@ -204,6 +309,101 @@ mod tests {
             t.cpu_max = 95.0;
         }
         assert_eq!(alert(&s), Alert::Critical);
+    }
+
+    #[test]
+    fn star_follows_overall_alert_even_for_hidden_modules() {
+        // 菜单栏只显示 CPU；内存压力告警、电量低都要让 ✻ 变色。
+        let mut s = Snapshot::default();
+        let only_cpu = Mods::of(&[Module::Cpu]);
+        assert_eq!(menu_vals(&s, only_cpu).star, Alert::Normal);
+        s.thermal_state = Some(ThermalLevel::Serious);
+        let v = menu_vals(&s, only_cpu);
+        assert_eq!(v.star, Alert::Warn);
+        assert_eq!(
+            v.level(Module::Mem),
+            Alert::Normal,
+            "没显示的模块自己不上色"
+        );
+        assert!(menu_should_update(
+            &menu_vals(&Snapshot::default(), only_cpu),
+            &v,
+            MENU_DEADBAND
+        ));
+    }
+
+    #[test]
+    fn menu_deadband() {
+        let base = MenuVals {
+            cpu: Some(10),
+            temp: Some(48),
+            gpu: Some(6),
+            power: Some(62),
+            mem: Some(62),
+            bat: Some(74),
+            ..Default::default()
+        };
+        let with = |f: &dyn Fn(&mut MenuVals)| {
+            let mut v = base.clone();
+            f(&mut v);
+            v
+        };
+        let upd = |v: &MenuVals| menu_should_update(&base, v, MENU_DEADBAND);
+        assert!(!upd(&base));
+        // ±1 的抖动不换图，差到 2 才换。
+        assert!(!upd(&with(&|v| v.cpu = Some(11))));
+        assert!(!upd(&with(&|v| v.temp = Some(47))));
+        assert!(upd(&with(&|v| v.cpu = Some(12))));
+        assert!(upd(&with(&|v| v.temp = Some(46))));
+        assert!(upd(&with(&|v| v.gpu = Some(8))));
+        assert!(!upd(&with(&|v| v.power = Some(64))));
+        assert!(upd(&with(&|v| v.power = Some(65))));
+        // 这些任何变化都立刻换：内存、电量、有值/没值、告警颜色、充电状态、模块。
+        assert!(upd(&with(&|v| v.mem = Some(63))));
+        assert!(upd(&with(&|v| v.bat = Some(73))));
+        assert!(upd(&with(&|v| v.cpu = None)));
+        assert!(upd(&with(&|v| v.lv[Module::Temp as usize] = Alert::Warn)));
+        assert!(upd(&with(&|v| v.charging = true)));
+        assert!(upd(&with(&|v| v.mods = Mods(1))));
+        // 死区关掉：差 1 也换。
+        assert!(menu_should_update(&base, &with(&|v| v.cpu = Some(11)), 0));
+        assert!(!menu_should_update(&base, &base, 0));
+    }
+
+    #[test]
+    fn spoken_label_and_crowding() {
+        use crate::i18n::Lang;
+        let v = MenuVals {
+            mods: Mods::of(&[
+                Module::Cpu,
+                Module::Temp,
+                Module::Net,
+                Module::Bat,
+                Module::Power,
+            ]),
+            cpu: Some(10),
+            temp: Some(48),
+            net: Some((("1.2".into(), "M"), ("86".into(), "K"))),
+            bat: Some(74),
+            charging: true,
+            power: Some(62),
+            ..Default::default()
+        };
+        assert_eq!(
+            menu_spoken(&v, Lang::En),
+            "CPU Usage 10%, CPU Temperature 48°C, Network down 1.2 MB/s, up 86 KB/s, Battery 74% charging, System Power 6.2 W"
+        );
+        assert!(menu_spoken(&v, Lang::Zh).contains(" 10%，"));
+        let none = MenuVals {
+            mods: Mods::of(&[Module::Cpu]),
+            ..Default::default()
+        };
+        assert_eq!(menu_spoken(&none, Lang::En), "CPU Usage —");
+        assert_eq!(menu_spoken(&MenuVals::default(), Lang::En), "Mac Monitor");
+        // 1710 宽的刘海屏，刘海右边约 765 pt：默认两项（98）不提醒，8 项全开（410）提醒；没有刘海不提醒。
+        assert!(!menu_crowded(98.0, Some(765.0)));
+        assert!(menu_crowded(410.0, Some(765.0)));
+        assert!(!menu_crowded(410.0, None));
     }
 
     #[test]

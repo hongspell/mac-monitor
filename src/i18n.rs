@@ -81,7 +81,13 @@ keys! {
     PCores => "性能核", "P-cores";
     ECores => "能效核", "E-cores";
     UsedFmt => "已用 {}", "{} used";
-    FreeOfFmt => "可用 · 共 {}", "free · of {}";
+    FreeOfFmt => "可用 {} / {}", "{} free / {}";
+    Peak => "峰值", "Peak";
+    PeakFmt => "峰值 {}", "peak {}";
+    ChartSpan => "曲线", "Chart";
+    LastFmt => "最近 {}", "last {}";
+    SecsShortFmt => "{} 秒", "{} s";
+    MinsShortFmt => "{} 分钟", "{} min";
     LeftFmt => "剩余 {}", "{} left";
     ChargingFullFmt => "充电中 · {} 充满", "Charging · full in {}";
     Charging => "充电中", "Charging";
@@ -128,6 +134,13 @@ keys! {
     Basis => "依据", "Basis";
     BusiestFmt => "{} 用得最多：{} CPU，{} 内存。", "{} is busiest: {} CPU, {}.";
     MenuShow => "菜单栏显示", "Menu Bar Shows";
+    OpacityDefault => "默认", "Default";
+    MenuCrowded => "项目较多，刘海屏上可能被系统隐藏", "Many items: may be hidden beside the notch";
+    ItemTip => "点击看详情，右键打开设置", "Click for details, right-click for settings";
+    AppName => "Mac 监视器", "Mac Monitor";
+    Charging2 => "充电中", "charging";
+    DownWord => "下载", "down";
+    UpWord => "上传", "up";
     MenuBarStyle => "菜单栏样式", "Menu Bar Style";
     MenuStacked => "上下叠放", "Stacked";
     MenuGlyph => "图标", "Glyph";
@@ -152,6 +165,7 @@ keys! {
     ShowDesktop => "显示桌面窗口", "Show Desktop Widget";
     EditDesktop => "编辑桌面窗口位置", "Edit Widget Position";
     Refresh => "刷新间隔（面板关闭时）", "Refresh Interval (Panel Closed)";
+    TempWarn => "温度告警线", "Temperature Alert";
     SecondsFmt => "{} 秒", "{} s";
     LaunchAtLogin => "登录时启动", "Launch at Login";
     LaunchPending => "登录时启动（待在系统设置里允许）", "Launch at Login (Allow in System Settings)";

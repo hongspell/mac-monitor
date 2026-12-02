@@ -1,6 +1,6 @@
 //! 进程前 5（按 CPU）：只在面板打开时每 5 秒运行一次 /bin/ps。
 //! ps 异步运行：这一轮启动，下一轮取结果，采集队列不等它（ps 本身 20–30 ms，同步等会超出采集耗时预算）。
-//! 输出读进一个复用的缓冲，解析出前 5 行后清空；面板关闭时结束还没取结果的 ps（D-030）。
+//! 输出在一个短命的线程里读完（采集队列不等它，也不会被卡住的 ps 拖住）；面板关闭时结束还没取结果的 ps（D-030、D-056）。
 
 use std::io::Read;
 use std::process::{Child, Command, Stdio};
@@ -8,8 +8,6 @@ use std::process::{Child, Command, Stdio};
 use serde::Serialize;
 
 pub const TOP_N: usize = 5;
-/// 缓冲最多保留这么大的容量，超过就收缩（ps 输出约 30 KB）。
-const BUF_KEEP: usize = 64 * 1024;
 const NAME_MAX: usize = 28;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -50,60 +48,91 @@ pub fn parse_ps(out: &str, n: usize, skip_pid: i32) -> Vec<ProcRow> {
         .collect()
 }
 
+/// 一次正在跑的 ps：子进程 + 在后台线程里读它输出的结果。
+struct Running {
+    child: Child,
+    /// 读完（ps 关掉了标准输出）后送来全部输出；读失败送 None。
+    out: std::sync::mpsc::Receiver<Option<Vec<u8>>>,
+}
+
 pub struct ProcessCollector {
-    child: Option<Child>,
-    buf: Vec<u8>,
+    running: Option<Running>,
 }
 
 impl ProcessCollector {
     pub fn new() -> ProcessCollector {
-        ProcessCollector {
-            child: None,
-            buf: Vec::new(),
-        }
+        ProcessCollector { running: None }
     }
 
-    fn spawn() -> Result<Child, String> {
-        Command::new("/bin/ps")
+    fn spawn() -> Result<Running, String> {
+        let mut child = Command::new("/bin/ps")
             .args(["-A", "-c", "-r", "-o", "pid=,pcpu=,rss=,comm="])
+            // 固定区域设置：逗号小数的区域（de_DE、fr_FR…）下 ps 输出 “26,5”，解析不了，整张表会是空的。
+            .env("LC_ALL", "C")
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
-            .map_err(|e| format!("启动 /bin/ps 失败：{e}"))
+            .map_err(|e| format!("启动 /bin/ps 失败：{e}"))?;
+        // 输出在一个短命的线程里读：采集队列从不等 ps。以前是下一轮在采集队列上 read_to_end + wait，
+        // ps 万一卡住，采集队列（连同引擎的锁）就一直卡在那里，所有采集都停（D-056）。
+        let (tx, rx) = std::sync::mpsc::channel();
+        if let Some(mut o) = child.stdout.take() {
+            let spawned = std::thread::Builder::new()
+                .name("mac-monitor.ps".into())
+                .spawn(move || {
+                    let mut buf = Vec::with_capacity(48 * 1024);
+                    let _ = tx.send(o.read_to_end(&mut buf).ok().map(|_| buf));
+                });
+            if let Err(e) = spawned {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("启动读取线程失败：{e}"));
+            }
+        }
+        Ok(Running { child, out: rx })
     }
 
-    /// 结束还没取结果的 ps 并回收，释放缓冲。
+    /// 结束还没取结果的 ps 并回收。
     pub fn reset(&mut self) {
-        if let Some(mut c) = self.child.take() {
-            let _ = c.kill();
-            let _ = c.wait();
+        if let Some(mut r) = self.running.take() {
+            let _ = r.child.kill();
+            let _ = r.child.wait();
         }
-        self.buf = Vec::new();
     }
 
     /// 取上一轮 ps 的结果（Ok(None) 表示这是第一轮，只启动了 ps），再启动下一轮。
+    /// 上一轮到现在还没输出完（隔了一个采样间隔，正常只要几十毫秒）就算超时：结束它，报错，不等。
     pub fn sample(&mut self) -> Result<Option<Vec<ProcRow>>, String> {
         let mut result = Ok(None);
-        if let Some(mut c) = self.child.take() {
-            self.buf.clear();
-            // ps 要么已经结束，要么输出写满管道在等人读；读完它就会退出。
-            let read = c.stdout.take().map(|mut o| o.read_to_end(&mut self.buf));
-            let status = c.wait();
-            result = match (read, status) {
-                (Some(Ok(_)), Ok(st)) if st.success() => {
-                    let text = String::from_utf8_lossy(&self.buf);
-                    Ok(Some(parse_ps(&text, TOP_N, c.id() as i32)))
+        if let Some(mut r) = self.running.take() {
+            result = match r.out.try_recv() {
+                Ok(Some(buf)) => match r.child.wait() {
+                    Ok(st) if st.success() => {
+                        let text = String::from_utf8_lossy(&buf);
+                        Ok(Some(parse_ps(&text, TOP_N, r.child.id() as i32)))
+                    }
+                    Ok(st) => Err(format!("ps 退出状态 {st}")),
+                    Err(e) => Err(format!("等待 ps 失败：{e}")),
+                },
+                _ => {
+                    let _ = r.child.kill();
+                    let _ = r.child.wait();
+                    Err("ps 超时或读取失败，已结束".into())
                 }
-                (_, Ok(st)) => Err(format!("ps 退出状态 {st}")),
-                (_, Err(e)) => Err(format!("等待 ps 失败：{e}")),
             };
-            self.buf.clear();
-            if self.buf.capacity() > BUF_KEEP {
-                self.buf.shrink_to(BUF_KEEP);
+        }
+        // 下一轮启动失败不该把已经读到的这一轮结果丢掉。
+        match Self::spawn() {
+            Ok(r) => self.running = Some(r),
+            Err(e) => {
+                if result.is_ok() {
+                    crate::log::error("ps-spawn", &e);
+                } else {
+                    return Err(e);
+                }
             }
         }
-        self.child = Some(Self::spawn()?);
         result
     }
 }
@@ -161,6 +190,6 @@ mod tests {
             "{v:?}"
         );
         c.reset();
-        assert!(c.child.is_none());
+        assert!(c.running.is_none());
     }
 }

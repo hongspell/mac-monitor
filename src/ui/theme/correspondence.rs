@@ -108,8 +108,10 @@ impl PanelRenderer for Panel {
             y += ROW_H;
             if ex_row == Some(i) {
                 let rows = row_card(m, i).map_or(&m.cpu.detail, |c| &c.detail);
-                let n = detail_lines(rows, W_PANEL - 2.0 * PAD - 20.0, 14.0);
-                let h = 10.0 + 22.0 + n as f64 * DROW + 8.0;
+                let dw = W_PANEL - 2.0 * PAD - 20.0;
+                let n = detail_lines(rows, dw, 14.0);
+                let extra = detail_summary_extra(&detail_summary(row_id(i), m), dw);
+                let h = 10.0 + 22.0 + extra + n as f64 * DROW + 8.0;
                 l.detail = Some((i, rect(PAD, y, W_PANEL - 2.0 * PAD, h)));
                 y += h + 4.0;
             }
@@ -192,6 +194,16 @@ impl PanelRenderer for Panel {
         let big = font(Face::Digits, 21.0, W::Light);
         for i in 0..7 {
             let r = l.rows[i];
+            // 曲线下面的尺度标注：跨度，网络再加峰值（曲线按峰值归一化，不标看不出量级）。
+            let scale_note = match row_card(m, i) {
+                Some(cd) if !cd.span.is_empty() && !cd.peak.is_empty() => format!(
+                    "{} · {}",
+                    cd.span,
+                    crate::i18n::tf(m.lang, Key::PeakFmt, &[&cd.peak])
+                ),
+                Some(cd) => cd.span.clone(),
+                None => m.cpu.span.clone(),
+            };
             let (title, value, u, sub, lv, viz): (
                 &str,
                 &str,
@@ -244,7 +256,16 @@ impl PanelRenderer for Panel {
             text(&sub, &note, p.ink2, VAL_X, r.origin.y + 29.0);
             let g = rect(W_PANEL - PAD - G_W, r.origin.y + 10.0, G_W, 16.0);
             match viz {
-                Viz::Hist(h) => spark(&h, g, p.data(lv), 1.3),
+                Viz::Hist(h) => {
+                    spark(&h, g, p.data(lv), 1.3);
+                    text_r(
+                        &scale_note,
+                        &font(Face::Sans, 9.5, W::Regular),
+                        p.ink3,
+                        W_PANEL - PAD,
+                        r.origin.y + 31.0,
+                    );
+                }
                 Viz::Frac(f) => {
                     if row_id(i) == CardId::Battery {
                         fill(
@@ -286,28 +307,24 @@ impl PanelRenderer for Panel {
             if i < 6 {
                 // 细点线分隔
                 let y = r.origin.y + ROW_H - 0.5;
-                let mut x = r.origin.x;
-                while x < r.origin.x + r.size.width {
-                    fill(rect(x, y, 1.0, 1.0), 0.0, p.inka(0.16));
-                    x += 3.0;
-                }
+                dots(r.origin.x, r.origin.x + r.size.width, y, 3.0, p.inka(0.16));
             }
         }
         if let Some((i, r)) = l.detail {
             glass(r, 6.0, c);
             let rows = row_card(m, i).map_or(&m.cpu.detail, |cd| &cd.detail);
-            text(
+            let extra = draw_detail_summary(
                 &detail_summary(row_id(i), m),
-                &font(Face::Serif, 13.0, W::Regular),
                 p.ink,
                 r.origin.x + 10.0,
                 r.origin.y + 9.0,
+                r.size.width - 20.0,
             );
             detail_rows(
                 rows,
                 c,
                 r.origin.x + 10.0,
-                r.origin.y + 32.0,
+                r.origin.y + 32.0 + extra,
                 r.size.width - 20.0,
                 DROW,
                 14.0,
@@ -388,17 +405,19 @@ impl PanelRenderer for Panel {
             v.push(rect(0.0, l.basis_y, W_PANEL, 14.0));
         }
         for (i, ord) in ORDER.iter().enumerate() {
-            let changed = match *ord {
-                None => a.cpu != b.cpu,
-                Some(k) => a.cards[k] != b.cards[k],
+            // 行里只画“面”（数值、副信息、图形）；明细只在展开时画（D-049）。
+            let (face, any) = match *ord {
+                None => (!a.cpu.same_face(&b.cpu, true), a.cpu != b.cpu),
+                Some(k) => (!a.cards[k].same_face(&b.cards[k]), a.cards[k] != b.cards[k]),
             };
-            if changed {
+            if face {
                 v.push(l.rows[i]);
-                if let Some((di, r)) = l.detail
-                    && di == i
-                {
-                    v.push(r);
-                }
+            }
+            if let Some((di, r)) = l.detail
+                && di == i
+                && any
+            {
+                v.push(r);
             }
         }
         if a.procs != b.procs {

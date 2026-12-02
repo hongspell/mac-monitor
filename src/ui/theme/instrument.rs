@@ -181,7 +181,12 @@ impl PanelRenderer for Panel {
         l.cpu = rect(0.0, y, W_PANEL, CPU_H);
         y += CPU_H;
         if ex == Some(CardId::Cpu) {
-            let h = 12.0 + 20.0 + detail_lines(&m.cpu.detail, DETAIL_W, 16.0) as f64 * ROW + 10.0;
+            let extra = detail_summary_extra(&detail_summary(CardId::Cpu, m), DETAIL_W);
+            let h = 12.0
+                + 20.0
+                + extra
+                + detail_lines(&m.cpu.detail, DETAIL_W, 16.0) as f64 * ROW
+                + 10.0;
             l.cpu_detail = Some(rect(0.0, y, W_PANEL, h));
             y += h;
         }
@@ -193,7 +198,8 @@ impl PanelRenderer for Panel {
             y += CELL_H;
             if let Some(i) = (row * 2..row * 2 + 2).find(|i| ex == Some(CARD_ORDER[*i])) {
                 let n = detail_lines(&m.cards[i].detail, DETAIL_W, 16.0);
-                let h = 12.0 + 20.0 + n as f64 * ROW + 10.0;
+                let extra = detail_summary_extra(&detail_summary(CARD_ORDER[i], m), DETAIL_W);
+                let h = 12.0 + 20.0 + extra + n as f64 * ROW + 10.0;
                 l.detail = Some((i, rect(0.0, y, W_PANEL, h)));
                 y += h;
             }
@@ -346,7 +352,19 @@ impl PanelRenderer for Panel {
                 ty - 1.5,
             ) + 8.0;
             x += text(cpu, &mono, p.clay, x, ty - 1.5) + 8.0;
-            text(mem, &mono, p.ink2, x, ty - 1.5);
+            x += text(mem, &mono, p.ink2, x, ty - 1.5);
+            // 后面的名次放得下几个就接着列几个（名字 + CPU，到“⋯”之前为止）。
+            let limit = W_PANEL - PAD - 26.0;
+            for (name, cpu, _) in m.procs.iter().skip(1) {
+                let n = short(&name.to_uppercase(), 12);
+                let need = 14.0 + text_w(&n, &mono) + 6.0 + text_w(cpu, &mono);
+                if x + need > limit {
+                    break;
+                }
+                x += 14.0;
+                x += text(&n, &mono, p.ink2, x, ty - 1.5) + 6.0;
+                x += text(cpu, &mono, p.ink3, x, ty - 1.5);
+            }
         } else {
             text(DASH, &mono, p.ink2, PAD + w0 + 10.0, ty - 1.5);
         }
@@ -412,20 +430,24 @@ impl PanelRenderer for Panel {
         if a.insight.level != b.insight.level || a.insight.basis != b.insight.basis {
             v.push(l.display);
         }
-        if a.cpu != b.cpu {
+        // 只比较画出来的：这套风格不画 CPU 曲线；明细只在展开时画（D-049）。
+        if !a.cpu.same_face(&b.cpu, false) {
             v.push(l.cpu);
-            if let Some(r) = l.cpu_detail {
-                v.push(r);
-            }
+        }
+        if let Some(r) = l.cpu_detail
+            && (a.cpu.detail != b.cpu.detail || !a.cpu.same_face(&b.cpu, false))
+        {
+            v.push(r);
         }
         for i in 0..6 {
-            if a.cards[i] != b.cards[i] {
+            if !a.cards[i].same_face(&b.cards[i]) {
                 v.push(l.cells[i]);
-                if let Some((di, r)) = l.detail
-                    && di == i
-                {
-                    v.push(r);
-                }
+            }
+            if let Some((di, r)) = l.detail
+                && di == i
+                && a.cards[i] != b.cards[i]
+            {
+                v.push(r);
             }
         }
         if a.procs != b.procs {
@@ -563,7 +585,8 @@ impl PanelRenderer for Panel {
                 card.value.clone()
             };
             pt.odos[i].set(&s, odo_pos[i].x, odo_pos[i].y, p.value(card.level), animate);
-            pt.odos[i].hide(loading);
+            // 这一格没有值：静态层画的是骨架条，里程表的“—”不能再叠上去。
+            pt.odos[i].hide(loading || card.value == DASH);
         }
         // 内存：实心细环
         let mem = &m.cards[0];
@@ -771,6 +794,8 @@ fn cell(i: usize, card: &Card, r: NSRect, c: &Ctx, active: bool) {
                 spark(h, s, p.clay, 1.1);
             }
             text(&card.sub, &sub_f, p.ink2, x + PAD, y + 75.0);
+            // 曲线的时间跨度（右对齐，更淡）；峰值在展开的明细里。
+            text_r(&card.span, &sub_f, p.ink3, x + w - PAD, y + 75.0);
             return;
         }
         CardId::Disk => {
@@ -806,14 +831,16 @@ const DETAIL_W: f64 = W_PANEL - 2.0 * DETAIL_X;
 fn detail_block(r: NSRect, summary: &str, rows: &[(String, String)], c: &Ctx) {
     let p = c.p;
     glass(detail_glass(r), 6.0, c);
-    text(
-        summary,
-        &font(Face::Serif, 13.0, W::Regular),
-        p.ink,
+    let extra = draw_detail_summary(summary, p.ink, DETAIL_X, r.origin.y + 10.0, DETAIL_W);
+    detail_rows(
+        rows,
+        c,
         DETAIL_X,
-        r.origin.y + 10.0,
+        r.origin.y + 32.0 + extra,
+        DETAIL_W,
+        ROW,
+        16.0,
     );
-    detail_rows(rows, c, DETAIL_X, r.origin.y + 32.0, DETAIL_W, ROW, 16.0);
 }
 
 /// 明细块的玻璃：左右离面板边 10（圆角 6 与外层 16 同心），上下各收 4。

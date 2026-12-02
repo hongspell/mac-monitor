@@ -21,6 +21,54 @@ unsafe impl RefEncode for CGPath {
     const ENCODING_REF: Encoding = Encoding::Pointer(&Encoding::Struct("CGPath", &[]));
 }
 #[repr(C)]
+pub struct CGContext {
+    _private: [u8; 0],
+}
+// SAFETY: 编码与 CoreGraphics 的 `struct CGContext` 一致。
+unsafe impl RefEncode for CGContext {
+    const ENCODING_REF: Encoding = Encoding::Pointer(&Encoding::Struct("CGContext", &[]));
+}
+
+pub struct CGImage {
+    _private: [u8; 0],
+}
+// SAFETY: 编码与 CoreGraphics 的 `struct CGImage` 一致。
+unsafe impl RefEncode for CGImage {
+    const ENCODING_REF: Encoding = Encoding::Pointer(&Encoding::Struct("CGImage", &[]));
+}
+
+// 下面几个函数把“返回/接收 CGContextRef、CGImageRef 的消息”包起来。这些指针在别处按 `*c_void` 传给 C 函数，
+// 但 objc2 在 debug 构建里会核对消息的类型编码：写成 `*c_void`（^v）对不上 `^{CGContext=}`，第一次调用就 panic（D-056）。
+
+/// NSGraphicsContext 的 CGContext（由图形上下文持有）。
+pub fn cg_context_of(ctx: &objc2_app_kit::NSGraphicsContext) -> *mut std::ffi::c_void {
+    // SAFETY: 公开属性，返回 CGContextRef。
+    let p: *mut CGContext = unsafe { msg_send![ctx, CGContext] };
+    p.cast()
+}
+
+/// 用一个 CGContext 建翻转的 NSGraphicsContext。
+pub fn flipped_graphics_context(
+    cg: *mut std::ffi::c_void,
+) -> Option<objc2::rc::Retained<objc2_app_kit::NSGraphicsContext>> {
+    let cls = objc2::runtime::AnyClass::get(c"NSGraphicsContext")?;
+    // SAFETY: 公开的类方法；cg 是有效的 CGContextRef。
+    unsafe { msg_send![cls, graphicsContextWithCGContext: cg.cast::<CGContext>(), flipped: true] }
+}
+
+/// 把图层树画进一个 CGContext。
+pub fn render_in(layer: &AnyObject, cg: *mut std::ffi::c_void) {
+    // SAFETY: CALayer 的公开方法；cg 是有效的 CGContextRef。
+    unsafe { msg_send![layer, renderInContext: cg.cast::<CGContext>()] }
+}
+
+/// 位图的 CGImage（由位图对象持有）。
+pub fn cg_image_of(rep: &objc2_app_kit::NSBitmapImageRep) -> *const std::ffi::c_void {
+    // SAFETY: 公开属性，返回 CGImageRef。
+    let p: *const CGImage = unsafe { msg_send![rep, CGImage] };
+    p.cast()
+}
+
 pub struct CGColor {
     _p: [u8; 0],
 }
@@ -94,6 +142,12 @@ pub fn remove(l: &AnyObject) {
     unsafe { msg_send![l, removeFromSuperlayer] }
 }
 /// 图层内容设成一张 CGImage（由调用方保活；多个图层可以共用同一张）。
+/// 内容位图的缩放（每点多少像素）。
+pub fn set_contents_scale(l: &AnyObject, scale: f64) {
+    // SAFETY: CALayer 的公开属性，参数是 CGFloat。
+    unsafe { msg_send![l, setContentsScale: scale] }
+}
+
 pub fn set_contents(l: &AnyObject, image: *const std::ffi::c_void) {
     unsafe {
         let _: () = msg_send![l, setContents: image.cast::<AnyObject>()];

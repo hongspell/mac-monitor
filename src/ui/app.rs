@@ -17,8 +17,8 @@ use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate,
     NSApplicationDidChangeScreenParametersNotification, NSBackingStoreType, NSControlStateValueOff,
     NSControlStateValueOn, NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSMenu,
-    NSMenuItem, NSPanel, NSPopUpMenuWindowLevel, NSScreen, NSSlider, NSStatusBar, NSStatusItem,
-    NSWindow, NSWindowCollectionBehavior, NSWindowDidChangeOcclusionStateNotification,
+    NSMenuItem, NSPanel, NSPopUpMenuWindowLevel, NSScreen, NSStatusBar, NSStatusItem, NSWindow,
+    NSWindowCollectionBehavior, NSWindowDidChangeOcclusionStateNotification,
     NSWindowOcclusionState, NSWindowStyleMask, NSWorkspace, NSWorkspaceDidWakeNotification,
     NSWorkspaceScreensDidSleepNotification, NSWorkspaceScreensDidWakeNotification,
     NSWorkspaceSessionDidBecomeActiveNotification, NSWorkspaceSessionDidResignActiveNotification,
@@ -59,11 +59,14 @@ struct MenuRefs {
     menu_styles: Vec<(u8, Retained<NSMenuItem>)>,
     layouts: Vec<(u8, Retained<NSMenuItem>)>,
     desk_mods: Vec<(u8, Retained<NSMenuItem>)>,
-    panel_slider: Retained<NSSlider>,
-    desk_slider: Retained<NSSlider>,
+    /// “菜单栏显示”子菜单底部的提示：项目多到刘海屏上可能放不下时才显示。
+    crowded: Retained<NSMenuItem>,
+    panel_slider: Retained<super::slider::MenuSlider>,
+    desk_slider: Retained<super::slider::MenuSlider>,
     desktop: Retained<NSMenuItem>,
     edit: Retained<NSMenuItem>,
     refresh: Vec<(u8, Retained<NSMenuItem>)>,
+    temp_warn: Vec<(u8, Retained<NSMenuItem>)>,
     login: Retained<NSMenuItem>,
 }
 
@@ -73,6 +76,12 @@ pub struct Ivars {
     window: OnceCell<Retained<NSPanel>>,
     /// 面板打开期间的全局鼠标监视器（点面板外面就关闭）。
     monitor: RefCell<Option<Retained<AnyObject>>>,
+    /// 面板打开期间的本地按键监视器（Esc 关闭）。
+    key_monitor: RefCell<Option<Retained<AnyObject>>>,
+    /// 打开面板时在前台的应用：用 Esc 或再点一次菜单栏项关闭时把焦点还给它。
+    prev_app: RefCell<Option<Retained<objc2_app_kit::NSRunningApplication>>>,
+    /// 上一次设给菜单栏项的无障碍标签（没变就不再设）。
+    spoken: RefCell<String>,
     /// 面板打开时菜单栏项在屏幕上的位置；点它本身不算“点外面”。
     anchor: Cell<NSRect>,
     panel: OnceCell<Retained<PanelView>>,
@@ -83,6 +92,7 @@ pub struct Ivars {
     desktop_window: OnceCell<Retained<NSWindow>>,
     desktop_view: OnceCell<Retained<DesktopView>>,
     desktop_effect: OnceCell<Retained<NSVisualEffectView>>,
+    panel_effect: OnceCell<Retained<NSVisualEffectView>>,
     desktop_visible: Cell<bool>,
     editing: Cell<bool>,
     /// 拖滑块时只在停下 0.4 秒后写一次设置（去抖）。
@@ -106,6 +116,14 @@ define_class!(
         fn did_finish_launching(&self, _n: &NSNotification) {
             self.setup();
         }
+
+        /// 正在编辑桌面窗口位置时退出：先退出编辑，把位置存下来。
+        #[unsafe(method(applicationWillTerminate:))]
+        fn will_terminate(&self, _n: &NSNotification) {
+            if self.ivars().editing.get() {
+                self.set_editing(false);
+            }
+        }
     }
 
     impl AppDelegate {
@@ -127,6 +145,26 @@ define_class!(
         #[unsafe(method(systemEvent:))]
         fn system_event(&self, n: &NSNotification) {
             self.on_system_event(&n.name().to_string());
+        }
+
+        /// 别的应用到了前台（Cmd-Tab、点 Dock、Spotlight 打开应用……）：面板不该继续浮在它上面。
+        /// 测量模式下不关（要让面板一直开着）。
+        #[unsafe(method(appActivated:))]
+        fn app_activated(&self, n: &NSNotification) {
+            if MEASURE.with(|m| m.get()) || !self.panel_shown() {
+                return;
+            }
+            // 被激活的是谁要从通知里取：本应用刚切到前台的那一刻，frontmostApplication 还是上一个应用。
+            // SAFETY: 读取 AppKit 导出的 userInfo 键常量。
+            let key = unsafe { objc2_app_kit::NSWorkspaceApplicationKey };
+            let activated = n
+                .userInfo()
+                .and_then(|u| u.objectForKey(key))
+                .and_then(|o| o.downcast::<objc2_app_kit::NSRunningApplication>().ok());
+            if activated.is_some_and(|a| !is_me(&a)) {
+                crate::log::trace("panel close: another app activated");
+                self.close_panel();
+            }
         }
 
         #[unsafe(method(toggleEditPosition:))]
@@ -181,21 +219,6 @@ define_class!(
             self.change_settings(s);
         }
 
-        /// 滑块拖动中实时生效，停下 0.4 秒后才写设置。
-        #[unsafe(method(opacityChanged:))]
-        fn opacity_changed(&self, sender: Option<&AnyObject>) {
-            let Some(sl) = sender.and_then(|s| s.downcast_ref::<NSSlider>()) else { return };
-            let v = sl.doubleValue().round().clamp(0.0, 100.0) as u8;
-            let mut s = self.ivars().settings.get();
-            if sl.tag() == 0 {
-                s.panel_opacity = v;
-            } else {
-                s.desk_opacity = v;
-            }
-            self.change_settings_volatile(s);
-            self.save_later();
-        }
-
         #[unsafe(method(toggleDesktop:))]
         fn toggle_desktop(&self, _sender: Option<&AnyObject>) {
             let mut s = self.ivars().settings.get();
@@ -208,6 +231,14 @@ define_class!(
             let Some(item) = sender.and_then(|s| s.downcast_ref::<NSMenuItem>()) else { return };
             let mut s = self.ivars().settings.get();
             s.refresh = u8::try_from(item.tag()).unwrap_or(0);
+            self.change_settings(s);
+        }
+
+        #[unsafe(method(setTempWarn:))]
+        fn set_temp_warn(&self, sender: Option<&AnyObject>) {
+            let Some(item) = sender.and_then(|s| s.downcast_ref::<NSMenuItem>()) else { return };
+            let mut s = self.ivars().settings.get();
+            s.temp_warn = u8::try_from(item.tag()).unwrap_or(0);
             self.change_settings(s);
         }
 
@@ -255,7 +286,10 @@ define_class!(
 
         #[unsafe(method(screensChanged:))]
         fn screens_changed(&self, _n: &NSNotification) {
-            self.place_desktop(None);
+            // 从保存的位置重新摆：外接屏拔掉时被拉回内屏的窗口，接回去后能回到原处（D-048）。
+            // 正在编辑位置时不动它。
+            let saved = if self.ivars().editing.get() { None } else { config::desktop_origin() };
+            self.place_desktop(saved);
         }
     }
 );
@@ -289,6 +323,13 @@ fn menu_item(
     }
 }
 
+/// 是不是本进程。
+fn is_me(app: &objc2_app_kit::NSRunningApplication) -> bool {
+    // SAFETY: NSRunningApplication 的公开属性，返回 pid_t。
+    let pid: i32 = unsafe { msg_send![app, processIdentifier] };
+    u32::try_from(pid).ok() == Some(std::process::id())
+}
+
 fn on_off(b: bool) -> isize {
     if b {
         NSControlStateValueOn
@@ -304,6 +345,9 @@ impl AppDelegate {
             item: OnceCell::new(),
             window: OnceCell::new(),
             monitor: RefCell::new(None),
+            key_monitor: RefCell::new(None),
+            prev_app: RefCell::new(None),
+            spoken: RefCell::new(String::new()),
             anchor: Cell::new(NSRect::ZERO),
             panel: OnceCell::new(),
             menu: RefCell::new(None),
@@ -313,6 +357,7 @@ impl AppDelegate {
             desktop_window: OnceCell::new(),
             desktop_view: OnceCell::new(),
             desktop_effect: OnceCell::new(),
+            panel_effect: OnceCell::new(),
             desktop_visible: Cell::new(false),
             editing: Cell::new(false),
             save_gen: Cell::new(0),
@@ -397,6 +442,13 @@ impl AppDelegate {
             };
         let (show, menu_mods) = mod_checks(t(l, Key::MenuShow), sel!(toggleMenuModule:));
         menu.addItem(&show);
+        let crowded = menu_item(mtm, t(l, Key::MenuCrowded), None, None);
+        crowded.setEnabled(false);
+        crowded.setHidden(true);
+        if let Some(sub) = show.submenu() {
+            sub.addItem(&NSMenuItem::separatorItem(mtm));
+            sub.addItem(&crowded);
+        }
         let ms_opts: Vec<(u8, String)> = MenuStyle::ALL
             .iter()
             .map(|m| (m.to_u8(), t(l, m.key()).to_string()))
@@ -438,6 +490,19 @@ impl AppDelegate {
             .collect();
         let (rf, refresh) = sub_choices(t(l, Key::Refresh), sel!(setRefresh:), &opts);
         menu.addItem(&rf);
+        let tw_opts: Vec<(u8, String)> = crate::store::TEMP_WARN_CHOICES
+            .iter()
+            .map(|c| {
+                let d = if *c == crate::store::TEMP_WARN_DEFAULT {
+                    format!(" · {}", t(l, Key::OpacityDefault))
+                } else {
+                    String::new()
+                };
+                (*c, format!("{c} °C{d}"))
+            })
+            .collect();
+        let (tw, temp_warn) = sub_choices(t(l, Key::TempWarn), sel!(setTempWarn:), &tw_opts);
+        menu.addItem(&tw);
         let login = menu_item(
             mtm,
             t(l, Key::LaunchAtLogin),
@@ -462,6 +527,7 @@ impl AppDelegate {
             langs,
             looks,
             menu_mods,
+            crowded,
             menu_styles,
             layouts,
             desk_mods,
@@ -470,9 +536,34 @@ impl AppDelegate {
             desktop: desk,
             edit,
             refresh,
+            temp_warn,
             login,
         });
         self.refresh_menu_state();
+    }
+
+    /// 内建屏刘海右边可用的宽度；没有刘海（或没有内建屏）时是 None。
+    fn right_of_notch(&self) -> Option<f64> {
+        NSScreen::screens(self.mtm()).iter().find_map(|s| {
+            // SAFETY: NSScreen 的公开属性（macOS 12+），返回 NSEdgeInsets / NSRect。
+            let (top, right): (f64, NSRect) = unsafe {
+                let i: objc2_foundation::NSEdgeInsets = msg_send![&*s, safeAreaInsets];
+                (i.top, msg_send![&*s, auxiliaryTopRightArea])
+            };
+            (top > 0.0 && right.size.width > 0.0).then_some(right.size.width)
+        })
+    }
+
+    /// 菜单栏项的悬停提示（跟语言走）。
+    fn refresh_tooltip(&self) {
+        if let Some(b) = self.ivars().item.get().and_then(|i| i.button(self.mtm())) {
+            let tip = format!(
+                "{} · {}",
+                t(self.lang(), Key::AppName),
+                t(self.lang(), Key::ItemTip)
+            );
+            b.setToolTip(Some(&NSString::from_str(&tip)));
+        }
     }
 
     fn menu_style(&self) -> MenuStyle {
@@ -485,6 +576,7 @@ impl AppDelegate {
         let Some(item) = self.ivars().item.get() else {
             return;
         };
+        crate::log::trace("menu bar image");
         let st = self.ivars().settings.get();
         let style = self.menu_style();
         let w = menubar::width(style, st.menu).ceil();
@@ -505,42 +597,53 @@ impl AppDelegate {
             );
             img.setTemplate(false);
             button.setImage(Some(&img));
+            // 图里的字旁白读不到：把同样的内容设成无障碍标签。
+            let spoken = crate::view::menu_spoken(
+                &MenuVals {
+                    mods: st.menu,
+                    ..v.clone()
+                },
+                self.lang(),
+            );
+            if *self.ivars().spoken.borrow() != spoken {
+                // SAFETY: NSAccessibility 的标准 setter，参数是 NSString。
+                unsafe {
+                    let _: () =
+                        msg_send![&*button, setAccessibilityLabel: &*NSString::from_str(&spoken)];
+                }
+                *self.ivars().spoken.borrow_mut() = spoken;
+            }
         }
     }
 
     /// 透明度滑块所在的菜单项：一行标题 + 一行滑块（自定义视图）。`tag` 0 面板、1 桌面窗口。
-    fn slider_item(&self, menu: &NSMenu, title: &str, tag: isize) -> Retained<NSSlider> {
+    fn slider_item(
+        &self,
+        menu: &NSMenu,
+        title: &str,
+        which: isize,
+    ) -> Retained<super::slider::MenuSlider> {
         let mtm = self.mtm();
         let head = menu_item(mtm, title, None, None);
         head.setEnabled(false);
         menu.addItem(&head);
-        let target: &AnyObject = self.as_ref();
-        // SAFETY: 目标是 self（由 APP 单例保活），动作方法已定义。
-        let slider = unsafe {
-            NSSlider::sliderWithValue_minValue_maxValue_target_action(
-                50.0,
-                0.0,
-                100.0,
-                Some(target),
-                Some(sel!(opacityChanged:)),
-                mtm,
-            )
-        };
-        slider.setTag(tag);
-        slider.setContinuous(true);
-        let box_ = objc2_app_kit::NSView::initWithFrame(
-            objc2_app_kit::NSView::alloc(mtm),
-            NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(240.0, 26.0)),
-        );
-        slider.setFrame(NSRect::new(
-            NSPoint::new(20.0, 2.0),
-            NSSize::new(200.0, 22.0),
-        ));
-        box_.addSubview(&slider);
+        let slider = super::slider::MenuSlider::new(mtm, which);
         let it = menu_item(mtm, "", None, None);
-        it.setView(Some(&box_));
+        it.setView(Some(&slider));
         menu.addItem(&it);
         slider
+    }
+
+    /// 滑块的值变了（拖动中每次变化都来）：实时生效，停下 0.4 秒后才写设置。
+    fn opacity_changed(&self, which: isize, v: u8) {
+        let mut s = self.ivars().settings.get();
+        if which == 0 {
+            s.panel_opacity = v;
+        } else {
+            s.desk_opacity = v;
+        }
+        self.change_settings_volatile(s);
+        self.save_later();
     }
 
     /// 停下 0.4 秒后保存（拖滑块时去抖）。
@@ -560,6 +663,86 @@ impl AppDelegate {
                 });
             },
         );
+    }
+
+    /// 见 MACMON_SLIDER_CHECK。
+    fn slider_check(&self, png: &std::path::Path) {
+        use super::slider::{HEIGHT, MenuSlider, WIDTH, knob_x};
+        let mtm = self.mtm();
+        let slider = MenuSlider::new(mtm, 0);
+        let win = NSPanel::initWithContentRect_styleMask_backing_defer(
+            NSPanel::alloc(mtm),
+            NSRect::new(NSPoint::new(100.0, 100.0), NSSize::new(WIDTH, HEIGHT)),
+            NSWindowStyleMask::Borderless,
+            NSBackingStoreType::Buffered,
+            false,
+        );
+        // SAFETY: 窗口由本函数持有到结束。
+        unsafe { win.setReleasedWhenClosed(false) };
+        win.setContentView(Some(&slider));
+        slider.setWantsLayer(true);
+        let ev = |ty: NSEventType, x: f64| {
+            NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+                ty,
+                slider.convertPoint_toView(NSPoint::new(x, HEIGHT / 2.0), None),
+                NSEventModifierFlags::empty(),
+                0.0,
+                win.windowNumber(),
+                None,
+                0,
+                1,
+                1.0,
+            )
+        };
+        let step = |what: &str, ty: NSEventType, x: f64| {
+            if let Some(e) = ev(ty, x) {
+                // SAFETY: NSResponder 的标准鼠标方法，参数是 NSEvent。
+                unsafe {
+                    match ty {
+                        NSEventType::LeftMouseDown => {
+                            let _: () = msg_send![&*slider, mouseDown: &*e];
+                        }
+                        NSEventType::LeftMouseDragged => {
+                            let _: () = msg_send![&*slider, mouseDragged: &*e];
+                        }
+                        _ => {
+                            let _: () = msg_send![&*slider, mouseUp: &*e];
+                        }
+                    }
+                }
+            }
+            crate::log::trace(&format!(
+                "SLIDERCHECK {what}: slider={} setting={}",
+                slider.value(),
+                self.ivars().settings.get().panel_opacity
+            ));
+        };
+        step("press at 60%", NSEventType::LeftMouseDown, knob_x(60));
+        step(
+            "drag far past the left edge",
+            NSEventType::LeftMouseDragged,
+            -300.0,
+        );
+        // 这里故意不发抬起事件：模拟拖出菜单再松手。
+        step(
+            "press again at 40% (no mouse-up before)",
+            NSEventType::LeftMouseDown,
+            knob_x(40),
+        );
+        step(
+            "drag far past the right edge",
+            NSEventType::LeftMouseDragged,
+            900.0,
+        );
+        step(
+            "press again at 25% (no mouse-up before)",
+            NSEventType::LeftMouseDown,
+            knob_x(25),
+        );
+        step("release at 25%", NSEventType::LeftMouseUp, knob_x(25));
+        let r = super::preview::snapshot_layer(&slider, png);
+        crate::log::trace(&format!("SLIDERCHECK png: {r:?}"));
+        win.orderOut(None);
     }
 
     fn apply_appearance(&self) {
@@ -608,16 +791,20 @@ impl AppDelegate {
             Alert::Normal,
         );
         self.refresh_title();
+        self.refresh_tooltip();
         self.ivars().runtime.set_menu_items(st.menu);
         self.ivars().runtime.set_refresh(st.refresh);
+        self.ivars().runtime.set_temp_warn(st.temp_warn);
         crate::log::trace(&format!("settings loaded: {st:?}"));
+        crate::log::trace(&format!("right of notch: {:?}", self.right_of_notch()));
 
         // 详情面板：毛玻璃底（跟随系统透明度）+ 当前风格的渲染视图。
         let view = PanelView::new(mtm, self.style());
         view.set_opacity(st.panel_opacity);
-        let effect = super::vibrant(mtm, view.bounds(), 16.0);
-        effect.addSubview(&view);
-        view.attach_underlay(&effect);
+        let (content, effect) = super::backdrop(mtm, view.bounds(), 16.0);
+        content.addSubview(&view);
+        view.attach_underlay(&content);
+        super::set_backdrop_strength(&effect, st.panel_opacity);
         let window = NSPanel::initWithContentRect_styleMask_backing_defer(
             NSPanel::alloc(mtm),
             view.bounds(),
@@ -645,7 +832,11 @@ impl AppDelegate {
                 | NSWindowCollectionBehavior::FullScreenAuxiliary,
         );
         window.setAcceptsMouseMovedEvents(true);
-        window.setContentView(Some(&effect));
+        // 不透明度拖到 0 时窗口几乎全透明：系统默认让透明像素上的点击穿到后面的窗口，
+        // 于是卡片和“⋯”点不中，还会被当成“点了外面”把面板关掉。显式设一次 NO 就关掉这个自动穿透（D-052）。
+        window.setIgnoresMouseEvents(false);
+        window.setContentView(Some(&content));
+        let _ = self.ivars().panel_effect.set(effect);
         let _ = self.ivars().window.set(window);
         let _ = self.ivars().panel.set(view);
 
@@ -657,6 +848,7 @@ impl AppDelegate {
             st.desk_mods,
         );
         dv.set_opacity(st.desk_opacity);
+        super::set_backdrop_strength(&de, st.desk_opacity);
         self.ivars().runtime.set_desk_mods(st.desk_mods);
         let _ = self.ivars().desktop_window.set(dw);
         let _ = self.ivars().desktop_view.set(dv);
@@ -805,10 +997,30 @@ impl AppDelegate {
         {
             v.set_opacity(new.panel_opacity);
         }
+        if old.panel_opacity != new.panel_opacity
+            && let Some(e) = self.ivars().panel_effect.get()
+        {
+            super::set_backdrop_strength(e, new.panel_opacity);
+        }
+        if old.desk_opacity != new.desk_opacity
+            && let Some(e) = self.ivars().desktop_effect.get()
+        {
+            super::set_backdrop_strength(e, new.desk_opacity);
+        }
         if old.desk_opacity != new.desk_opacity
             && let Some(v) = self.ivars().desktop_view.get()
         {
             v.set_opacity(new.desk_opacity);
+        }
+        // 只动了不透明度（拖滑块，每个鼠标事件来一次）：到此为止。后面的 refresh_menu_state 会把滑块的值写回去
+        // （拖动中改它的值会和拖动打架），还会查一次登录项状态。
+        let only_opacity = Settings {
+            panel_opacity: old.panel_opacity,
+            desk_opacity: old.desk_opacity,
+            ..new
+        } == old;
+        if only_opacity {
+            return;
         }
         if old.appearance != new.appearance {
             self.apply_appearance();
@@ -816,6 +1028,8 @@ impl AppDelegate {
         if old.lang != new.lang {
             rt.set_lang(self.lang());
             self.build_menu();
+            self.refresh_tooltip();
+            self.refresh_title();
         }
         if old.style != new.style {
             let s = self.style();
@@ -849,9 +1063,14 @@ impl AppDelegate {
             }
             v.refresh_all();
         }
-        self.refresh_title();
+        if (old.menu, old.menu_style) != (new.menu, new.menu_style) {
+            self.refresh_title();
+        }
         if old.refresh != new.refresh {
             rt.set_refresh(new.refresh);
+        }
+        if old.temp_warn != new.temp_warn {
+            rt.set_temp_warn(new.temp_warn);
         }
         if old.desktop != new.desktop
             && let Some(w) = self.ivars().desktop_window.get()
@@ -902,17 +1121,22 @@ impl AppDelegate {
                 it.setEnabled(s.desktop && !(on && s.desk_mods.len() == 1));
             }
         }
-        // “降低透明度”时一切不透明，滑块不可用。
-        let rt = theme::reduce_transparency();
-        m.panel_slider.setDoubleValue(f64::from(s.panel_opacity));
-        m.desk_slider.setDoubleValue(f64::from(s.desk_opacity));
-        m.panel_slider.setEnabled(!rt);
-        m.desk_slider.setEnabled(!rt && s.desktop);
+        m.crowded.setHidden(!crate::view::menu_crowded(
+            menubar::width(self.menu_style(), s.menu),
+            self.right_of_notch(),
+        ));
+        m.panel_slider.set_value(s.panel_opacity);
+        m.desk_slider.set_value(s.desk_opacity);
+        m.panel_slider.set_enabled(true);
+        m.desk_slider.set_enabled(s.desktop);
         m.desktop.setState(on_off(s.desktop));
         m.edit.setState(on_off(self.ivars().editing.get()));
         m.edit.setEnabled(s.desktop);
         for (secs, it) in &m.refresh {
             it.setState(on_off(*secs == s.refresh));
+        }
+        for (c, it) in &m.temp_warn {
+            it.setState(on_off(*c == s.temp_warn));
         }
         let login = crate::login::current();
         m.login.setState(on_off(login.is_some()));
@@ -960,6 +1184,15 @@ impl AppDelegate {
             // SAFETY: self 由 APP 单例保活到进程结束；选择子签名是 (NSNotification)。
             unsafe { ws.addObserver_selector_name_object(self, sel, Some(n), None) };
         }
+        // SAFETY: 同上；读取 AppKit 导出的通知名常量。
+        unsafe {
+            ws.addObserver_selector_name_object(
+                self,
+                sel!(appActivated:),
+                Some(objc2_app_kit::NSWorkspaceDidActivateApplicationNotification),
+                None,
+            )
+        };
         let dc = NSDistributedNotificationCenter::defaultCenter();
         for n in [SCREEN_LOCKED, SCREEN_UNLOCKED] {
             let name = NSString::from_str(n);
@@ -1010,7 +1243,8 @@ impl AppDelegate {
     fn on_system_event(&self, name: &str) {
         let rt = &self.ivars().runtime;
         if name == "NSWorkspaceActiveSpaceDidChangeNotification" {
-            // 换了桌面空间：壁纸可能不同（材质方案 D）。
+            // 换了桌面空间：面板收起；壁纸可能不同（材质方案 D）。
+            self.close_panel();
             self.refresh_desk_material();
             return;
         }
@@ -1044,7 +1278,7 @@ impl AppDelegate {
 
     fn toggle_panel(&self) {
         if self.panel_shown() {
-            self.close_panel()
+            self.close_panel_restoring()
         } else {
             self.open_panel()
         }
@@ -1080,7 +1314,11 @@ impl AppDelegate {
             .iter()
             .find(|s| {
                 let f = s.frame();
-                a.origin.x >= f.origin.x && a.origin.x < f.origin.x + f.size.width
+                geometry::Rect::new(f.origin.x, f.origin.y, f.size.width, f.size.height)
+                    .contains_point(
+                        a.origin.x + a.size.width / 2.0,
+                        a.origin.y + a.size.height / 2.0,
+                    )
             })
             .or_else(|| NSScreen::mainScreen(mtm));
         let mut x = a.origin.x + a.size.width / 2.0 - size.width / 2.0;
@@ -1100,6 +1338,14 @@ impl AppDelegate {
         let Some(w) = self.ivars().window.get() else {
             return;
         };
+        // 把本应用切到前台：面板不是 key window（D-034），不在前台就收不到按键，Esc 没法用（D-051）。
+        // 记下原来的前台应用，关闭时还给它。测量模式不切（会打断正在用的应用）。
+        if !MEASURE.with(|m| m.get()) {
+            let front = NSWorkspace::sharedWorkspace().frontmostApplication();
+            *self.ivars().prev_app.borrow_mut() = front.filter(|f| !is_me(f));
+            #[allow(deprecated)]
+            NSApplication::sharedApplication(self.mtm()).activateIgnoringOtherApps(true);
+        }
         self.ivars().runtime.set_panel_open(true);
         self.ivars().anchor.set(self.anchor_rect());
         self.position_panel();
@@ -1113,6 +1359,23 @@ impl AppDelegate {
             w.frame(),
             w.isVisible()
         ));
+        // 只在开 trace 时：0.4 秒后记一下本应用是不是真的到了前台（按键能不能收到取决于它）。
+        let when = dispatch2::DispatchTime::try_from(std::time::Duration::from_millis(400));
+        let _ = dispatch2::DispatchQueue::main().after(
+            when.unwrap_or(dispatch2::DispatchTime::NOW),
+            || {
+                if std::env::var_os("MACMON_TRACE").is_some()
+                    && let Some(mtm) = MainThreadMarker::new()
+                {
+                    let front = NSWorkspace::sharedWorkspace().frontmostApplication();
+                    crate::log::trace(&format!(
+                        "panel open +0.4s: app active={} frontmost is us={}",
+                        NSApplication::sharedApplication(mtm).isActive(),
+                        front.is_some_and(|f| is_me(&f)),
+                    ));
+                }
+            },
+        );
         snapshot_if_requested();
         // 点其他应用（包括桌面和菜单栏）时关闭；点菜单栏项本身由它的动作处理。
         let block = RcBlock::new(|_e: NonNull<NSEvent>| {
@@ -1137,6 +1400,26 @@ impl AppDelegate {
         );
         self.remove_monitor();
         *self.ivars().monitor.borrow_mut() = m;
+        // Esc 关闭。面板不是 key window（D-034），按键靠本地监视器接：本应用在前台时（打开面板时已切到前台）才收得到。
+        let key_block = RcBlock::new(|e: NonNull<NSEvent>| -> *mut NSEvent {
+            // SAFETY: 处理块被调用期间事件对象有效。
+            let ev = unsafe { e.as_ref() };
+            if ev.keyCode() == 53 {
+                APP.with(|a| {
+                    if let Some(d) = a.get() {
+                        crate::log::trace("panel close: esc");
+                        d.close_panel_restoring();
+                    }
+                });
+                return std::ptr::null_mut();
+            }
+            e.as_ptr()
+        });
+        // SAFETY: 处理块返回传入的事件或 nil，符合接口约定。
+        let km = unsafe {
+            NSEvent::addLocalMonitorForEventsMatchingMask_handler(NSEventMask::KeyDown, &key_block)
+        };
+        *self.ivars().key_monitor.borrow_mut() = km;
     }
 
     fn remove_monitor(&self) {
@@ -1144,10 +1427,27 @@ impl AppDelegate {
             // SAFETY: m 是 addGlobalMonitor 返回的对象，只移除一次。
             unsafe { NSEvent::removeMonitor(&m) };
         }
+        if let Some(m) = self.ivars().key_monitor.borrow_mut().take() {
+            // SAFETY: m 是 addLocalMonitor 返回的对象，只移除一次。
+            unsafe { NSEvent::removeMonitor(&m) };
+        }
+    }
+
+    /// 用户主动收起（Esc、再点一次菜单栏项）：关闭后把焦点还给打开面板前的应用。
+    /// 其他关闭原因（点了别处、切了应用、锁屏……）不还：那时前台已经是用户要去的地方。
+    fn close_panel_restoring(&self) {
+        let prev = self.ivars().prev_app.borrow_mut().take();
+        self.close_panel();
+        if let Some(p) = prev
+            && NSApplication::sharedApplication(self.mtm()).isActive()
+        {
+            p.activateWithOptions(objc2_app_kit::NSApplicationActivationOptions::empty());
+        }
     }
 
     fn close_panel(&self) {
         crate::log::trace("panel close requested");
+        self.ivars().prev_app.borrow_mut().take();
         self.remove_monitor();
         if let Some(w) = self.ivars().window.get()
             && w.isVisible()
@@ -1166,7 +1466,7 @@ impl AppDelegate {
         let (Some(item), Some(menu)) = (self.ivars().item.get(), menu) else {
             return;
         };
-        self.close_panel();
+        // 面板开着就让它留着：拖“面板不透明度”时要能看到效果（D-051）。菜单在自己的应用里，不会触发“点外面关闭”。
         // 临时挂上菜单并模拟点击，系统负责定位；关闭后摘掉，左键仍然打开面板。
         item.setMenu(Some(&menu));
         if let Some(button) = item.button(mtm) {
@@ -1194,6 +1494,15 @@ impl AppDelegate {
             self.position_panel();
         }
     }
+}
+
+/// 设置菜单里的滑块（ui::slider）值变了。`which`：0 面板、1 桌面窗口。
+pub(super) fn opacity_slider_changed(which: isize, v: u8) {
+    APP.with(|a| {
+        if let Some(d) = a.get() {
+            d.opacity_changed(which, v);
+        }
+    });
 }
 
 /// 面板内容高度变了（展开/收起卡片）：窗口重新定位，顶边不动。
@@ -1337,6 +1646,57 @@ pub fn run(runtime_factory: impl FnOnce() -> Runtime, open_panel: bool, force_de
     APP.with(|a| {
         let _ = a.set(delegate);
     });
+    // 开发用：MACMON_OPEN_PANEL=1 在正常模式（不是测量模式）下启动后自动打开面板，用来脚本化地检查关闭逻辑。
+    let open_panel = open_panel || std::env::var("MACMON_OPEN_PANEL").is_ok_and(|v| v == "1");
+    // 开发用：MACMON_SLIDER_CHECK=<png 路径> 启动 1.5 秒后在一个离屏窗口里直接调滑块的鼠标处理方法，
+    // 走一遍“拖到最左、不给抬起事件、再按下去”的顺序，把每一步的值记进 trace，最后把滑块画成 PNG。
+    if let Ok(png) = std::env::var("MACMON_SLIDER_CHECK") {
+        let when = dispatch2::DispatchTime::try_from(std::time::Duration::from_millis(1500));
+        let _ = dispatch2::DispatchQueue::main().after(
+            when.unwrap_or(dispatch2::DispatchTime::NOW),
+            move || {
+                APP.with(|a| {
+                    if let Some(d) = a.get() {
+                        d.slider_check(std::path::Path::new(&png));
+                    }
+                });
+            },
+        );
+    }
+    // 开发用：MACMON_OPEN_MENU=N 启动 3 秒后弹出设置菜单，共 N 次（每次 1.5 秒后自动收起、再过 1 秒重开），
+    // 用来截图检查菜单里的控件在第一次和之后各次打开时的状态。
+    if let Some(n) = std::env::var("MACMON_OPEN_MENU")
+        .ok()
+        .and_then(|v| v.parse::<u32>().ok())
+    {
+        fn after(ms: u64, f: impl FnOnce() + Send + 'static) {
+            let when = dispatch2::DispatchTime::try_from(std::time::Duration::from_millis(ms));
+            let _ = dispatch2::DispatchQueue::main()
+                .after(when.unwrap_or(dispatch2::DispatchTime::NOW), f);
+        }
+        for i in 0..n {
+            let t0 = 3000 + u64::from(i) * 2500;
+            // 最后一次不自动收起。
+            if i + 1 < n {
+                after(t0 + 1500, || {
+                    APP.with(|a| {
+                        if let Some(d) = a.get()
+                            && let Some(m) = d.ivars().menu.borrow().as_ref()
+                        {
+                            m.cancelTracking();
+                        }
+                    });
+                });
+            }
+            after(t0, || {
+                APP.with(|a| {
+                    if let Some(d) = a.get() {
+                        d.show_menu_from_item();
+                    }
+                });
+            });
+        }
+    }
     if open_panel {
         // MACMON_PANEL_DELAY（秒）：测量时让启动阶段先过去再打开面板，默认 1 秒。
         let delay = std::env::var("MACMON_PANEL_DELAY")

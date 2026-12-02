@@ -136,6 +136,15 @@ impl Runtime {
         });
     }
 
+    pub fn set_temp_warn(&self, c: u8) {
+        self.post(move |s| {
+            if let Some(mut e) = s.engine() {
+                e.set_temp_warn(c);
+            }
+            s.kick();
+        });
+    }
+
     pub fn set_desk_mods(&self, mods: crate::modules::Mods) {
         self.post(move |s| {
             if let Some(mut e) = s.engine() {

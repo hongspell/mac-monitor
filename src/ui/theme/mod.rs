@@ -105,19 +105,35 @@ pub struct Ctx {
     pub bg: u8,
 }
 
-/// 外层底色的透明度：滑块 0 只剩系统模糊，50（默认）= 0.1 的色调，100 接近不透明（0.96）。
+/// 透明度滑块的拐点（也是默认值）：到这里毛玻璃满强度、底色是原来的色调，即 0.1 的观感。
+/// 0 → 拐点：毛玻璃和底色一起从无到有（0 = 完全透明，直接看到后面，像 iTerm 的透明度）；
+/// 拐点 → 100：毛玻璃保持，底色继续变实直到接近不透明。
+/// 拐点放在 70 而不是 50：变化最明显的是前一段，给它多留行程（D-051）。
+pub const OPACITY_KNEE: u8 = 70;
+
+fn knee_frac(slider: u8) -> f64 {
+    (f64::from(slider.min(100)) / f64::from(OPACITY_KNEE)).min(1.0)
+}
+
+/// 外层底色的透明度：滑块 0 没有底色，拐点 = 原来的色调，100 接近不透明（0.96）。
 pub fn bg_alpha(base: f64, slider: u8) -> f64 {
-    let s = f64::from(slider.min(100)) / 100.0;
-    if s <= 0.5 {
-        base * s / 0.5
+    let s = slider.min(100);
+    if s <= OPACITY_KNEE {
+        base * knee_frac(s)
     } else {
-        base + (0.96 - base) * (s - 0.5) / 0.5
+        base + (0.96 - base) * f64::from(s - OPACITY_KNEE) / f64::from(100 - OPACITY_KNEE)
     }
 }
 
-/// 数据区色调的透明度：滑块 0–50 线性淡出到 0，50 以上保持原值（外层已经变实，数据区的明度差不变）。
+/// 毛玻璃（系统模糊层）的强度：滑块 0 完全没有，线性变强到拐点满强度，之后保持。
+/// 原来滑块只调底色，毛玻璃一直是满的，而它本身就接近不透明，所以怎么拖都几乎看不出变化（D-051）。
+pub fn material_alpha(slider: u8) -> f64 {
+    knee_frac(slider)
+}
+
+/// 数据区色调的透明度：滑块 0 → 拐点线性淡入，之后保持原值（外层已经变实，数据区的明度差不变）。
 pub fn glass_alpha(base: f64, slider: u8) -> f64 {
-    base * (f64::from(slider.min(100)) / 50.0).min(1.0)
+    base * knee_frac(slider)
 }
 
 /// 数据区“第二层玻璃”的实现方案。外层总是一层 behindWindow 的 NSVisualEffectView（“降低透明度”时系统自动变不透明）。
@@ -468,6 +484,22 @@ pub fn stroke(r: NSRect, radius: f64, width: f64, t: Tok) {
     p.stroke();
 }
 
+/// 点线：从 `x0` 起每 `step` 一个 1×1 的点，到 `x1` 之前为止。一条路径、一次填充
+/// （逐点 `fillRect` 的话每个点都要新建一个 NSColor，“来信”一次重绘约 600 个）。
+pub fn dots(x0: f64, x1: f64, y: f64, step: f64, t: Tok) {
+    if step <= 0.0 || x0 >= x1 {
+        return;
+    }
+    let path = NSBezierPath::bezierPath();
+    let mut x = x0;
+    while x < x1 {
+        path.appendBezierPathWithRect(rect(x, y, 1.0, 1.0));
+        x += step;
+    }
+    t.color().setFill();
+    path.fill();
+}
+
 pub fn hline(x: f64, y: f64, w: f64, t: Tok) {
     fill(rect(x, y, w, 1.0), 0.0, t);
 }
@@ -488,9 +520,36 @@ pub fn attrs(font: &NSFont, t: Tok) -> Attrs {
     )
 }
 
+/// 全角标点：字形只占格子的左半边，右半边是空的。夹在句子中间时这半格空白很显眼
+/// （“10%，　温度 48°，　不用担心”），所以把它后面收紧一些（标点挤压的简化版）。
+const FULLWIDTH_PUNCT: [char; 7] = ['，', '。', '：', '；', '、', '！', '？'];
+/// 收紧多少（字号的倍数）。全角标点右边约有半个字宽的空白，收掉其中大部分，留一点当词距。
+const PUNCT_TIGHTEN: f64 = 0.24;
+
 pub fn astr(s: &str, font: &NSFont, t: Tok) -> Retained<NSAttributedString> {
     // SAFETY: 属性字典的值类型与键匹配（NSFont、NSColor）。
-    unsafe { NSAttributedString::new_with_attributes(&NSString::from_str(s), &attrs(font, t)) }
+    let plain =
+        unsafe { NSAttributedString::new_with_attributes(&NSString::from_str(s), &attrs(font, t)) };
+    if !s.contains(FULLWIDTH_PUNCT) {
+        return plain;
+    }
+    let out = NSMutableAttributedString::from_attributed_nsstring(&plain);
+    let kern = objc2_foundation::NSNumber::new_f64(-PUNCT_TIGHTEN * font.pointSize());
+    let mut at = 0usize;
+    for ch in s.chars() {
+        if FULLWIDTH_PUNCT.contains(&ch) {
+            // SAFETY: 读取 AppKit 导出的属性键常量；值是 NSNumber；范围在字符串内（按 UTF-16 计）。
+            unsafe {
+                out.addAttribute_value_range(
+                    objc2_app_kit::NSKernAttributeName,
+                    &kern,
+                    objc2_foundation::NSRange::new(at, 1),
+                );
+            }
+        }
+        at += ch.len_utf16();
+    }
+    Retained::into_super(out)
 }
 
 /// 画字（左上角对齐），返回宽度。
@@ -620,10 +679,14 @@ pub fn panel_base(r: NSRect, radius: f64, c: &Ctx) {
         if c.opaque {
             c.p.solid
         } else {
-            t.a(bg_alpha(t.1, c.bg))
+            // 留一点点底（4%）：滑块到 0 时窗口也不是纯透明像素，点击不会穿透（D-052）。
+            t.a(bg_alpha(t.1, c.bg).max(MIN_BG_ALPHA))
         },
     );
 }
+
+/// 面板和桌面窗口底色的下限。
+pub const MIN_BG_ALPHA: f64 = 0.04;
 
 /// 数据区的“第二层玻璃”：色调（按方案）+ 极淡内阴影（上沿往下 4 pt 渐隐）+ 上亮下暗的 1 px 渐变内描边。
 /// B 方案的色调由宿主的混合图层提供、C 方案下面已有一层嵌套毛玻璃，这里只画更淡的色调或不画。
@@ -782,11 +845,14 @@ pub struct Voice {
 }
 
 /// 把多行富文本画成一张位图（翻转坐标，左上开始），用作图层内容。
-fn text_bitmap(
-    a: &NSAttributedString,
+/// 在一张自己的 8 位 RGBA 位图（CPU 内存）里画东西，返回位图和它的 CGImage。`draw` 里的坐标是左上原点、单位是点。
+/// 宿主视图用它代替 drawRect（D-052）：macOS 27 上图层支持的视图在屏幕上重绘时，系统走 GPU 加速的绘图路径，
+/// 每画一次本进程名下多出约 54 MB 图形内存、持续约 1.2 秒；自己画进位图再交给图层就没有这笔开销。
+pub fn bitmap(
     w: f64,
     h: f64,
     scale: f64,
+    draw: impl FnOnce(),
 ) -> Option<(Retained<NSBitmapImageRep>, *const std::ffi::c_void)> {
     // SAFETY: 标准 RGBA 位图初始化，planes 为空让 AppKit 分配。
     let rep = unsafe {
@@ -806,27 +872,34 @@ fn text_bitmap(
     }?;
     rep.setSize(NSSize::new(w, h));
     let ctx = NSGraphicsContext::graphicsContextWithBitmapImageRep(&rep)?;
-    // SAFETY: CGContext 在 ctx 存活期间有效；翻转后用翻转的 NSGraphicsContext 画字。
-    let flipped = unsafe {
-        let cg: *mut std::ffi::c_void = msg_send![&*ctx, CGContext];
+    // CGContext 在 ctx 存活期间有效；翻转后用翻转的 NSGraphicsContext 画。
+    let cg = ca::cg_context_of(&ctx);
+    // SAFETY: cg 是 ctx 持有的有效 CGContextRef。
+    unsafe {
         unsafe extern "C" {
             fn CGContextTranslateCTM(c: *mut std::ffi::c_void, tx: f64, ty: f64);
             fn CGContextScaleCTM(c: *mut std::ffi::c_void, sx: f64, sy: f64);
         }
         CGContextTranslateCTM(cg, 0.0, h);
         CGContextScaleCTM(cg, 1.0, -1.0);
-        let cls = objc2::runtime::AnyClass::get(c"NSGraphicsContext")?;
-        let f: Option<Retained<NSGraphicsContext>> =
-            msg_send![cls, graphicsContextWithCGContext: cg, flipped: true];
-        f
-    }?;
+    }
+    let flipped = ca::flipped_graphics_context(cg)?;
     NSGraphicsContext::saveGraphicsState_class();
     NSGraphicsContext::setCurrentContext(Some(&flipped));
-    text_box(a, rect(0.0, 0.0, w, h));
+    draw();
     NSGraphicsContext::restoreGraphicsState_class();
     // SAFETY: CGImage 由 rep 持有；rep 由调用方保活。
-    let cg: *const std::ffi::c_void = unsafe { msg_send![&*rep, CGImage] };
+    let cg = ca::cg_image_of(&rep);
     if cg.is_null() { None } else { Some((rep, cg)) }
+}
+
+fn text_bitmap(
+    a: &NSAttributedString,
+    w: f64,
+    h: f64,
+    scale: f64,
+) -> Option<(Retained<NSBitmapImageRep>, *const std::ffi::c_void)> {
+    bitmap(w, h, scale, || text_box(a, rect(0.0, 0.0, w, h)))
 }
 
 impl Voice {
@@ -960,7 +1033,7 @@ fn glyph_image(chars: &str, f: &NSFont, scale: f64) -> Option<(*const std::ffi::
     }
     NSGraphicsContext::restoreGraphicsState_class();
     // SAFETY: NSBitmapImageRep.CGImage 返回由 rep 持有的 CGImageRef；rep 存进缓存保活。
-    let cg: *const std::ffi::c_void = unsafe { msg_send![&*rep, CGImage] };
+    let cg = ca::cg_image_of(&rep);
     if cg.is_null() {
         return None;
     }
@@ -1261,9 +1334,46 @@ pub fn detail_rows(
     for (i, (name, val)) in rows.iter().enumerate() {
         let cx = x + (i % cols) as f64 * (colw + gap);
         let ry = y + (i / cols) as f64 * row_h;
-        text(name, &k, p.ink2, cx, ry);
-        text_r(val, &v, p.ink, cx + colw, ry);
+        let vw = text_r(val, &v, p.ink, cx + colw, ry);
+        // 名称放不下（很长的卷名）就截断，不压到右边的数值上。
+        let name = fit(name, &k, colw - vw - DETAIL_MIN_GAP);
+        text(&name, &k, p.ink2, cx, ry);
     }
+}
+
+/// 按宽度截断：放不下时去掉末尾的字并加“…”。
+pub fn fit(s: &str, f: &NSFont, max_w: f64) -> String {
+    if text_w(s, f) <= max_w {
+        return s.to_string();
+    }
+    let mut chars: Vec<char> = s.chars().collect();
+    while chars.pop().is_some() {
+        let t: String = chars.iter().collect::<String>() + "…";
+        if text_w(&t, f) <= max_w {
+            return t;
+        }
+    }
+    String::new()
+}
+
+// ================= 共用：明细上面的小结（按宽度换行） =================
+
+fn summary_astr(s: &str, t: Tok) -> Retained<NSAttributedString> {
+    astr(s, &font(Face::Serif, 13.0, W::Regular), t)
+}
+
+/// 小结换行后比单行多出来的高度（一行放得下时是 0）。排版用它把明细块加高、把下面的行往下挪。
+pub fn detail_summary_extra(s: &str, w: f64) -> f64 {
+    let a = summary_astr(s, Tok(0, 1.0));
+    (text_h(&a, w) - text_h(&a, 10_000.0)).max(0.0)
+}
+
+/// 画小结（放不下就换行），返回多出来的高度。
+pub fn draw_detail_summary(s: &str, t: Tok, x: f64, y: f64, w: f64) -> f64 {
+    let a = summary_astr(s, t);
+    let h = text_h(&a, w);
+    text_box(&a, rect(x, y, w, h + 2.0));
+    (h - text_h(&a, 10_000.0)).max(0.0)
 }
 
 // ================= 共用：摘要的“依据”行（按宽度换行） =================
@@ -1356,4 +1466,31 @@ pub fn loading(m: &DashModel) -> bool {
 /// 骨架条（墨色）。
 pub fn skel(r: NSRect, p: &Palette) {
     fill(r, 3.0, p.inka(if p.dark { 0.10 } else { 0.07 }));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{OPACITY_KNEE, bg_alpha, glass_alpha, material_alpha};
+
+    #[test]
+    fn opacity_slider_mapping() {
+        // 0：什么都没有（完全透明）。
+        assert_eq!(
+            (material_alpha(0), bg_alpha(0.5, 0), glass_alpha(0.3, 0)),
+            (0.0, 0.0, 0.0)
+        );
+        // 拐点（默认）：毛玻璃满、底色和数据区是原来的色调。
+        assert_eq!(material_alpha(OPACITY_KNEE), 1.0);
+        assert!((bg_alpha(0.5, OPACITY_KNEE) - 0.5).abs() < 1e-9);
+        assert!((glass_alpha(0.3, OPACITY_KNEE) - 0.3).abs() < 1e-9);
+        // 一半行程：毛玻璃一半。
+        assert!((material_alpha(35) - 0.5).abs() < 1e-9);
+        // 100：毛玻璃保持，底色接近不透明；越界当 100。
+        assert_eq!(material_alpha(100), 1.0);
+        assert!((bg_alpha(0.5, 100) - 0.96).abs() < 1e-9);
+        assert!((bg_alpha(0.5, 250) - 0.96).abs() < 1e-9);
+        // 单调。
+        let v: Vec<f64> = (0..=100).map(|s| bg_alpha(0.5, s)).collect();
+        assert!(v.windows(2).all(|w| w[1] >= w[0]));
+    }
 }

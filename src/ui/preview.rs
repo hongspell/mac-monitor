@@ -121,13 +121,13 @@ fn render_view_bg(
         let _: () = msg_send![&*layer, setContentsScale: SCALE];
         let _: () = msg_send![&*layer, setNeedsDisplay];
         let _: () = msg_send![&*layer, displayIfNeeded];
-        let cg: *mut std::ffi::c_void = msg_send![&*ctx, CGContext];
+        let cg = super::ca::cg_context_of(&ctx);
         CGContextSaveGState(cg);
         // 位图尺寸已设成点数，上下文本身就是 2x。
         CGContextTranslateCTM(cg, 0.0, th);
         CGContextScaleCTM(cg, 1.0, -1.0);
         CGContextTranslateCTM(cg, MARGIN, MARGIN);
-        let _: () = msg_send![&*layer, renderInContext: cg];
+        super::ca::render_in(&layer, cg);
         CGContextRestoreGState(cg);
     }
     save_png(&rep, path)
@@ -144,10 +144,10 @@ pub fn snapshot_layer(view: &NSView, path: &std::path::Path) -> Result<(), Strin
     unsafe {
         let layer: Option<Retained<AnyObject>> = msg_send![view, layer];
         let layer = layer.ok_or("视图没有图层")?;
-        let cg: *mut std::ffi::c_void = msg_send![&*ctx, CGContext];
+        let cg = super::ca::cg_context_of(&ctx);
         CGContextTranslateCTM(cg, 0.0, b.size.height * SCALE);
         CGContextScaleCTM(cg, SCALE, -SCALE);
-        let _: () = msg_send![&*layer, renderInContext: cg];
+        super::ca::render_in(&layer, cg);
     }
     rep.setSize(b.size);
     save_png(&rep, path)
@@ -205,6 +205,24 @@ pub fn run(
                     render_view(&v, v.width(), v.height(), 16.0, pal, &path)?;
                     out.push(path);
                     v.set_expanded_basis(None, false);
+                    // 压力场景（D-048）：展开 CPU（英文小结要换行）；很长的卷名、网络暂时没值。
+                    v.set_expanded(Some(CardId::Cpu));
+                    let path = dir.join(format!("{}-panel-{pc}-{lc}-stress-cpu.png", style.name()));
+                    render_view(&v, v.width(), v.height(), 16.0, pal, &path)?;
+                    out.push(path);
+                    let mut hard = snap.clone();
+                    hard.network = None;
+                    if let Some(vol) = hard.volumes.as_mut().and_then(|v| v.first_mut()) {
+                        vol.name = "Backup of Macintosh HD - Data 2026 (external SSD)".into();
+                    }
+                    let _ = v.set_model(dash::dash(&hard, lang));
+                    v.set_expanded(Some(CardId::Disk));
+                    let path =
+                        dir.join(format!("{}-panel-{pc}-{lc}-stress-disk.png", style.name()));
+                    render_view(&v, v.width(), v.height(), 16.0, pal, &path)?;
+                    out.push(path);
+                    let _ = v.set_model(dash::dash(&snap, lang));
+                    v.set_expanded(None);
                 }
                 // 桌面窗口（默认：卡片 + 默认模块）
                 let d = DesktopView::new(mtm, style, Layout::Card, Mods::desk_default());
@@ -242,7 +260,7 @@ pub fn run(
         }
         // 透明度对照：面板和桌面窗口在 0 / 50（默认）/ 100。
         if langs_from(lang_arg)?.contains(&Lang::En) {
-            for bg in [0u8, 50, 100] {
+            for bg in [0u8, crate::ui::theme::OPACITY_KNEE, 100] {
                 let v = PanelView::new(mtm, style);
                 v.set_palette(&DARK);
                 v.set_opacity(bg);

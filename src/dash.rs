@@ -10,7 +10,6 @@ use crate::sampler::cpu::CoreKind;
 use crate::sampler::memory::Pressure;
 use crate::sampler::temperature::{TempSource, ThermalLevel};
 use crate::store::Snapshot;
-use crate::view::{TEMP_CRIT_C, TEMP_WARN_C};
 
 /// 模块的图形数据。
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -45,6 +44,10 @@ pub struct Card {
     pub unit: &'static str,
     /// 一行副信息。
     pub sub: String,
+    /// 曲线的尺度（只有画历史曲线的卡片有）：时间跨度，如“2 分钟”。空 = 没有曲线或还没有点。
+    pub span: String,
+    /// 曲线的峰值，如“1.2 MB/s”。
+    pub peak: String,
     pub viz: Viz,
     pub level: Level,
     /// 展开后的明细：“名称 值”。
@@ -59,6 +62,8 @@ impl Card {
             value: DASH.into(),
             unit: "",
             sub: String::new(),
+            span: String::new(),
+            peak: String::new(),
             viz: Viz::None,
             level: Level::Calm,
             detail: vec![],
@@ -69,6 +74,20 @@ impl Card {
             Viz::Frac(f) => *f,
             _ => 0.0,
         }
+    }
+
+    /// 折叠时画出来的部分是否相同（不看 `detail`：明细几乎每次采样都变，而它只在展开时才画）。
+    /// 渲染器算脏矩形用；展开着的那张卡另外比较 `detail`。
+    pub fn same_face(&self, o: &Card) -> bool {
+        self.id == o.id
+            && self.title == o.title
+            && self.value == o.value
+            && self.unit == o.unit
+            && self.sub == o.sub
+            && self.span == o.span
+            && self.peak == o.peak
+            && self.viz == o.viz
+            && self.level == o.level
     }
 }
 
@@ -87,8 +106,22 @@ pub struct CpuCard {
     /// 当前总占用 0–1（量化到 1%）。
     pub total: f32,
     pub history: Vec<f32>,
+    /// 历史曲线的时间跨度，如“2 分钟”；没有点时为空。
+    pub span: String,
     pub groups: Vec<CoreGroup>,
     pub detail: Vec<(String, String)>,
+}
+
+impl CpuCard {
+    /// 折叠时画出来的部分是否相同。`history`：这套风格画不画 CPU 曲线
+    /// （历史每次采样都变，不画它的风格不该因此重画）。
+    pub fn same_face(&self, o: &CpuCard, history: bool) -> bool {
+        self.value == o.value
+            && self.level == o.level
+            && self.total == o.total
+            && self.groups == o.groups
+            && (!history || (self.history == o.history && self.span == o.span))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -100,6 +133,59 @@ pub struct DashModel {
     pub cards: [Card; 6],
     /// 进程前 5：名字、CPU、内存。
     pub procs: Vec<(String, String, String)>,
+}
+
+impl DashModel {
+    /// 整个面板念出来的文字（无障碍）：摘要一句，然后每个模块“名称 数值单位，副信息”。面板是自绘的，旁白读不到。
+    pub fn spoken(&self) -> String {
+        let mut out: Vec<String> = Vec::new();
+        let summary: String = self
+            .insight
+            .tokens
+            .iter()
+            .map(|t| match t {
+                insight::Tok::Text(s) => s.clone(),
+                insight::Tok::Num { text, unit } => format!("{text}{unit}"),
+            })
+            .collect();
+        if !summary.is_empty() {
+            out.push(summary);
+        }
+        out.push(format!(
+            "CPU {}{}",
+            self.cpu.value,
+            if self.cpu.value == DASH { "" } else { "%" }
+        ));
+        for c in &self.cards {
+            let unit = if c.value == DASH { "" } else { c.unit };
+            let mut s = format!(
+                "{} {}{}{unit}",
+                c.title,
+                c.value,
+                if unit.len() > 1 { " " } else { "" }
+            );
+            if !c.sub.is_empty() {
+                s.push_str(", ");
+                s.push_str(&c.sub);
+            }
+            out.push(s);
+        }
+        for (name, cpu, mem) in &self.procs {
+            out.push(format!("{name} {cpu}, {mem}"));
+        }
+        out.join(". ")
+    }
+}
+
+impl DeskModel {
+    /// 桌面窗口念出来的文字（无障碍）。
+    pub fn spoken(&self) -> String {
+        self.metrics
+            .iter()
+            .map(|m| format!("{} {}", m.label, m.joined()))
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
 }
 
 impl Default for DashModel {
@@ -156,6 +242,18 @@ fn normalize(h: impl Iterator<Item = f32>, floor: f32) -> Vec<f32> {
     v.iter().map(|x| q(f64::from(x / max))).collect()
 }
 
+/// 曲线的时间跨度：`points` 个格子 × 每格 2 秒（store::SLOT）。不足 2 分钟写秒数，满了写“2 分钟”；没有点时为空。
+pub fn span_label(points: usize, l: Lang) -> String {
+    let secs = points as u64 * crate::store::SLOT.as_secs();
+    if secs == 0 {
+        String::new()
+    } else if secs < 120 {
+        tf(l, Key::SecsShortFmt, &[&secs.to_string()])
+    } else {
+        tf(l, Key::MinsShortFmt, &[&(secs / 60).to_string()])
+    }
+}
+
 fn core5(busy: f64) -> u8 {
     ((busy.clamp(0.0, 100.0) / 5.0).round() * 5.0) as u8
 }
@@ -181,10 +279,12 @@ pub fn pressure_name(lang: Lang, p: Option<Pressure>) -> &'static str {
 
 fn cpu_card(s: &Snapshot, l: Lang) -> CpuCard {
     let mut c = CpuCard {
+        span: span_label(s.history.cpu.series().len(), l),
         history: s
             .history
             .cpu
-            .iter()
+            .series()
+            .into_iter()
             .map(|v| q(f64::from(v / 100.0)))
             .collect(),
         ..Default::default()
@@ -241,6 +341,8 @@ fn mem_card(s: &Snapshot, l: Lang) -> Card {
     };
     Card {
         id: CardId::Memory,
+        span: String::new(),
+        peak: String::new(),
         title: t(l, Key::Memory),
         value: num(Some(f64::from(pct) * 100.0)),
         unit: "%",
@@ -279,6 +381,8 @@ fn temp_card(s: &Snapshot, l: Lang) -> Card {
     let soc = th.map(|t| t.source) == Some(TempSource::HidSoc);
     Card {
         id: CardId::Temp,
+        span: String::new(),
+        peak: String::new(),
         title: if soc { "SoC" } else { t(l, Key::Temp) },
         value: num(tmax),
         unit: "°C",
@@ -286,7 +390,12 @@ fn temp_card(s: &Snapshot, l: Lang) -> Card {
         viz: Viz::Frac(tmax.map_or(0.0, |v| q(v / 110.0))),
         level: tmax
             .map_or(Level::Calm, |v| {
-                level_pct(v, 70.0, TEMP_WARN_C, TEMP_CRIT_C)
+                level_pct(
+                    v,
+                    70.0_f64.min(s.limits.temp_warn - 10.0),
+                    s.limits.temp_warn,
+                    s.limits.temp_crit(),
+                )
             })
             .max(match s.thermal_state {
                 Some(ThermalLevel::Critical) => Level::Crit,
@@ -312,6 +421,14 @@ fn net_card(s: &Snapshot, l: Lang) -> Card {
     let net = s.network.as_ref();
     let (rx, rx_unit) = format::rate_compact(net.map(|n| n.rx_rate));
     let (tx, tx_unit) = format::rate_compact(net.map(|n| n.tx_rate));
+    // 曲线的尺度：跨度 = 格数 × 2 秒；峰值 = 曲线上最高的那个点（曲线按它归一化，不标就看不出量级）。
+    let series = s.history.net_rx.series();
+    let span = span_label(series.len(), l);
+    let peak = if series.is_empty() {
+        String::new()
+    } else {
+        format::rate(Some(f64::from(series.iter().copied().fold(0.0, f32::max))))
+    };
     Card {
         id: CardId::Net,
         title: t(l, Key::Network),
@@ -322,7 +439,9 @@ fn net_card(s: &Snapshot, l: Lang) -> Card {
         } else {
             format!("↑ {tx} {tx_unit}")
         },
-        viz: Viz::Hist(normalize(s.history.net_rx.iter(), 50_000.0)),
+        span: span.clone(),
+        peak: peak.clone(),
+        viz: Viz::Hist(normalize(series.iter().copied(), 50_000.0)),
         level: Level::Calm,
         detail: vec![
             (
@@ -344,6 +463,22 @@ fn net_card(s: &Snapshot, l: Lang) -> Card {
             (
                 t(l, Key::Interface).into(),
                 net.map_or_else(|| DASH.to_string(), |n| n.interfaces.join(" ")),
+            ),
+            (
+                t(l, Key::Peak).into(),
+                if peak.is_empty() {
+                    DASH.into()
+                } else {
+                    peak.clone()
+                },
+            ),
+            (
+                t(l, Key::ChartSpan).into(),
+                if span.is_empty() {
+                    DASH.into()
+                } else {
+                    tf(l, Key::LastFmt, &[&span])
+                },
             ),
         ],
     }
@@ -381,25 +516,23 @@ fn disk_card(s: &Snapshot, l: Lang) -> Card {
         t(l, Key::Write).into(),
         format::rate(io.map(|d| d.write_rate)),
     ));
-    let avail = format::disk_bytes(v.available);
-    let (n, u) = avail.split_once(' ').map_or((avail.clone(), ""), |(a, b)| {
-        (
-            a.to_string(),
-            if b == "TB" {
-                "TB"
-            } else if b == "MB" {
-                "MB"
-            } else {
-                "GB"
-            },
-        )
-    });
+    // 和内存卡片同一套读法：大数字和图形都是“已用”，可用空间放在副信息里。
+    // 原来大数字是“可用 313 GB”、图形却画“已用 37%”，两个方向相反。
     Card {
         id: CardId::Disk,
+        span: String::new(),
+        peak: String::new(),
         title: t(l, Key::Storage),
-        value: n,
-        unit: u,
-        sub: tf(l, Key::FreeOfFmt, &[&format::disk_bytes(v.total)]),
+        value: num(Some(f64::from(used) * 100.0)),
+        unit: "%",
+        sub: tf(
+            l,
+            Key::FreeOfFmt,
+            &[
+                &format::disk_bytes(v.available),
+                &format::disk_bytes(v.total),
+            ],
+        ),
         viz: Viz::Frac(used),
         level: level_pct(f64::from(used) * 100.0, 80.0, 90.0, 95.0),
         detail,
@@ -423,6 +556,8 @@ fn bat_card(s: &Snapshot, l: Lang) -> Card {
     let low = b.state == ChargeState::Discharging;
     Card {
         id: CardId::Battery,
+        span: String::new(),
+        peak: String::new(),
         title: t(l, Key::Battery),
         value: num(Some(b.percent)),
         unit: "%",
@@ -458,6 +593,8 @@ fn bat_card(s: &Snapshot, l: Lang) -> Card {
 fn gpu_card(s: &Snapshot, l: Lang) -> Card {
     Card {
         id: CardId::Gpu,
+        span: String::new(),
+        peak: String::new(),
         title: t(l, Key::Gpu),
         value: num(s.gpu),
         unit: "%",
@@ -802,6 +939,90 @@ mod tests {
     use super::*;
 
     #[test]
+    fn spoken_text_covers_summary_and_every_module() {
+        let m = dash(&typical_snapshot(), Lang::En);
+        let s = m.spoken();
+        assert!(s.starts_with("All calm. Xcode is the busiest app"), "{s}");
+        for part in [
+            "CPU 10%",
+            "Memory 62%, 9.90 GB used",
+            "Temp 48 °C, Nominal",
+            "Network 1.2 MB/s, ↑ 86 KB/s",
+            "Storage 37%, 313 GB free / 494 GB",
+            "Battery 74%",
+            "GPU 6%",
+            "Xcode 23.4%",
+        ] {
+            assert!(s.contains(part), "缺 {part}：{s}");
+        }
+        let d = desk(&typical_snapshot(), Lang::En, Mods::desk_default());
+        assert!(
+            d.spoken().starts_with("CPU 10%, Memory 62%"),
+            "{}",
+            d.spoken()
+        );
+        // 没有数据时不带单位。
+        assert!(
+            dash(&Snapshot::default(), Lang::En)
+                .spoken()
+                .contains("CPU —. Memory —")
+        );
+    }
+
+    #[test]
+    fn same_face_ignores_what_is_not_drawn_when_collapsed() {
+        let a = dash(&typical_snapshot(), Lang::En);
+        let mut b = a.clone();
+        b.cards[0].detail[0].1 = "changed".into();
+        b.cpu.detail[0].1 = "changed".into();
+        b.cpu.history.push(0.5);
+        assert!(a.cards[0].same_face(&b.cards[0]));
+        assert!(a.cpu.same_face(&b.cpu, false));
+        assert!(!a.cpu.same_face(&b.cpu, true), "画曲线的风格要看历史");
+        // 画出来的每一项变了都要算变。
+        let mut c = a.clone();
+        c.cards[0].sub = "x".into();
+        c.cards[1].value = "49".into();
+        c.cards[2].viz = Viz::Hist(vec![0.1]);
+        c.cards[3].level = Level::Warn;
+        for i in 0..4 {
+            assert!(!a.cards[i].same_face(&c.cards[i]), "{i}");
+        }
+        let mut d = a.clone();
+        d.cpu.groups[0].cores[0] = 95;
+        assert!(!a.cpu.same_face(&d.cpu, false));
+    }
+
+    #[test]
+    fn span_label_counts_two_second_slots() {
+        assert_eq!(span_label(0, Lang::En), "");
+        assert_eq!(span_label(1, Lang::En), "2 s");
+        assert_eq!(span_label(45, Lang::Zh), "90 秒");
+        assert_eq!(span_label(59, Lang::En), "118 s");
+        assert_eq!(span_label(60, Lang::En), "2 min");
+        assert_eq!(span_label(60, Lang::Zh), "2 分钟");
+        // 没有历史时卡片上不标尺度，明细里是“—”。
+        let m = dash(&Snapshot::default(), Lang::En);
+        assert_eq!(
+            (m.cards[2].span.as_str(), m.cards[2].peak.as_str()),
+            ("", "")
+        );
+        assert!(
+            m.cards[2]
+                .detail
+                .contains(&("Peak".to_string(), DASH.to_string()))
+        );
+        // 尺度变了要算“面”变了（渲染器按它决定重画）。
+        let a = dash(&typical_snapshot(), Lang::En);
+        let mut b = a.clone();
+        b.cards[2].peak = "2.0 MB/s".into();
+        assert!(!a.cards[2].same_face(&b.cards[2]));
+        let mut c = a.clone();
+        c.cpu.span = "90 s".into();
+        assert!(a.cpu.same_face(&c.cpu, false) && !a.cpu.same_face(&c.cpu, true));
+    }
+
+    #[test]
     fn typical_snapshot_model_both_languages() {
         let m = dash(&typical_snapshot(), Lang::Zh);
         assert_eq!(
@@ -815,21 +1036,38 @@ mod tests {
         assert_eq!(m.cards[0].value, "62");
         assert_eq!(m.cards[0].sub, "已用 9.90 GB");
         assert_eq!(m.cards[1].value, "48");
-        assert_eq!((m.cards[2].value.as_str(), m.cards[2].unit), ("1.2", "M/s"));
-        assert_eq!(m.cards[2].sub, "↑ 86 K/s");
-        assert_eq!((m.cards[3].value.as_str(), m.cards[3].unit), ("313", "GB"));
+        assert_eq!(
+            (m.cards[2].value.as_str(), m.cards[2].unit),
+            ("1.2", "MB/s")
+        );
+        assert_eq!(m.cards[2].sub, "↑ 86 KB/s");
+        // 曲线的尺度：典型快照有 60 个点 = 2 分钟，峰值是那次 0.9 MB/s 的下载。
+        assert_eq!(
+            (m.cards[2].span.as_str(), m.cards[2].peak.as_str()),
+            ("2 分钟", "970 KB/s")
+        );
+        assert_eq!(m.cpu.span, "2 分钟");
+        assert!(
+            m.cards[2]
+                .detail
+                .contains(&("曲线".to_string(), "最近 2 分钟".to_string()))
+        );
+        // 存储：大数字和图形都是已用（37%），可用空间在副信息里。
+        assert_eq!((m.cards[3].value.as_str(), m.cards[3].unit), ("37", "%"));
+        assert_eq!(m.cards[3].sub, "可用 313 GB / 494 GB");
+        assert_eq!(m.cards[3].viz, Viz::Frac(0.37));
         assert_eq!(m.cards[4].sub, "剩余 10:02");
         assert_eq!(m.procs.len(), 5);
         let e = dash(&typical_snapshot(), Lang::En);
         assert_eq!(e.cards[0].sub, "9.90 GB used");
         assert_eq!(e.cards[4].sub, "10:02 left");
-        assert_eq!(e.cards[3].sub, "free · of 494 GB");
+        assert_eq!(e.cards[3].sub, "313 GB free / 494 GB");
         let d = desk(&typical_snapshot(), Lang::En, Mods(0xFF));
         assert_eq!(d.metrics.len(), 8);
         let temp = d.get(Module::Temp).map(Metric::joined);
         assert_eq!(temp.as_deref(), Some("48°"));
         let net = d.get(Module::Net).map(Metric::joined);
-        assert_eq!(net.as_deref(), Some("1.2M/s"));
+        assert_eq!(net.as_deref(), Some("1.2MB/s"));
         assert_eq!(
             d.get(Module::Power).map(Metric::joined).as_deref(),
             Some("6.2W")

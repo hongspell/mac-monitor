@@ -98,6 +98,18 @@ pub struct Engine {
     sink: Option<Sink>,
 }
 
+/// 菜单栏死区；MACMON_MENU_DEADBAND=0 关掉（测量对照）。
+fn menu_deadband() -> i64 {
+    static V: std::sync::OnceLock<i64> = std::sync::OnceLock::new();
+    *V.get_or_init(|| {
+        if std::env::var("MACMON_MENU_DEADBAND").is_ok_and(|v| v == "0") {
+            0
+        } else {
+            view::MENU_DEADBAND
+        }
+    })
+}
+
 fn job_index(j: Job) -> usize {
     scheduler::idx(j)
 }
@@ -177,8 +189,8 @@ impl Engine {
         if new.panel_open && !old.panel_open {
             self.last_panel = None;
         }
-        // 桌面窗口重新可见，或面板关上（面板打开期间桌面窗口不更新）：下一轮整体重发。
-        if (new.desktop && !old.desktop) || (old.panel_open && !new.panel_open) {
+        // 桌面窗口重新可见：下一轮整体重发。
+        if new.desktop && !old.desktop {
             self.last_desktop = None;
         }
         self.mode = new;
@@ -218,6 +230,16 @@ impl Engine {
             refresh: scheduler::sanitize_refresh(i64::from(secs)),
             ..self.mode
         });
+    }
+
+    /// 温度告警线（°C）；变了就整体重发（告警颜色、摘要措辞都跟着变）。
+    pub fn set_temp_warn(&mut self, c: u8) {
+        let v = f64::from(crate::store::sanitize_temp_warn(i64::from(c)));
+        if self.snap.limits.temp_warn != v {
+            self.snap.limits.temp_warn = v;
+            self.last_panel = None;
+            self.last_desktop = None;
+        }
     }
 
     /// 菜单栏显示哪些指标；变了就尽快重发菜单栏文字。
@@ -288,6 +310,9 @@ impl Engine {
             self.cpu.reset();
             self.net.reset();
             self.disk_io.reset();
+            // 暂停前启动的那次 ps 是旧数据：结束它，进程列表等新的一轮。
+            self.procs.reset();
+            self.snap.processes = None;
             self.snap.cpu = None;
             self.snap.network = None;
             self.snap.disk_io = None;
@@ -303,7 +328,10 @@ impl Engine {
             Job::Cpu => {
                 let r = self.cpu.sample();
                 if let Ok(Some(c)) = &r {
-                    self.snap.history.cpu.push(c.total as f32);
+                    self.snap
+                        .history
+                        .cpu
+                        .push_at(Instant::now(), c.total as f32);
                 }
                 match r {
                     Ok(Some(c)) => self.snap.cpu = Some(c),
@@ -319,7 +347,10 @@ impl Engine {
             }
             Job::Memory => match self.mem.sample() {
                 Ok(m) => {
-                    self.snap.history.mem_used.push(m.used as f32);
+                    self.snap
+                        .history
+                        .mem_used
+                        .push_at(Instant::now(), m.used as f32);
                     self.snap.memory = Some(m);
                 }
                 Err(e) => {
@@ -336,8 +367,9 @@ impl Engine {
             },
             Job::Network => match self.net.sample() {
                 Ok(Some(n)) => {
-                    self.snap.history.net_rx.push(n.rx_rate as f32);
-                    self.snap.history.net_tx.push(n.tx_rate as f32);
+                    let at = Instant::now();
+                    self.snap.history.net_rx.push_at(at, n.rx_rate as f32);
+                    self.snap.history.net_tx.push_at(at, n.tx_rate as f32);
                     self.snap.network = Some(n);
                 }
                 Ok(None) => baseline = true,
@@ -349,6 +381,12 @@ impl Engine {
             Job::Thermal => {
                 let r = self.thermal.sample(self.mode.panel_open);
                 self.snap.thermal = r.as_ref().ok().cloned();
+                if let Ok(t) = &r {
+                    self.snap
+                        .history
+                        .temp
+                        .push_at(Instant::now(), t.cpu_max as f32);
+                }
                 r?;
             }
             Job::Gpu => {
@@ -472,7 +510,12 @@ impl Engine {
             view::menu_vals(&self.snap, self.mode.menu),
             view::alert(&self.snap),
         );
-        let changed = self.last_menu.as_ref().is_none_or(|(t, _)| *t != title);
+        // 和已经发出去（显示着）的值比，超出死区才算变（D-050）。
+        let band = menu_deadband();
+        let changed = self
+            .last_menu
+            .as_ref()
+            .is_none_or(|((v, a), _)| *a != title.1 || view::menu_should_update(v, &title.0, band));
         if changed || self.pending_menu {
             let too_soon = self
                 .last_menu
@@ -497,8 +540,9 @@ impl Engine {
             }
         }
 
-        // 面板打开时桌面窗口暂停更新：两个窗口同时重绘时 Core Animation 的缓冲一起被弄脏，是内存峰值的来源（D-029）。
-        if self.mode.desktop && !self.mode.panel_open {
+        // 面板打开时桌面窗口照常更新。原来这时暂停（D-029：两个窗口同时重绘是内存峰值的来源），桌面上的数字会停住而没有任何提示；
+        // 静态内容改画进 IOSurface 之后（D-052）同时重绘不再有那个峰值，暂停去掉（D-055）。
+        if self.mode.desktop {
             let d = dash::desk(&self.snap, self.lang, self.mode.desk_mods);
             if self.last_desktop.as_ref() != Some(&d) {
                 self.last_desktop = Some(d.clone());

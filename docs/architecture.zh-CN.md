@@ -6,7 +6,7 @@
 
 一个进程，两处干活：
 
-- **utility 队列**（GCD，QoS utility）：一个 dispatch 定时器驱动 `Scheduler`（`src/scheduler.rs`），按当前可见的部分（只有菜单栏 / 桌面窗口 / 面板打开）和刷新间隔决定哪些采集器到期；`Engine`（`src/engine.rs`）执行它们、更新 `Snapshot`（最新值 + 60 点历史，`src/store.rs`）、生成显示模型，**只在可见内容变化时**发给主线程。
+- **utility 队列**（GCD，QoS utility）：一个 dispatch 定时器驱动 `Scheduler`（`src/scheduler.rs`），按当前可见的部分（只有菜单栏 / 桌面窗口 / 面板打开）和刷新间隔决定哪些采集器到期；`Engine`（`src/engine.rs`）执行它们、更新 `Snapshot`（最新值 + 60 点带时间戳的历史，`src/store.rs`）、生成显示模型，**只在可见内容变化时**发给主线程。
 - **主线程**：AppKit。`src/ui/app.rs` 管菜单栏项、面板窗口、桌面窗口和设置菜单，并应用更新。
 
 显示器睡眠、锁屏、切换用户、系统睡眠时暂停采集（定时器拉长到 1 小时）；恢复时重建基线，第一轮不产生错误的差值。
@@ -22,7 +22,7 @@
 | `src/insight.rs` | 智能摘要规则和中英文句子模板。 |
 | `src/i18n.rs` | `enum Key` + 两张静态表；`t()` / `tf()`。 |
 | `src/ui/theme/` | 共用的色板、字体、绘图工具和动画部件（星芒、里程表数字、摘要的“声音”）；每套风格一个渲染器（`instrument.rs`、`field.rs`、`correspondence.rs`），实现 `PanelRenderer` / `DeskRenderer`。 |
-| `src/ui/panel.rs`、`src/ui/desktop.rs` | 宿主视图：持有模型和当前渲染器；静态内容每次变化画进一个 RGBA8 后备缓冲，会动的放在 Core Animation 图层树里，换风格或外观时整棵拆掉重建。 |
+| `src/ui/panel.rs`、`src/ui/desktop.rs` | 宿主视图：持有模型和当前渲染器；静态内容不走 drawRect，每次变化用 CoreGraphics 在 CPU 上画进自己的 IOSurface（8 位，两张轮换）并设成后备图层的内容，会动的放在 Core Animation 图层树里，换风格或外观时整棵拆掉重建。 |
 | `src/ui/material.rs` | 数据区材质方案 A/B/C/D（见 `docs/design/material-bench.md`）。 |
 | `src/ui/ca.rs` | 用 `msg_send!` 写的最小 Core Animation 封装（不加 crate）。 |
 | `src/ui/preview.rs` | `--render-preview`：屏幕外渲染各风格。 |
