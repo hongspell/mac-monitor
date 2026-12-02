@@ -460,6 +460,34 @@ fn divider(style: MenuStyle, cx: f64, h: f64, mid: f64, scale: f64, t: Tok) {
 }
 
 /// 在 (0,0)–(w,h) 的翻转坐标里画整行。`dark` 是菜单栏外观。
+/// 每组占的宽度（按当前值的实际宽度，组与组挨着排）。
+fn group_widths(style: MenuStyle, v: &MenuVals, f: &Fonts) -> Vec<f64> {
+    v.mods
+        .iter()
+        .map(|m| {
+            group_w(
+                style,
+                m,
+                &value_runs_s(m, v, false, &f.num, &f.unit, style != MenuStyle::Glyph),
+                f,
+            )
+        })
+        .collect()
+}
+
+/// 一段文字最左边的“墨”离它的起笔点多远（字形的左侧留白）。等宽数字里的 “1” 左边空得多，
+/// 两行左对齐时要按墨迹对，不能按起笔点对，否则 “CPU / 14%” 这种还是差一点。
+fn ink_left(r: &Run) -> f64 {
+    let a = astr(&r.text, &r.font, Tok(0, 1.0));
+    use objc2_app_kit::NSAttributedStringNSExtendedStringDrawing as _;
+    let b = a.boundingRectWithSize_options_context(
+        NSSize::new(10_000.0, 10_000.0),
+        objc2_app_kit::NSStringDrawingOptions::UsesDeviceMetrics,
+        None,
+    );
+    b.origin.x
+}
+
 pub fn draw(style: MenuStyle, v: &MenuVals, w: f64, h: f64, dark: bool, scale: f64) {
     let p: &Palette = if dark { &super::DARK } else { &super::LIGHT };
     let f = fonts(style);
@@ -468,11 +496,7 @@ pub fn draw(style: MenuStyle, v: &MenuVals, w: f64, h: f64, dark: bool, scale: f
         .iter()
         .map(|m| value_runs_s(*m, v, false, &f.num, &f.unit, style != MenuStyle::Glyph))
         .collect();
-    let ws: Vec<f64> = mods
-        .iter()
-        .zip(&values)
-        .map(|(m, vr)| group_w(style, *m, vr, &f))
-        .collect();
+    let ws = group_widths(style, v, &f);
     let r = row(STAR, &ws, style.gap(), PAD);
     // 整行在固定宽度里居中（取整，文字落在整点上）。
     let off = ((w - r.width) / 2.0).max(0.0).floor();
@@ -494,7 +518,8 @@ pub fn draw(style: MenuStyle, v: &MenuVals, w: f64, h: f64, dark: bool, scale: f
     let (label_base, value_base) = match style {
         MenuStyle::Stacked => {
             let cap_l = f.label.capHeight();
-            let gap = 2.5;
+            // 标签基线到数值大写字顶的距离。原来 2.5，两行贴得太近（用户反馈）。
+            let gap = 4.0;
             let top = ((h - (cap_l + gap + cap_v)) / 2.0 * 2.0).round() / 2.0;
             (top + cap_l, top + cap_l + gap + cap_v)
         }
@@ -509,13 +534,17 @@ pub fn draw(style: MenuStyle, v: &MenuVals, w: f64, h: f64, dark: bool, scale: f
         let x = x + off;
         match style {
             MenuStyle::Stacked => {
+                // 标签和数值的墨迹左边对齐在同一条竖线上。原来各自在组里居中：数值后面带一个更小更淡的单位，
+                // 眼睛按亮的数字找中心，标签就显得往右歪（用户反馈“CPU 和 14% 是歪的”，D-057）。
+                let _ = gw;
                 let mut lab = run(m.tag(), &f.label, Ink::Secondary);
                 lab.kern = LABEL_KERN;
-                // 字距加在每个字后面，最后一个字的字距不算宽度：居中时减掉。
-                let lw = run_w(&lab) - LABEL_KERN;
-                draw_run(&lab, x + ((gw - lw) / 2.0).round(), label_base, dark, p);
-                let vw = runs_w(vr);
-                draw_runs(vr, x + ((gw - vw) / 2.0).round(), value_base, dark, p);
+                let (li, vi) = (ink_left(&lab), vr.first().map_or(0.0, ink_left));
+                // 两行里墨迹更靠左的那一行贴着组的左边，另一行往左收一点对上它；量到半个像素。
+                let edge = li.min(vi);
+                let snap = |v: f64| (v * 2.0).round() / 2.0;
+                draw_run(&lab, snap(x - (li - edge)), label_base, dark, p);
+                draw_runs(vr, snap(x - (vi - edge)), value_base, dark, p);
             }
             MenuStyle::Glyph => {
                 let ink = match v.level(*m) {
@@ -541,18 +570,7 @@ pub fn draw(style: MenuStyle, v: &MenuVals, w: f64, h: f64, dark: bool, scale: f
 /// 分隔物的中心 x（和 `draw` 同一套计算；预览里按像素检查用）。
 pub fn divider_xs(style: MenuStyle, v: &MenuVals, w: f64) -> Vec<f64> {
     let f = fonts(style);
-    let ws: Vec<f64> = v
-        .mods
-        .iter()
-        .map(|m| {
-            group_w(
-                style,
-                m,
-                &value_runs_s(m, v, false, &f.num, &f.unit, style != MenuStyle::Glyph),
-                &f,
-            )
-        })
-        .collect();
+    let ws = group_widths(style, v, &f);
     let r = row(STAR, &ws, style.gap(), PAD);
     let off = ((w - r.width) / 2.0).max(0.0).floor();
     r.dividers.iter().map(|d| d + off).collect()
