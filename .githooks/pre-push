@@ -1,0 +1,65 @@
+#!/bin/bash
+# Refuses a push that would publish local-only data: plans,
+# machine dumps, home-directory paths, personal e-mail addresses, tokens.
+# Install once per clone:  scripts/install-hooks.sh
+# Per-clone additions, one extended regex per line, never part of the repository:
+#   <git-common-dir>/info/private-patterns  strings (user name, real name, host name, tool names)
+#   <git-common-dir>/info/private-paths     file paths
+
+remote="$1"
+zero=0000000000000000000000000000000000000000
+common=$(git rev-parse --git-common-dir)
+private="$common/info/private-patterns"
+private_paths="$common/info/private-paths"
+
+paths='^(docs/(history|probe|plans)/|\.env($|\.)|.*\.local($|\.))'
+content='/Users/[A-Za-z0-9._-]+/|/home/[a-z][a-z0-9._-]+/|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|sk-[A-Za-z0-9_-]{24,}|AKIA[0-9A-Z]{16}|BEGIN [A-Z ]*PRIVATE KEY'
+email='[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+'
+email_ok='^([^@]+@users\.noreply\.github\.com|noreply@github\.com|[^@]+@example\.(com|org))$'
+
+fail=0
+report() { fail=1; printf 'pre-push: %s\n' "$1" >&2; [ -n "$2" ] && printf '%s\n' "$2" | head -15 | sed 's/^/    /' >&2; }
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [ "$local_sha" = "$zero" ] && continue
+  if [ -s "$private" ] && printf '%s' "$remote_ref" | grep -qiE -f "$private"; then
+    report "ref name matches a private pattern: $remote_ref (push under another name: git push $remote HEAD:refs/heads/<name>)"
+  fi
+  if [ "$remote_sha" = "$zero" ]; then
+    commits=$(git rev-list "$local_sha" --not --remotes="$remote")
+  else
+    commits=$(git rev-list "$remote_sha..$local_sha")
+  fi
+  [ -z "$commits" ] && continue
+
+  for c in $commits; do
+    short=$(git rev-parse --short "$c")
+    files=$(git diff-tree --no-commit-id --name-only --diff-filter=ACMR -r -m --root "$c" | sort -u)
+    hit=$(printf '%s\n' "$files" | grep -E "$paths"; [ -s "$private_paths" ] && printf '%s\n' "$files" | grep -E -f "$private_paths")
+    [ -n "$hit" ] && report "$short adds local-only files:" "$hit"
+
+    hit=$(git log -1 --format='%ae%n%ce' "$c" | sort -u | grep -vE "$email_ok")
+    [ -n "$hit" ] && report "$short author/committer is not a noreply identity:" "$hit"
+
+    hit=$(git log -1 --format='%B' "$c" | grep -nE "$content")
+    [ -n "$hit" ] && report "$short commit message:" "$hit"
+
+    added=$(git show --format= --unified=0 --no-color -m --root "$c" | grep -E '^\+' | grep -vE '^\+\+\+ ')
+    hit=$(printf '%s\n' "$added" | grep -E "$content")
+    [ -n "$hit" ] && report "$short adds local paths or secrets:" "$hit"
+
+    hit=$(printf '%s\n' "$added" | grep -oE "$email" | grep -vE "$email_ok" | sort -u)
+    [ -n "$hit" ] && report "$short adds e-mail addresses:" "$hit"
+
+    if [ -s "$private" ]; then
+      hit=$( { git log -1 --format='%B' "$c"; printf '%s\n' "$added"; } | grep -iE -f "$private")
+      [ -n "$hit" ] && report "$short matches a private pattern ($private):" "$hit"
+    fi
+  done
+done
+
+if [ "$fail" = 1 ]; then
+  echo "pre-push: push refused. Fix the commits above; 'git push --no-verify' skips this check." >&2
+  exit 1
+fi
+exit 0

@@ -1,2 +1,15 @@
 /target
 .DS_Store
+
+# Local-only: plans, machine probe dumps,
+# editor/OS state, secrets. None of this belongs in the public repository.
+/docs/history/
+/docs/probe/
+/docs/plans/
+*.local
+*.local.*
+.env
+.env.*
+.idea/
+.vscode/
+*.swp
