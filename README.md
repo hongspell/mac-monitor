@@ -2,7 +2,7 @@
 
 # mac-monitor
 
-A lightweight, read-only system monitor for Apple Silicon Macs — a menu bar readout, a detail panel and a desktop widget, drawn natively with AppKit from Rust.
+A lightweight system monitor for Apple Silicon Macs — a menu bar readout, a detail panel and a desktop widget, drawn natively with AppKit from Rust.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Platform: macOS 27+ · Apple Silicon](https://img.shields.io/badge/platform-macOS%2027%2B%20%C2%B7%20Apple%20Silicon-lightgrey.svg)](#install)
@@ -24,12 +24,13 @@ A lightweight, read-only system monitor for Apple Silicon Macs — a menu bar re
   - **Correspondence** — the panel reads like a short note from your Mac: a serif summary, a typeset ledger of readings, a P.S. and a signature.
 - **Visual language** — warm paper tones, a single terracotta accent for live data, a serif summary; translucent material that follows the system's transparency setting (data areas are a denser layer of the same glass), light and dark appearance.
 - **Motion with restraint** — one-shot Core Animation transitions only (rolling digits, dial ticks, the star's “thinking” pulse, the summary fading in on open); nothing loops; all motion stops when the system's *Reduce Motion* is on.
+- **A few everyday actions** at the top of the menu — uptime, **Keep Screen On** (30 min / 1 h / 2 h / until turned off), **Clean Screen** (a black screen for wiping the display; any key or click exits) and **System Tools** (shortcuts to Activity Monitor, Disk Utility and System Information).
 - **English and Simplified Chinese** — follows the system language by default; switchable in Settings.
 
 ## Privacy
 
 - **No network access, no telemetry**, no update checks.
-- **Read-only**: it never changes system state.
+- **No lasting changes to the system**: it only reads. The single exception is *Keep Screen On*, a standard power assertion (the same kind `caffeinate -d` takes) that exists only while the app runs — it is off at every launch, and ends when you turn it off, when its time is up, when the screen locks or the Mac sleeps, or when the app quits.
 - **No sudo, no privileged helper, no privacy permissions** (no Screen Recording, Accessibility, Full Disk Access…).
 - History lives only in memory; nothing is written to disk except settings (`NSUserDefaults`, domain `local.macmonitor`) and a small rate-limited log in `~/Library/Logs/mac-monitor/`.
 
@@ -68,6 +69,15 @@ Left-click the menu bar item for the panel; right-click it (or click **⋯** in 
 | Temperature Alert | 75 / 85 (default) / 95 °C: when the CPU temperature counts as high (values, the menu bar ✻ and the summary change colour or wording); critical is 10 °C above |
 | Refresh Interval (panel closed) | 3 s (default) · 5 s · 10 s — the open panel always refreshes every 2 s |
 | Launch at Login | via `SMAppService` (falls back to a LaunchAgent) |
+
+The top of the same menu has actions rather than settings:
+
+| Item | What it does |
+| --- | --- |
+| Uptime | time since boot (also in the CPU card's details) |
+| Keep Screen On | Off · 30 min · 1 h · 2 h · Until Turned Off — stops the display sleeping from inactivity; not saved, and switched off automatically on lock or sleep. Closing the lid still sleeps the Mac |
+| Clean Screen | covers every display in black so dust and smudges show; any key or click exits |
+| System Tools | opens Activity Monitor, Disk Utility or System Information |
 
 A hidden setting chooses how the data areas' glass is rendered: `defaults write local.macmonitor Material A|B|C|D` (A is the default).
 

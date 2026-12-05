@@ -2,6 +2,18 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- Actions at the top of the menu:
+  - **Uptime** — time since boot; also a row in the CPU card's details.
+  - **Keep Screen On** — Off / 30 min / 1 h / 2 h / Until Turned Off. A standard display-sleep power assertion held only while the app runs: never saved, off at every launch, and released on lock, sleep or quit.
+  - **Clean Screen** — covers every display in black; any key or click exits.
+  - **System Tools** — opens Activity Monitor, Disk Utility or System Information.
+
+### Changed
+- The "read-only" promise is now "no lasting changes to the system": Keep Screen On is the one thing that affects system behaviour, and only while it is switched on.
+
 ## [0.3.0] — 2026-12-02
 
 ### Changed

@@ -68,7 +68,18 @@ struct MenuRefs {
     refresh: Vec<(u8, Retained<NSMenuItem>)>,
     temp_warn: Vec<(u8, Retained<NSMenuItem>)>,
     login: Retained<NSMenuItem>,
+    /// “已开机 …”那一行（不可点），每次弹出菜单前更新。
+    uptime: Retained<NSMenuItem>,
+    awake_head: Retained<NSMenuItem>,
+    awake: Vec<(u8, Retained<NSMenuItem>)>,
 }
+
+/// “系统工具”子菜单里的应用（按标签）：系统自带，但平时藏在“其他”文件夹里不好找。
+const TOOLS: [(Key, &str); 3] = [
+    (Key::ToolActivity, "com.apple.ActivityMonitor"),
+    (Key::ToolDisk, "com.apple.DiskUtility"),
+    (Key::ToolInfo, "com.apple.SystemProfiler"),
+];
 
 pub struct Ivars {
     runtime: Runtime,
@@ -99,6 +110,15 @@ pub struct Ivars {
     save_gen: Cell<u64>,
     /// 热状态通知的观察者令牌，保活到进程结束。
     thermal_observer: OnceCell<Retained<ProtocolObject<dyn NSObjectProtocol>>>,
+    /// “保持亮屏”持有的电源断言；None = 没开。不存盘，每次启动都是关的（D-058）。
+    awake: RefCell<Option<crate::ffi::power::DisplayAwake>>,
+    /// 当前选的“保持亮屏”选项（view::AWAKE_CHOICES 的标签）。
+    awake_choice: Cell<u8>,
+    /// 每次改选项加一：到时自动关闭的定时回调只在代数没变时生效。
+    awake_gen: Cell<u64>,
+    /// “清洁屏幕”盖在每块屏上的黑窗口；空 = 没在清洁。
+    clean: RefCell<Vec<Retained<NSWindow>>>,
+    clean_monitor: RefCell<Option<Retained<AnyObject>>>,
 }
 
 define_class!(
@@ -279,6 +299,34 @@ define_class!(
             self.refresh_menu_state();
         }
 
+        #[unsafe(method(setKeepAwake:))]
+        fn set_keep_awake(&self, sender: Option<&AnyObject>) {
+            let Some(item) = sender.and_then(|s| s.downcast_ref::<NSMenuItem>()) else { return };
+            self.set_awake(u8::try_from(item.tag()).unwrap_or(0));
+        }
+
+        #[unsafe(method(cleanScreen:))]
+        fn clean_screen(&self, _sender: Option<&AnyObject>) {
+            self.start_clean();
+        }
+
+        #[unsafe(method(openTool:))]
+        fn open_tool(&self, sender: Option<&AnyObject>) {
+            let Some((_, id)) = sender
+                .and_then(|s| s.downcast_ref::<NSMenuItem>())
+                .and_then(|i| TOOLS.get(usize::try_from(i.tag()).unwrap_or(99)))
+            else {
+                return;
+            };
+            let ws = NSWorkspace::sharedWorkspace();
+            let opened = ws
+                .URLForApplicationWithBundleIdentifier(&NSString::from_str(id))
+                .is_some_and(|url| ws.openURL(&url));
+            if !opened {
+                crate::log::error("tools", &format!("打不开 {id}"));
+            }
+        }
+
         #[unsafe(method(desktopOcclusionChanged:))]
         fn desktop_occlusion_changed(&self, _n: &NSNotification) {
             self.update_desktop_visibility();
@@ -288,6 +336,7 @@ define_class!(
         fn screens_changed(&self, _n: &NSNotification) {
             // 从保存的位置重新摆：外接屏拔掉时被拉回内屏的窗口，接回去后能回到原处（D-048）。
             // 正在编辑位置时不动它。
+            self.end_clean();
             let saved = if self.ivars().editing.get() { None } else { config::desktop_origin() };
             self.place_desktop(saved);
         }
@@ -362,6 +411,11 @@ impl AppDelegate {
             editing: Cell::new(false),
             save_gen: Cell::new(0),
             thermal_observer: OnceCell::new(),
+            awake: RefCell::new(None),
+            awake_choice: Cell::new(0),
+            awake_gen: Cell::new(0),
+            clean: RefCell::new(Vec::new()),
+            clean_monitor: RefCell::new(None),
         });
         // SAFETY: NSObject 的 init 签名正确。
         unsafe { msg_send![super(this), init] }
@@ -421,6 +475,39 @@ impl AppDelegate {
                 (2, t(l, Key::Dark).to_string()),
             ],
         );
+        // 最上面一组是“动作”，下面才是设置：开机时长、保持亮屏、清洁屏幕、系统工具。
+        let uptime = menu_item(mtm, t(l, Key::Uptime), None, None);
+        uptime.setEnabled(false);
+        menu.addItem(&uptime);
+        let awake_opts: Vec<(u8, String)> = crate::view::AWAKE_CHOICES
+            .iter()
+            .map(|(tag, mins)| {
+                let name = match *mins {
+                    0 => t(l, Key::AwakeOff).to_string(),
+                    u32::MAX => t(l, Key::AwakeForever).to_string(),
+                    m if m % 60 == 0 => tf(l, Key::HoursShortFmt, &[&(m / 60).to_string()]),
+                    m => tf(l, Key::MinsShortFmt, &[&m.to_string()]),
+                };
+                (*tag, name)
+            })
+            .collect();
+        let (awake_head, awake) =
+            sub_choices(t(l, Key::KeepAwake), sel!(setKeepAwake:), &awake_opts);
+        menu.addItem(&awake_head);
+        menu.addItem(&menu_item(
+            mtm,
+            t(l, Key::CleanScreen),
+            Some(sel!(cleanScreen:)),
+            Some(target),
+        ));
+        let tool_opts: Vec<(u8, String)> = TOOLS
+            .iter()
+            .zip(0u8..)
+            .map(|((k, _), i)| (i, t(l, *k).to_string()))
+            .collect();
+        let (tools_head, _) = sub_choices(t(l, Key::Tools), sel!(openTool:), &tool_opts);
+        menu.addItem(&tools_head);
+        menu.addItem(&NSMenuItem::separatorItem(mtm));
         menu.addItem(&style_head);
         menu.addItem(&lang_head);
         menu.addItem(&look_head);
@@ -538,6 +625,9 @@ impl AppDelegate {
             refresh,
             temp_warn,
             login,
+            uptime,
+            awake_head,
+            awake,
         });
         self.refresh_menu_state();
     }
@@ -1138,6 +1228,11 @@ impl AppDelegate {
         for (c, it) in &m.temp_warn {
             it.setState(on_off(*c == s.temp_warn));
         }
+        let choice = self.ivars().awake_choice.get();
+        m.awake_head.setState(on_off(choice != 0));
+        for (tag, it) in &m.awake {
+            it.setState(on_off(*tag == choice));
+        }
         let login = crate::login::current();
         m.login.setState(on_off(login.is_some()));
         let l = self.lang();
@@ -1145,6 +1240,140 @@ impl AppDelegate {
             Some(crate::login::Method::SmAppServicePending) => t(l, Key::LaunchPending),
             _ => t(l, Key::LaunchAtLogin),
         }));
+    }
+
+    /// 菜单最上面的“已开机 …”：弹出菜单前调用。
+    fn refresh_uptime(&self) {
+        let items = self.ivars().items.borrow();
+        let Some(m) = items.as_ref() else { return };
+        let l = self.lang();
+        let text = crate::ffi::sysctl::uptime_secs()
+            .map_or_else(|| crate::format::DASH.to_string(), |s| crate::view::uptime_text(s, l));
+        m.uptime
+            .setTitle(&NSString::from_str(&tf(l, Key::UptimeMenuFmt, &[&text])));
+    }
+
+    /// 保持亮屏：按 `tag`（view::AWAKE_CHOICES）开、关或换时长。有时限的到点自动关。
+    fn set_awake(&self, tag: u8) {
+        let iv = self.ivars();
+        let generation = iv.awake_gen.get() + 1;
+        iv.awake_gen.set(generation);
+        let mins = crate::view::awake_minutes(tag);
+        if mins == 0 {
+            iv.awake.borrow_mut().take();
+            iv.awake_choice.set(0);
+        } else {
+            let mut held = iv.awake.borrow_mut();
+            if held.is_none() {
+                *held = crate::ffi::power::DisplayAwake::hold("mac-monitor: keep screen on");
+            }
+            if held.is_some() {
+                iv.awake_choice.set(tag);
+            } else {
+                crate::log::error("awake", "IOPMAssertionCreateWithName 失败");
+                iv.awake_choice.set(0);
+            }
+        }
+        if iv.awake_choice.get() != 0 && mins != u32::MAX {
+            let when = dispatch2::DispatchTime::try_from(std::time::Duration::from_secs(
+                u64::from(mins) * 60,
+            ));
+            let _ = dispatch2::DispatchQueue::main().after(
+                when.unwrap_or(dispatch2::DispatchTime::NOW),
+                move || {
+                    APP.with(|a| {
+                        if let Some(d) = a.get()
+                            && d.ivars().awake_gen.get() == generation
+                        {
+                            d.set_awake(0);
+                        }
+                    });
+                },
+            );
+        }
+        crate::log::trace(&format!("keep awake = {}", iv.awake_choice.get()));
+        self.refresh_menu_state();
+    }
+
+    /// 清洁屏幕：每块屏盖一个纯黑窗口（方便看清灰尘和指纹），按任意键或点一下退出。
+    /// 窗口只有背景色，没有内容视图，不走任何绘图路径。
+    fn start_clean(&self) {
+        let mtm = self.mtm();
+        if !self.ivars().clean.borrow().is_empty() {
+            return;
+        }
+        self.close_panel();
+        let mut wins = Vec::new();
+        for s in NSScreen::screens(mtm).iter() {
+            // SAFETY: 标准的 NSWindow 初始化。
+            let w = unsafe {
+                NSWindow::initWithContentRect_styleMask_backing_defer(
+                    NSWindow::alloc(mtm),
+                    s.frame(),
+                    NSWindowStyleMask::Borderless,
+                    NSBackingStoreType::Buffered,
+                    false,
+                )
+            };
+            // SAFETY: 我们自己持有窗口，关闭时不能让 AppKit 再释放一次。
+            unsafe { w.setReleasedWhenClosed(false) };
+            w.setBackgroundColor(Some(&objc2_app_kit::NSColor::blackColor()));
+            w.setLevel(objc2_app_kit::NSScreenSaverWindowLevel);
+            w.setCollectionBehavior(
+                NSWindowCollectionBehavior::CanJoinAllSpaces
+                    | NSWindowCollectionBehavior::Stationary
+                    | NSWindowCollectionBehavior::IgnoresCycle
+                    | NSWindowCollectionBehavior::FullScreenAuxiliary,
+            );
+            w.setFrame_display(s.frame(), true);
+            w.orderFrontRegardless();
+            wins.push(w);
+        }
+        if wins.is_empty() {
+            return;
+        }
+        *self.ivars().clean.borrow_mut() = wins;
+        // 切到前台才收得到按键（和面板的 Esc 同理，D-051）。
+        #[allow(deprecated)]
+        NSApplication::sharedApplication(mtm).activateIgnoringOtherApps(true);
+        objc2_app_kit::NSCursor::hide();
+        let block = RcBlock::new(|_e: NonNull<NSEvent>| -> *mut NSEvent {
+            APP.with(|a| {
+                if let Some(d) = a.get() {
+                    d.end_clean();
+                }
+            });
+            // 这次按键/点击只用来退出，不再往下传。
+            std::ptr::null_mut()
+        });
+        // SAFETY: 处理块返回 nil（吞掉事件），符合接口约定。
+        let m = unsafe {
+            NSEvent::addLocalMonitorForEventsMatchingMask_handler(
+                NSEventMask::KeyDown
+                    | NSEventMask::LeftMouseDown
+                    | NSEventMask::RightMouseDown
+                    | NSEventMask::OtherMouseDown,
+                &block,
+            )
+        };
+        *self.ivars().clean_monitor.borrow_mut() = m;
+        crate::log::trace("clean screen: on");
+    }
+
+    fn end_clean(&self) {
+        let wins = std::mem::take(&mut *self.ivars().clean.borrow_mut());
+        if wins.is_empty() {
+            return;
+        }
+        for w in &wins {
+            w.orderOut(None);
+        }
+        if let Some(m) = self.ivars().clean_monitor.borrow_mut().take() {
+            // SAFETY: m 是 addLocalMonitor 返回的对象，只移除一次。
+            unsafe { NSEvent::removeMonitor(&m) };
+        }
+        objc2_app_kit::NSCursor::unhide();
+        crate::log::trace("clean screen: off");
     }
 
     /// 遮挡状态变化：通知引擎启停桌面窗口专用的采集；重新可见时补画一次。
@@ -1264,6 +1493,12 @@ impl AppDelegate {
         ));
         if on {
             self.close_panel();
+            self.end_clean();
+            // 锁屏、睡眠、换用户之后没人在看屏幕：保持亮屏自动关掉，免得忘了关一直耗电（D-058）。
+            // 显示器自己熄灭不算（开着保持亮屏时它本来就不会因闲置熄灭）。
+            if reason != pause::SCREEN_SLEEP && self.ivars().awake_choice.get() != 0 {
+                self.set_awake(0);
+            }
         }
         rt.set_paused(reason, on);
         if !on {
@@ -1466,6 +1701,7 @@ impl AppDelegate {
         let (Some(item), Some(menu)) = (self.ivars().item.get(), menu) else {
             return;
         };
+        self.refresh_uptime();
         // 面板开着就让它留着：拖“面板不透明度”时要能看到效果（D-051）。菜单在自己的应用里，不会触发“点外面关闭”。
         // 临时挂上菜单并模拟点击，系统负责定位；关闭后摘掉，左键仍然打开面板。
         item.setMenu(Some(&menu));
@@ -1522,6 +1758,7 @@ pub(super) fn show_options_from_panel(view: &objc2_app_kit::NSView, at: NSPoint)
         if let Some(d) = a.get()
             && let Some(menu) = d.ivars().menu.borrow().clone()
         {
+            d.refresh_uptime();
             menu.popUpMenuPositioningItem_atLocation_inView(None, at, Some(view));
         }
     });
@@ -1662,6 +1899,31 @@ pub fn run(runtime_factory: impl FnOnce() -> Runtime, open_panel: bool, force_de
                 });
             },
         );
+    }
+    // 开发用：MACMON_KEEP_AWAKE=<标签> 启动 1.5 秒后打开“保持亮屏”（标签见 view::AWAKE_CHOICES），
+    // MACMON_CLEAN_SCREEN=<秒> 启动 2 秒后进入“清洁屏幕”、过这么多秒自动退出。发不了合成的鼠标键盘事件，靠它们脚本化验证。
+    {
+        fn later(ms: u64, f: impl FnOnce(&AppDelegate) + Send + 'static) {
+            let when = dispatch2::DispatchTime::try_from(std::time::Duration::from_millis(ms));
+            let _ = dispatch2::DispatchQueue::main().after(
+                when.unwrap_or(dispatch2::DispatchTime::NOW),
+                move || {
+                    APP.with(|a| {
+                        if let Some(d) = a.get() {
+                            f(d);
+                        }
+                    });
+                },
+            );
+        }
+        let num = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<u64>().ok());
+        if let Some(tag) = num("MACMON_KEEP_AWAKE") {
+            later(1500, move |d| d.set_awake(u8::try_from(tag).unwrap_or(0)));
+        }
+        if let Some(secs) = num("MACMON_CLEAN_SCREEN") {
+            later(2000, |d| d.start_clean());
+            later(2000 + secs * 1000, |d| d.end_clean());
+        }
     }
     // 开发用：MACMON_OPEN_MENU=N 启动 3 秒后弹出设置菜单，共 N 次（每次 1.5 秒后自动收起、再过 1 秒重开），
     // 用来截图检查菜单里的控件在第一次和之后各次打开时的状态。

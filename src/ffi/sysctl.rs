@@ -108,6 +108,22 @@ pub fn iflist2_for(index: u16) -> Option<Vec<u8>> {
     ])
 }
 
+/// 开机时刻（kern.boottime，Unix 秒）。返回的是 struct timeval，前 8 字节是秒。
+pub fn boot_time() -> Option<i64> {
+    let b = raw("kern.boottime")?;
+    let secs = i64::from_ne_bytes(b.get(..8)?.try_into().ok()?);
+    (secs > 0).then_some(secs)
+}
+
+/// 已开机多少秒（含睡眠时间，和 `uptime` 命令一致）。时钟被调到开机时刻之前时返回 None。
+pub fn uptime_secs() -> Option<u64> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_secs();
+    now.checked_sub(u64::try_from(boot_time()?).ok()?)
+}
+
 /// vm.swapusage 原始字节（struct xsw_usage）。
 pub fn bytes(name: &str) -> Option<Vec<u8>> {
     raw(name)

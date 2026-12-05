@@ -276,6 +276,30 @@ pub fn proc_rows(p: &[ProcRow]) -> Vec<(String, String, String)> {
         .collect()
 }
 
+/// 已开机时长的文字：满一天“2 天 18 小时”，满一小时“18 小时 27 分钟”，否则“27 分钟”。
+pub fn uptime_text(secs: u64, l: crate::i18n::Lang) -> String {
+    use crate::i18n::{Key, tf};
+    let (d, h, m) = (secs / 86_400, secs % 86_400 / 3600, secs % 3600 / 60);
+    if d > 0 {
+        tf(l, Key::UptimeDhFmt, &[&d.to_string(), &h.to_string()])
+    } else if h > 0 {
+        tf(l, Key::UptimeHmFmt, &[&h.to_string(), &m.to_string()])
+    } else {
+        tf(l, Key::MinsShortFmt, &[&m.to_string()])
+    }
+}
+
+/// “保持亮屏”的选项：(标签, 分钟数)。0 = 关闭，`u32::MAX` = 直到手动关闭。
+pub const AWAKE_CHOICES: [(u8, u32); 5] = [(0, 0), (1, 30), (2, 60), (3, 120), (4, u32::MAX)];
+
+/// 标签对应的分钟数；不认识的标签当作关闭。
+pub fn awake_minutes(tag: u8) -> u32 {
+    AWAKE_CHOICES
+        .iter()
+        .find(|(t, _)| *t == tag)
+        .map_or(0, |(_, m)| *m)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -425,5 +449,24 @@ mod tests {
                 "300 MB".to_string()
             )]
         );
+    }
+
+    #[test]
+    fn uptime_wording() {
+        use crate::i18n::Lang;
+        assert_eq!(uptime_text(2 * 86_400 + 18 * 3600 + 27 * 60, Lang::Zh), "2 天 18 小时");
+        assert_eq!(uptime_text(2 * 86_400 + 18 * 3600 + 27 * 60, Lang::En), "2d 18h");
+        assert_eq!(uptime_text(18 * 3600 + 27 * 60 + 59, Lang::En), "18h 27m");
+        assert_eq!(uptime_text(18 * 3600, Lang::Zh), "18 小时 0 分钟");
+        assert_eq!(uptime_text(59, Lang::En), "0 min");
+        assert_eq!(uptime_text(27 * 60, Lang::Zh), "27 分钟");
+    }
+
+    #[test]
+    fn awake_choices() {
+        assert_eq!(awake_minutes(0), 0);
+        assert_eq!(awake_minutes(2), 60);
+        assert_eq!(awake_minutes(4), u32::MAX);
+        assert_eq!(awake_minutes(99), 0, "不认识的标签当作关闭");
     }
 }

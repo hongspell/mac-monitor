@@ -12,6 +12,44 @@ unsafe extern "C" {
     fn IOPSCopyPowerSourcesInfo() -> *mut c_void;
     fn IOPSCopyPowerSourcesList(blob: *const c_void) -> *mut c_void;
     fn IOPSGetPowerSourceDescription(blob: *const c_void, ps: *const c_void) -> *const c_void;
+    fn IOPMAssertionCreateWithName(
+        kind: *const c_void,
+        level: u32,
+        name: *const c_void,
+        id: *mut u32,
+    ) -> i32;
+    fn IOPMAssertionRelease(id: u32) -> i32;
+}
+
+/// “不让显示器因为闲置而熄灭”的电源断言（公开接口，和 `caffeinate -d` 同一种）。
+/// 只在本进程存活期间有效：Drop 时释放，进程退出（包括崩溃）时系统自动收回，不留任何持久改动（D-058）。
+/// 不阻止合盖睡眠，也不阻止用户手动锁屏。
+pub struct DisplayAwake(u32);
+
+impl DisplayAwake {
+    /// `reason` 会显示在 `pmset -g assertions` 里。
+    pub fn hold(reason: &str) -> Option<DisplayAwake> {
+        let kind = super::cf::cfstr("PreventUserIdleDisplaySleep");
+        let name = super::cf::cfstr(reason);
+        let mut id: u32 = 0;
+        // SAFETY: 两个 CFString 在调用期间存活；id 指向栈上的 u32。255 = kIOPMAssertionLevelOn。
+        let rc = unsafe {
+            IOPMAssertionCreateWithName(
+                CFRetained::as_ptr(&kind).as_ptr().cast::<c_void>(),
+                255,
+                CFRetained::as_ptr(&name).as_ptr().cast::<c_void>(),
+                &mut id,
+            )
+        };
+        (rc == 0).then_some(DisplayAwake(id))
+    }
+}
+
+impl Drop for DisplayAwake {
+    fn drop(&mut self) {
+        // SAFETY: id 来自成功的 IOPMAssertionCreateWithName，只释放一次。
+        unsafe { IOPMAssertionRelease(self.0) };
+    }
 }
 
 /// 每个电源一份描述字典。

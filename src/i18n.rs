@@ -180,6 +180,19 @@ keys! {
     Appearance => "外观", "Appearance";
     Light => "浅色", "Light";
     Dark => "深色", "Dark";
+    Uptime => "已开机", "Uptime";
+    UptimeMenuFmt => "已开机 {}", "Uptime {}";
+    UptimeDhFmt => "{} 天 {} 小时", "{}d {}h";
+    UptimeHmFmt => "{} 小时 {} 分钟", "{}h {}m";
+    KeepAwake => "保持亮屏", "Keep Screen On";
+    AwakeOff => "关闭", "Off";
+    AwakeForever => "直到手动关闭", "Until Turned Off";
+    HoursShortFmt => "{} 小时", "{} h";
+    CleanScreen => "清洁屏幕（按任意键或点击退出）", "Clean Screen (Any Key or Click to Exit)";
+    Tools => "系统工具", "System Tools";
+    ToolActivity => "活动监视器", "Activity Monitor";
+    ToolDisk => "磁盘工具", "Disk Utility";
+    ToolInfo => "系统信息", "System Information";
     Quit => "退出 mac-monitor", "Quit mac-monitor";
 }
 

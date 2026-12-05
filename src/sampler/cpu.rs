@@ -38,6 +38,8 @@ pub struct CpuSnap {
     pub perf_avg: Option<f64>,
     pub eff_avg: Option<f64>,
     pub load: Option<[f64; 3]>,
+    /// 已开机秒数；`summarize` 不填，由采集器补上。
+    pub uptime: Option<u64>,
 }
 
 /// 一个核两次采样之间的使用率。nice 计入用户态（与 top 一致）。
@@ -94,6 +96,7 @@ pub fn summarize(cores: Vec<CoreUsage>, kinds: &[CoreKind], load: Option<[f64; 3
         kinds: (0..cores.len()).map(kind_of).collect(),
         cores,
         load,
+        uptime: None,
     }
 }
 
@@ -173,7 +176,9 @@ impl CpuCollector {
         if self.kinds.len() != cores.len() {
             self.kinds = vec![CoreKind::Unknown; cores.len()];
         }
-        Ok(Some(summarize(cores, &self.kinds, mach::load_average())))
+        let mut snap = summarize(cores, &self.kinds, mach::load_average());
+        snap.uptime = crate::ffi::sysctl::uptime_secs();
+        Ok(Some(snap))
     }
 }
 

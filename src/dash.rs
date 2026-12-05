@@ -318,6 +318,10 @@ fn cpu_card(s: &Snapshot, l: Lang) -> CpuCard {
                 (t(l, Key::System).into(), format::percent(Some(cpu.system))),
                 (t(l, Key::Load).into(), format::load(cpu.load)),
             ];
+            if let Some(up) = cpu.uptime {
+                c.detail
+                    .push((t(l, Key::Uptime).into(), crate::view::uptime_text(up, l)));
+            }
         }
         None => c.value = DASH.into(),
     }
@@ -831,7 +835,9 @@ pub fn typical_snapshot() -> Snapshot {
             system: b * 0.3,
         })
         .collect();
-    s.cpu = Some(summarize(cores, &kinds, Some([2.14, 2.31, 2.48])));
+    let mut cpu = summarize(cores, &kinds, Some([2.14, 2.31, 2.48]));
+    cpu.uptime = Some(2 * 86_400 + 18 * 3600 + 27 * 60);
+    s.cpu = Some(cpu);
     // 60 点：低位起伏，中间一次编译尖峰。
     for i in 0..60 {
         let x = i as f32;
