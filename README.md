@@ -24,7 +24,7 @@ A lightweight system monitor for Apple Silicon Macs — a menu bar readout, a de
   - **Correspondence** — the panel reads like a short note from your Mac: a serif summary, a typeset ledger of readings, a P.S. and a signature.
 - **Visual language** — warm paper tones, a single terracotta accent for live data, a serif summary; translucent material that follows the system's transparency setting (data areas are a denser layer of the same glass), light and dark appearance.
 - **Motion with restraint** — one-shot Core Animation transitions only (rolling digits, dial ticks, the star's “thinking” pulse, the summary fading in on open); nothing loops; all motion stops when the system's *Reduce Motion* is on.
-- **A few everyday actions** at the top of the menu — uptime, **Keep Screen On** (30 min / 1 h / 2 h / until turned off), **Clean Screen** (a black screen for wiping the display; any key or click exits) and **System Tools** (shortcuts to Activity Monitor, Disk Utility and System Information).
+- **A few everyday actions** in a bar at the bottom of the panel (and at the top of the menu) — uptime, **Keep Screen On** (30 min / 1 h / 2 h / until turned off), **Clean Screen** (a black screen for wiping the display; any key or click exits) and **System Tools** (shortcuts to Activity Monitor, Disk Utility and System Information).
 - **English and Simplified Chinese** — follows the system language by default; switchable in Settings.
 
 ## Privacy
@@ -70,7 +70,7 @@ Left-click the menu bar item for the panel; right-click it (or click **⋯** in 
 | Refresh Interval (panel closed) | 3 s (default) · 5 s · 10 s — the open panel always refreshes every 2 s |
 | Launch at Login | via `SMAppService` (falls back to a LaunchAgent) |
 
-The top of the same menu has actions rather than settings:
+The bar at the bottom of the panel, and the top of the same menu, hold actions rather than settings. In the panel, Keep Screen On is a plain on/off button (on = until turned off); the timed choices are in the menu:
 
 | Item | What it does |
 | --- | --- |

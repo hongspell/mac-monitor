@@ -201,6 +201,93 @@ pub enum Hit {
     None,
 }
 
+/// 面板底部动作条里的按钮（D-059）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Action {
+    /// 保持亮屏开关。
+    Awake,
+    CleanScreen,
+    /// 系统工具，按 `app::TOOLS` 的下标。
+    Tool(u8),
+}
+
+/// 动作条：三套风格共用同一种画法，各自只在排版末尾留出这么高的一条（`PanelRenderer::action_bar`），
+/// 绘制、命中、重绘判断都由宿主视图（ui::panel）统一做。
+pub const ACTIONS_H: f64 = 58.0;
+const ACTIONS: [(Action, crate::i18n::Key); 5] = [
+    (Action::Awake, crate::i18n::Key::ActAwake),
+    (Action::CleanScreen, crate::i18n::Key::ActClean),
+    (Action::Tool(0), crate::i18n::Key::ActActivity),
+    (Action::Tool(1), crate::i18n::Key::ActDisk),
+    (Action::Tool(2), crate::i18n::Key::ActInfo),
+];
+const ACT_PAD: f64 = 14.0;
+const ACT_GAP: f64 = 5.0;
+
+/// 第 `i` 个按钮的矩形。
+pub fn action_rect(bar: NSRect, i: usize) -> NSRect {
+    let n = ACTIONS.len() as f64;
+    let w = (bar.size.width - 2.0 * ACT_PAD - (n - 1.0) * ACT_GAP) / n;
+    rect(
+        bar.origin.x + ACT_PAD + i as f64 * (w + ACT_GAP),
+        bar.origin.y + 9.0,
+        w,
+        24.0,
+    )
+}
+
+/// 点中了哪个按钮（连同它的矩形，按压高亮用）。
+pub fn hit_action(bar: NSRect, x: f64, y: f64) -> Option<(Action, NSRect)> {
+    (0..ACTIONS.len()).find_map(|i| {
+        let r = action_rect(bar, i);
+        (x >= r.origin.x
+            && x < r.origin.x + r.size.width
+            && y >= r.origin.y
+            && y < r.origin.y + r.size.height)
+            .then_some((ACTIONS[i].0, r))
+    })
+}
+
+pub fn draw_actions(bar: NSRect, m: &DashModel, c: &Ctx) {
+    if bar.size.height <= 0.0 {
+        return;
+    }
+    let p = c.p;
+    hline(
+        bar.origin.x + ACT_PAD,
+        bar.origin.y,
+        bar.size.width - 2.0 * ACT_PAD,
+        p.inka(0.10),
+    );
+    let f = font(Face::Sans, 10.5, W::Medium);
+    for (i, (a, key)) in ACTIONS.iter().enumerate() {
+        let r = action_rect(bar, i);
+        let on = *a == Action::Awake && m.awake;
+        fill(r, 7.0, if on { p.clay.a(0.20) } else { p.inka(0.07) });
+        if on {
+            stroke(r, 7.0, 1.0, p.clay.a(0.55));
+        }
+        let s = fit(crate::i18n::t(m.lang, *key), &f, r.size.width - 4.0);
+        let tw = text_w(&s, &f);
+        text(
+            &s,
+            &f,
+            if on { p.clay } else { p.ink2 },
+            r.origin.x + (r.size.width - tw) / 2.0,
+            r.origin.y + 5.5,
+        );
+    }
+    if !m.uptime.is_empty() {
+        text(
+            &m.uptime,
+            &font(Face::Sans, 10.0, W::Regular),
+            p.ink3,
+            bar.origin.x + ACT_PAD,
+            bar.origin.y + 39.0,
+        );
+    }
+}
+
 /// 面板渲染器：静态内容在宿主视图的 drawRect 里画（一个后备缓冲），会动的东西放进 `overlay` 下的图层。
 pub trait PanelRenderer {
     fn width(&self) -> f64;
@@ -210,6 +297,8 @@ pub trait PanelRenderer {
     fn hit(&self, x: f64, y: f64) -> Hit;
     /// 卡片的区域（悬停/按压高亮用）和标题下沿的位置（悬停时出现的陶土橙短线）。
     fn card_rect(&self, id: CardId) -> Option<NSRect>;
+    /// 排版末尾留给动作条的那一条（高 `ACTIONS_H`）。
+    fn action_bar(&self) -> NSRect;
     fn title_mark(&self, id: CardId) -> Option<NSPoint>;
     /// 两份模型之间要重绘的区域；None 表示整体重绘。
     fn dirty(&self, a: &DashModel, b: &DashModel) -> Option<Vec<NSRect>>;

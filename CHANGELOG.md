@@ -5,7 +5,7 @@ All notable changes to this project are documented here. The format follows [Kee
 ## [Unreleased]
 
 ### Added
-- Actions at the top of the menu:
+- Actions in a bar at the bottom of the panel (all three styles) and at the top of the menu:
   - **Uptime** — time since boot; also a row in the CPU card's details.
   - **Keep Screen On** — Off / 30 min / 1 h / 2 h / Until Turned Off. A standard display-sleep power assertion held only while the app runs: never saved, off at every launch, and released on lock, sleep or quit.
   - **Clean Screen** — covers every display in black; any key or click exits.

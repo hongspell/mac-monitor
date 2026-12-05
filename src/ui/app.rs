@@ -312,18 +312,8 @@ define_class!(
 
         #[unsafe(method(openTool:))]
         fn open_tool(&self, sender: Option<&AnyObject>) {
-            let Some((_, id)) = sender
-                .and_then(|s| s.downcast_ref::<NSMenuItem>())
-                .and_then(|i| TOOLS.get(usize::try_from(i.tag()).unwrap_or(99)))
-            else {
-                return;
-            };
-            let ws = NSWorkspace::sharedWorkspace();
-            let opened = ws
-                .URLForApplicationWithBundleIdentifier(&NSString::from_str(id))
-                .is_some_and(|url| ws.openURL(&url));
-            if !opened {
-                crate::log::error("tools", &format!("打不开 {id}"));
+            if let Some(i) = sender.and_then(|s| s.downcast_ref::<NSMenuItem>()) {
+                open_tool_at(usize::try_from(i.tag()).unwrap_or(99));
             }
         }
 
@@ -369,6 +359,18 @@ fn menu_item(
         );
         it.setTarget(target);
         it
+    }
+}
+
+/// 打开 `TOOLS` 里第 `i` 个应用：按 bundle id 找，不写死路径。
+fn open_tool_at(i: usize) {
+    let Some((_, id)) = TOOLS.get(i) else { return };
+    let ws = NSWorkspace::sharedWorkspace();
+    let opened = ws
+        .URLForApplicationWithBundleIdentifier(&NSString::from_str(id))
+        .is_some_and(|url| ws.openURL(&url));
+    if !opened {
+        crate::log::error("tools", &format!("打不开 {id}"));
     }
 }
 
@@ -1292,6 +1294,9 @@ impl AppDelegate {
             );
         }
         crate::log::trace(&format!("keep awake = {}", iv.awake_choice.get()));
+        if let Some(v) = iv.panel.get() {
+            v.set_awake(iv.awake_choice.get() != 0);
+        }
         self.refresh_menu_state();
     }
 
@@ -1748,6 +1753,22 @@ pub(super) fn panel_resized() {
             && d.panel_shown()
         {
             d.position_panel();
+        }
+    });
+}
+
+/// 面板底部动作条的按钮被点了。保持亮屏在这里只有开/关（开 = 直到手动关闭；要定时的去菜单里选）。
+pub(super) fn panel_action(a: super::theme::Action) {
+    use super::theme::Action;
+    APP.with(|app| {
+        let Some(d) = app.get() else { return };
+        match a {
+            Action::Awake => {
+                let on = d.ivars().awake_choice.get() != 0;
+                d.set_awake(if on { 0 } else { 4 });
+            }
+            Action::CleanScreen => d.start_clean(),
+            Action::Tool(i) => open_tool_at(usize::from(i)),
         }
     });
 }

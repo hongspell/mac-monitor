@@ -45,6 +45,8 @@ pub struct Ivars {
     bg: Cell<u8>,
     /// 静态内容的位图。
     backing: RefCell<super::Backing>,
+    /// “保持亮屏”是否开着（动作条上那个按钮的状态）；换模型时写进模型。
+    awake: Cell<bool>,
 }
 
 define_class!(
@@ -73,12 +75,10 @@ define_class!(
             let c = self.ctx();
             let b = self.bounds().size;
             self.ivars().backing.borrow_mut().render(&root, b.width, b.height, c.scale, || {
-                self.ivars().renderer.borrow().draw(
-                    &self.ivars().model.borrow(),
-                    self.ivars().expanded.get(),
-                    self.ivars().basis.get(),
-                    &c,
-                );
+                let r = self.ivars().renderer.borrow();
+                let m = self.ivars().model.borrow();
+                r.draw(&m, self.ivars().expanded.get(), self.ivars().basis.get(), &c);
+                theme::draw_actions(r.action_bar(), &m, &c);
             });
         }
 
@@ -91,8 +91,18 @@ define_class!(
         #[unsafe(method(mouseDown:))]
         fn mouse_down(&self, e: &NSEvent) {
             let p = self.convertPoint_fromView(e.locationInWindow(), None);
-            let hit = self.ivars().renderer.borrow().hit(p.x, p.y);
             let motion = !reduce_motion();
+            // 底部动作条的按钮（三套风格共用）先判断。
+            let bar = self.ivars().renderer.borrow().action_bar();
+            if let Some((a, r)) = theme::hit_action(bar, p.x, p.y) {
+                if let Some(t) = self.ivars().touch.borrow().as_ref() {
+                    t.press(Some(r), motion);
+                    self.ivars().pressed.set(true);
+                }
+                super::app::panel_action(a);
+                return;
+            }
+            let hit = self.ivars().renderer.borrow().hit(p.x, p.y);
             let r = match hit {
                 Hit::Card(id) => self.ivars().renderer.borrow().card_rect(id),
                 _ => None,
@@ -202,6 +212,7 @@ impl PanelView {
             pressed: Cell::new(false),
             underlay: RefCell::new(None),
             backing: RefCell::new(super::Backing::new()),
+            awake: Cell::new(false),
         });
         // SAFETY: NSView 的 initWithFrame: 签名正确。
         let v: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: frame] };
@@ -385,7 +396,8 @@ impl PanelView {
     }
 
     /// 换模型；返回新高度（变了才需要调整面板窗口）。
-    pub fn set_model(&self, m: DashModel) -> Option<f64> {
+    pub fn set_model(&self, mut m: DashModel) -> Option<f64> {
+        m.awake = self.ivars().awake.get();
         let old_h = self.ivars().height.get();
         let old = self.ivars().model.replace(m);
         let lang_changed = old.lang != self.ivars().model.borrow().lang;
@@ -408,7 +420,12 @@ impl PanelView {
                 .dirty(&old, &self.ivars().model.borrow())
         };
         match rects {
-            Some(v) => {
+            Some(mut v) => {
+                let new = self.ivars().model.borrow();
+                if old.uptime != new.uptime || old.awake != new.awake {
+                    v.push(self.ivars().renderer.borrow().action_bar());
+                }
+                drop(new);
                 self.ivars().backing.borrow_mut().mark(v);
                 self.setNeedsDisplay(true);
             }
@@ -419,6 +436,19 @@ impl PanelView {
             .borrow_mut()
             .sync(&self.ivars().model.borrow(), &c, c.motion);
         None
+    }
+
+    /// “保持亮屏”开关变了：动作条上的按钮换成对应的样子。
+    pub fn set_awake(&self, on: bool) {
+        if self.ivars().awake.replace(on) == on {
+            return;
+        }
+        self.ivars().model.borrow_mut().awake = on;
+        self.ivars()
+            .backing
+            .borrow_mut()
+            .mark([self.ivars().renderer.borrow().action_bar()]);
+        self.setNeedsDisplay(true);
     }
 
     pub fn height(&self) -> f64 {

@@ -57,6 +57,7 @@ struct Lay {
     detail: Option<(usize, NSRect)>,
     foot: NSRect,
     procs: Option<NSRect>,
+    actions: NSRect,
 }
 
 #[derive(Default)]
@@ -211,6 +212,8 @@ impl PanelRenderer for Panel {
             l.procs = Some(rect(0.0, y, W_PANEL, h));
             y += h;
         }
+        l.actions = rect(0.0, y, W_PANEL, ACTIONS_H);
+        y += ACTIONS_H;
         l.h = y + 2.0;
         self.l = l;
         l.h
@@ -409,6 +412,10 @@ impl PanelRenderer for Panel {
         (0..6)
             .find(|i| inside(&l.cells[*i]))
             .map_or(Hit::None, |i| Hit::Card(CARD_ORDER[i]))
+    }
+
+    fn action_bar(&self) -> NSRect {
+        self.l.actions
     }
 
     fn card_rect(&self, id: CardId) -> Option<NSRect> {

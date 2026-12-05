@@ -133,6 +133,10 @@ pub struct DashModel {
     pub cards: [Card; 6],
     /// 进程前 5：名字、CPU、内存。
     pub procs: Vec<(String, String, String)>,
+    /// 面板底部动作条的说明行：“已开机 2 天 18 小时”；还没有数据时为空。
+    pub uptime: String,
+    /// “保持亮屏”是否开着。界面线程的状态，不来自采集：`dash` 总是填 false，面板宿主视图换模型时补上。
+    pub awake: bool,
 }
 
 impl DashModel {
@@ -629,6 +633,13 @@ pub fn dash(s: &Snapshot, l: Lang) -> DashModel {
             .as_ref()
             .map(|p| crate::view::proc_rows(p))
             .unwrap_or_default(),
+        uptime: s
+            .cpu
+            .as_ref()
+            .and_then(|c| c.uptime)
+            .map(|u| tf(l, Key::UptimeMenuFmt, &[&crate::view::uptime_text(u, l)]))
+            .unwrap_or_default(),
+        awake: false,
     }
 }
 

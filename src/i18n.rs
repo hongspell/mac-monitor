@@ -193,6 +193,11 @@ keys! {
     ToolActivity => "活动监视器", "Activity Monitor";
     ToolDisk => "磁盘工具", "Disk Utility";
     ToolInfo => "系统信息", "System Information";
+    ActAwake => "保持亮屏", "Awake";
+    ActClean => "清洁屏幕", "Clean";
+    ActActivity => "活动监视", "Activity";
+    ActDisk => "磁盘工具", "Disks";
+    ActInfo => "系统信息", "Sys Info";
     Quit => "退出 mac-monitor", "Quit mac-monitor";
 }
 
