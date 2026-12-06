@@ -157,6 +157,8 @@ pub fn draw_region(r: NSRect, d: &RegionData, holes: &[NSRect], p: &Palette, sma
 #[derive(Default, Clone)]
 struct Lay {
     h: f64,
+    /// 顶上的文字摘要画不画（设置里可以关）。
+    summary: bool,
     star: NSPoint,
     voice: NSRect,
     basis_y: f64,
@@ -273,17 +275,22 @@ impl PanelRenderer for Panel {
         let vw = W_PANEL - vx - PAD;
         let a = insight_text(&m.insight.tokens, &vf, LIGHT.ink, &nf, LIGHT.clay);
         let th = text_h(&a, vw).max(22.0) + 3.0;
-        l.star = NSPoint::new(PAD + 11.0, 16.0 + 11.0);
-        l.voice = rect(vx, 16.0, vw, th);
-        l.basis_y = 16.0 + th + 4.0;
-        let y0 = 16.0
-            + th
-            + if basis {
-                basis_h(&m.insight.basis, vw) + 8.0
-            } else {
-                0.0
-            }
-            + 12.0;
+        l.summary = m.summary;
+        // 摘要关掉时点阵直接从顶上开始，留一点边。
+        let mut y0 = 8.0;
+        if l.summary {
+            l.star = NSPoint::new(PAD + 11.0, 16.0 + 11.0);
+            l.voice = rect(vx, 16.0, vw, th);
+            l.basis_y = 16.0 + th + 4.0;
+            y0 = 16.0
+                + th
+                + if basis {
+                    basis_h(&m.insight.basis, vw) + 8.0
+                } else {
+                    0.0
+                }
+                + 12.0;
+        }
         // 展开的区域：明细插在它那一行下面，后面的行整体下移。
         let ex_reg = ex.and_then(|id| match id {
             CardId::Cpu => Some(0),
@@ -365,7 +372,7 @@ impl PanelRenderer for Panel {
         let p = c.p;
         let l = &self.l;
         panel_base(rect(0.0, 0.0, W_PANEL, l.h), 16.0, c);
-        if basis {
+        if basis && l.summary {
             draw_basis(
                 &m.insight.basis,
                 p.ink3,
@@ -375,7 +382,7 @@ impl PanelRenderer for Panel {
             );
         }
         let loading = super::loading(m);
-        if loading {
+        if loading && l.summary {
             skel(
                 rect(
                     l.voice.origin.x,
@@ -510,12 +517,14 @@ impl PanelRenderer for Panel {
                 && y >= r.origin.y
                 && y < r.origin.y + r.size.height
         };
-        if inside(&rect(
-            0.0,
-            0.0,
-            W_PANEL,
-            l.voice.origin.y + l.voice.size.height + 6.0,
-        )) {
+        if l.summary
+            && inside(&rect(
+                0.0,
+                0.0,
+                W_PANEL,
+                l.voice.origin.y + l.voice.size.height + 6.0,
+            ))
+        {
             return Hit::Summary;
         }
         if inside(&rect(
@@ -610,12 +619,15 @@ impl PanelRenderer for Panel {
             return;
         };
         let (vf, nf) = voice_font();
+        ca::set_hidden(&pt.star.layer, !l.summary);
+        ca::set_hidden(&pt.voice.text, !l.summary);
         pt.star.place(l.star.x, l.star.y, p.clay);
-        let changed = pt.voice.set(
-            &insight_text(&m.insight.tokens, &vf, p.ink, &nf, p.clay),
-            l.voice,
-            m.insight.key,
-        );
+        let changed = l.summary
+            && pt.voice.set(
+                &insight_text(&m.insight.tokens, &vf, p.ink, &nf, p.clay),
+                l.voice,
+                m.insight.key,
+            );
         if changed && animate {
             pt.star.think();
         }
@@ -654,6 +666,7 @@ impl PanelRenderer for Panel {
     fn opened(&mut self, _m: &DashModel, c: &Ctx) {
         if let Some(pt) = &self.parts
             && c.motion
+            && self.l.summary
         {
             pt.voice.stream();
             pt.star.think();

@@ -271,24 +271,36 @@ fn group_w(style: MenuStyle, m: Module, value: &[Run], f: &Fonts) -> f64 {
 }
 
 /// 固定宽度：每个模块按最宽值测。
-pub fn width(style: MenuStyle, mods: Mods) -> f64 {
+/// ✻ 画不画：设置里关掉后平时不画；但一项都没选时只剩它（否则菜单栏项没了），
+/// 有告警时也照样出现——出问题的那一项可能根本没显示在菜单栏（D-055）。
+pub fn star_shown(v: &MenuVals) -> bool {
+    !v.hide_star || v.mods.is_empty() || v.star != Alert::Normal
+}
+
+fn lead(star: bool) -> f64 {
+    if star { STAR } else { 0.0 }
+}
+
+pub fn width(style: MenuStyle, mods: Mods, star: bool) -> f64 {
     // 每次换菜单栏图都会问一次宽度，而它只跟样式、模块和系统菜单栏字号有关：记住上一次的结果。
+    /// 样式、模块、有没有 ✻、菜单栏字号 → 宽度。
+    type Last = (u8, Mods, bool, f64, f64);
     thread_local! {
-        static LAST: std::cell::Cell<Option<(u8, Mods, f64, f64)>> =
+        static LAST: std::cell::Cell<Option<Last>> =
             const { std::cell::Cell::new(None) };
     }
     let base = NSFont::menuBarFontOfSize(0.0).pointSize();
-    if let Some((s, m, b, w)) = LAST.with(|l| l.get())
-        && (s, m, b) == (style.to_u8(), mods, base)
+    if let Some((s, m, st, b, w)) = LAST.with(|l| l.get())
+        && (s, m, st, b) == (style.to_u8(), mods, star, base)
     {
         return w;
     }
-    let w = measure_width(style, mods);
-    LAST.with(|l| l.set(Some((style.to_u8(), mods, base, w))));
+    let w = measure_width(style, mods, star);
+    LAST.with(|l| l.set(Some((style.to_u8(), mods, star, base, w))));
     w
 }
 
-fn measure_width(style: MenuStyle, mods: Mods) -> f64 {
+fn measure_width(style: MenuStyle, mods: Mods, star: bool) -> f64 {
     let f = fonts(style);
     let widest = MenuVals {
         mods,
@@ -305,7 +317,7 @@ fn measure_width(style: MenuStyle, mods: Mods) -> f64 {
             )
         })
         .collect();
-    row(STAR, &ws, style.gap(), PAD).width
+    row(lead(star), &ws, style.gap(), PAD).width
 }
 
 // ================= 绘制 =================
@@ -497,7 +509,8 @@ pub fn draw(style: MenuStyle, v: &MenuVals, w: f64, h: f64, dark: bool, scale: f
         .map(|m| value_runs_s(*m, v, false, &f.num, &f.unit, style != MenuStyle::Glyph))
         .collect();
     let ws = group_widths(style, v, &f);
-    let r = row(STAR, &ws, style.gap(), PAD);
+    let shown = star_shown(v);
+    let r = row(lead(shown), &ws, style.gap(), PAD);
     // 整行在固定宽度里居中（取整，文字落在整点上）。
     let off = ((w - r.width) / 2.0).max(0.0).floor();
     // ✻：0.1 的品牌记号，平时陶土橙；有告警时琥珀/砖红——哪怕出问题的那一项没显示在菜单栏（D-055）。
@@ -509,9 +522,11 @@ pub fn draw(style: MenuStyle, v: &MenuVals, w: f64, h: f64, dark: bool, scale: f
     }
     .color()
     .setStroke();
-    let star = star_path(off + PAD + STAR / 2.0, (h / 2.0).round(), sr);
-    star.setLineWidth(1.5);
-    star.stroke();
+    if shown {
+        let star = star_path(off + PAD + STAR / 2.0, (h / 2.0).round(), sr);
+        star.setLineWidth(1.5);
+        star.stroke();
+    }
 
     // 数值行的基线：上下叠放时两行一起垂直居中（按大写字高做光学对齐），其余按数字大写字高居中。
     let cap_v = f.num.capHeight();
@@ -571,7 +586,7 @@ pub fn draw(style: MenuStyle, v: &MenuVals, w: f64, h: f64, dark: bool, scale: f
 pub fn divider_xs(style: MenuStyle, v: &MenuVals, w: f64) -> Vec<f64> {
     let f = fonts(style);
     let ws = group_widths(style, v, &f);
-    let r = row(STAR, &ws, style.gap(), PAD);
+    let r = row(lead(star_shown(v)), &ws, style.gap(), PAD);
     let off = ((w - r.width) / 2.0).max(0.0).floor();
     r.dividers.iter().map(|d| d + off).collect()
 }
@@ -619,6 +634,21 @@ mod tests {
             // 组的起点都是整点（文字不糊）。
             assert!(r.xs.iter().all(|x| x.fract() == 0.0));
         }
+        // ✻ 关掉后：平时不画；全不选或有告警时照样画。
+        let hidden = MenuVals {
+            mods: Mods::menu_default(),
+            hide_star: true,
+            ..MenuVals::default()
+        };
+        assert!(!star_shown(&hidden));
+        assert!(star_shown(&MenuVals { hide_star: false, ..hidden.clone() }));
+        assert!(star_shown(&MenuVals { mods: Mods::NONE, ..hidden.clone() }));
+        assert!(star_shown(&MenuVals { star: Alert::Warn, ..hidden.clone() }));
+        assert_eq!(
+            row(0.0, &[20.0], 12.0, PAD).xs[0],
+            row(STAR, &[20.0], 12.0, PAD).xs[0] - STAR,
+            "没有 ✻ 时整行左移一个记号的宽度"
+        );
         let empty = row(STAR, &[], 12.0, PAD);
         assert!(empty.xs.is_empty() && empty.dividers.is_empty());
         assert_eq!(empty.width, 2.0 * PAD + STAR, "全不选时只剩 ✻");

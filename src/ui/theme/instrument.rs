@@ -1,4 +1,4 @@
-//! 「仪器」Instrument：一块精密仪表面板。墨色发丝线把模块分成编号表头（CPU / 01），
+//! 「仪器」Instrument：一块精密仪表面板。墨色发丝线把模块分成带表头的格子，
 //! 里程表数字、刻度盘逐格点亮、示波器小窗、LED 核心柱；陶土橙只用在指针、点亮的刻度和正在变化的数据上。
 //! 对照 HTML 概念稿的概念 2。
 
@@ -19,23 +19,15 @@ const ROW: f64 = 17.0;
 const DIAL_N: usize = 31;
 const DIAL_D: f64 = 58.0;
 
-const TAGS: [(&str, &str); 6] = [
-    ("MEM", "02"),
-    ("TEMP", "03"),
-    ("NET", "04"),
-    ("DISK", "05"),
-    ("BAT", "06"),
-    ("GPU", "07"),
-];
+const TAGS: [&str; 6] = ["MEM", "TEMP", "NET", "DISK", "BAT", "GPU"];
 
 fn hair(p: &Palette) -> Tok {
     p.inka(if p.dark { 0.16 } else { 0.14 })
 }
 
-fn tag(name: &str, no: &str, p: &Palette, x: f64, y: f64, right: f64) {
+fn tag(name: &str, p: &Palette, x: f64, y: f64) {
     let f = font(Face::Mono, 9.5, W::Medium);
     text(&spaced(name), &f, p.ink3, x, y);
-    text_r(no, &f, p.ink2, right, y);
 }
 
 /// 等宽小标注加一点字距（用空格模拟 .12em）。
@@ -46,6 +38,8 @@ fn spaced(s: &str) -> String {
 #[derive(Default, Clone, Copy)]
 struct Lay {
     h: f64,
+    /// 顶上的文字摘要画不画（设置里可以关）。
+    summary: bool,
     display: NSRect,
     voice: NSRect,
     star: NSPoint,
@@ -173,12 +167,17 @@ impl PanelRenderer for Panel {
         } else {
             0.0
         };
-        l.display = rect(10.0, top - 2.0, W_PANEL - 20.0, inner + th + bh + 14.0);
-        l.star = NSPoint::new(12.0 + 13.0 + 6.0, top + 12.0 + 4.5);
-        l.lamp = NSPoint::new(W_PANEL - 12.0 - 13.0 - 3.0, top + 12.0 + 4.5);
-        l.voice = rect(12.0 + 13.0, top + inner, vw, th);
-        l.basis_y = top + inner + th + 4.0;
-        let mut y = l.display.origin.y + l.display.size.height + 12.0;
+        l.summary = m.summary;
+        // 摘要关掉时没有状态窗：面板从 CPU 开始，上面留一点边。
+        let mut y = 4.0;
+        if l.summary {
+            l.display = rect(10.0, top - 2.0, W_PANEL - 20.0, inner + th + bh + 14.0);
+            l.star = NSPoint::new(12.0 + 13.0 + 6.0, top + 12.0 + 4.5);
+            l.lamp = NSPoint::new(W_PANEL - 12.0 - 13.0 - 3.0, top + 12.0 + 4.5);
+            l.voice = rect(12.0 + 13.0, top + inner, vw, th);
+            l.basis_y = top + inner + th + 4.0;
+            y = l.display.origin.y + l.display.size.height + 12.0;
+        }
         l.cpu = rect(0.0, y, W_PANEL, CPU_H);
         y += CPU_H;
         if ex == Some(CardId::Cpu) {
@@ -224,22 +223,18 @@ impl PanelRenderer for Panel {
         let l = &self.l;
         let hl = hair(p);
         panel_base(rect(0.0, 0.0, W_PANEL, l.h), 16.0, c);
-        // 状态窗：凹进去的显示窗
-        let d = l.display;
-        // 内层圆角 = 外层 16 − 内边距 10
-        glass(d, 6.0, c);
         let mf = font(Face::Mono, 9.5, W::Medium);
-        text(
-            "STATUS / 00",
-            &mf,
-            p.ink3,
-            l.star.x + 11.0,
-            d.origin.y + 12.0,
-        );
-        p.lamp(m.insight.level).color().setFill();
-        NSBezierPath::bezierPathWithOvalInRect(rect(l.lamp.x - 3.0, l.lamp.y - 3.0, 6.0, 6.0))
-            .fill();
-        if basis {
+        if l.summary {
+            // 状态窗：凹进去的显示窗
+            let d = l.display;
+            // 内层圆角 = 外层 16 − 内边距 10
+            glass(d, 6.0, c);
+            text("STATUS", &mf, p.ink3, l.star.x + 11.0, d.origin.y + 12.0);
+            p.lamp(m.insight.level).color().setFill();
+            NSBezierPath::bezierPathWithOvalInRect(rect(l.lamp.x - 3.0, l.lamp.y - 3.0, 6.0, 6.0))
+                .fill();
+        }
+        if basis && l.summary {
             draw_basis(
                 &m.insight.basis,
                 p.ink3,
@@ -249,7 +244,7 @@ impl PanelRenderer for Panel {
             );
         }
         let loading = super::loading(m);
-        if loading {
+        if loading && l.summary {
             skel(
                 rect(
                     l.voice.origin.x,
@@ -260,10 +255,11 @@ impl PanelRenderer for Panel {
                 p,
             );
         }
-        // CPU / 01
         let cp = l.cpu;
-        hair_bevel(0.0, cp.origin.y, W_PANEL, p);
-        tag("CPU", "01", p, PAD, cp.origin.y + 12.0, W_PANEL - PAD);
+        if l.summary {
+            hair_bevel(0.0, cp.origin.y, W_PANEL, p);
+        }
+        tag("CPU", p, PAD, cp.origin.y + 12.0);
         let dw = text_w("0", &font(Face::Mono, 40.0, W::Light)).ceil();
         text(
             "%",
@@ -340,10 +336,9 @@ impl PanelRenderer for Panel {
             detail_block(r, &detail_summary(CARD_ORDER[i], m), &m.cards[i].detail, c);
             hline(0.0, r.origin.y + r.size.height, W_PANEL, hl);
         }
-        // PROC / 08
         let f = l.foot;
         let ty = f.origin.y + 13.0;
-        let w0 = text("PROC / 08", &mf, p.ink3, PAD, ty);
+        let w0 = text("PROC", &mf, p.ink3, PAD, ty);
         let mono = font(Face::Mono, 11.0, W::Regular);
         if let Some((name, cpu, mem)) = m.procs.first() {
             let mut x = PAD + w0 + 10.0;
@@ -434,7 +429,8 @@ impl PanelRenderer for Panel {
     fn dirty(&self, a: &DashModel, b: &DashModel) -> Option<Vec<NSRect>> {
         let l = &self.l;
         let mut v = vec![];
-        if a.insight.level != b.insight.level || a.insight.basis != b.insight.basis {
+        if l.summary && (a.insight.level != b.insight.level || a.insight.basis != b.insight.basis)
+        {
             v.push(l.display);
         }
         // 只比较画出来的：这套风格不画 CPU 曲线；明细只在展开时画（D-049）。
@@ -529,8 +525,10 @@ impl PanelRenderer for Panel {
         // 摘要
         let (vf, nf) = voice_font();
         let a = insight_text(&m.insight.tokens, &vf, p.ink, &nf, p.clay);
+        ca::set_hidden(&pt.star.layer, !l.summary);
+        ca::set_hidden(&pt.voice.text, !l.summary);
         pt.star.place(l.star.x, l.star.y, p.clay);
-        let changed = pt.voice.set(&a, l.voice, m.insight.key);
+        let changed = l.summary && pt.voice.set(&a, l.voice, m.insight.key);
         if changed && animate {
             pt.star.think();
         }
@@ -725,6 +723,7 @@ impl PanelRenderer for Panel {
     fn opened(&mut self, _m: &DashModel, c: &Ctx) {
         if let Some(pt) = &self.parts
             && c.motion
+            && self.l.summary
         {
             pt.voice.stream();
             pt.star.think();
@@ -753,7 +752,7 @@ fn short(s: &str, n: usize) -> String {
 fn cell(i: usize, card: &Card, r: NSRect, c: &Ctx, active: bool) {
     let p = c.p;
     let (x, y, w) = (r.origin.x, r.origin.y, r.size.width);
-    tag(TAGS[i].0, TAGS[i].1, p, x + PAD, y + 12.0, x + w - PAD);
+    tag(TAGS[i], p, x + PAD, y + 12.0);
     if active {
         fill(rect(x + PAD, y + 25.0, 18.0, 1.5), 0.0, p.clay);
     }

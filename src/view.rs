@@ -61,6 +61,8 @@ pub struct MenuVals {
     pub lv: [Alert; 8],
     /// 整体告警（温度、热状态、内存压力、电量），不管对应的模块有没有显示在菜单栏：✻ 跟着它变色（D-055）。
     pub star: Alert,
+    /// 设置里关掉了 ✻（界面这边填；`menu_vals` 总是 false）。真正画不画见 menubar::star_shown。
+    pub hide_star: bool,
 }
 
 impl MenuVals {
@@ -261,6 +263,7 @@ pub fn menu_vals(s: &Snapshot, mods: Mods) -> MenuVals {
             .map(|v| (v.available as f64 / 1e9).round() as i64),
         lv,
         star: alert(s).max(bat_alert),
+        hide_star: false,
     }
 }
 

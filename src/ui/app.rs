@@ -56,6 +56,8 @@ struct MenuRefs {
     langs: Vec<(u8, Retained<NSMenuItem>)>,
     looks: Vec<(u8, Retained<NSMenuItem>)>,
     menu_mods: Vec<(u8, Retained<NSMenuItem>)>,
+    menu_star: Retained<NSMenuItem>,
+    summary: Retained<NSMenuItem>,
     menu_styles: Vec<(u8, Retained<NSMenuItem>)>,
     layouts: Vec<(u8, Retained<NSMenuItem>)>,
     desk_mods: Vec<(u8, Retained<NSMenuItem>)>,
@@ -220,6 +222,20 @@ define_class!(
                 return;
             }
             s.desk_mods = next;
+            self.change_settings(s);
+        }
+
+        #[unsafe(method(toggleMenuStar:))]
+        fn toggle_menu_star(&self, _sender: Option<&AnyObject>) {
+            let mut s = self.ivars().settings.get();
+            s.menu_star = !s.menu_star;
+            self.change_settings(s);
+        }
+
+        #[unsafe(method(toggleSummary:))]
+        fn toggle_summary(&self, _sender: Option<&AnyObject>) {
+            let mut s = self.ivars().settings.get();
+            s.summary = !s.summary;
             self.change_settings(s);
         }
 
@@ -513,6 +529,13 @@ impl AppDelegate {
         menu.addItem(&style_head);
         menu.addItem(&lang_head);
         menu.addItem(&look_head);
+        let summary = menu_item(
+            mtm,
+            t(l, Key::PanelSummary),
+            Some(sel!(toggleSummary:)),
+            Some(target),
+        );
+        menu.addItem(&summary);
         menu.addItem(&NSMenuItem::separatorItem(mtm));
         let mod_checks =
             |title: &str, sel: Sel| -> (Retained<NSMenuItem>, Vec<(u8, Retained<NSMenuItem>)>) {
@@ -534,8 +557,15 @@ impl AppDelegate {
         let crowded = menu_item(mtm, t(l, Key::MenuCrowded), None, None);
         crowded.setEnabled(false);
         crowded.setHidden(true);
+        let menu_star = menu_item(
+            mtm,
+            t(l, Key::MenuMark),
+            Some(sel!(toggleMenuStar:)),
+            Some(target),
+        );
         if let Some(sub) = show.submenu() {
             sub.addItem(&NSMenuItem::separatorItem(mtm));
+            sub.addItem(&menu_star);
             sub.addItem(&crowded);
         }
         let ms_opts: Vec<(u8, String)> = MenuStyle::ALL
@@ -617,6 +647,8 @@ impl AppDelegate {
             looks,
             menu_mods,
             crowded,
+            menu_star,
+            summary,
             menu_styles,
             layouts,
             desk_mods,
@@ -671,22 +703,23 @@ impl AppDelegate {
         crate::log::trace("menu bar image");
         let st = self.ivars().settings.get();
         let style = self.menu_style();
-        let w = menubar::width(style, st.menu).ceil();
+        let vals = {
+            let (v, _) = &*self.ivars().title.borrow();
+            MenuVals {
+                mods: st.menu,
+                hide_star: !st.menu_star,
+                ..v.clone()
+            }
+        };
+        // ✻ 关掉后只在告警时出现，那时项会宽出一个记号的位置。
+        let w = menubar::width(style, st.menu, menubar::star_shown(&vals)).ceil();
         if (item.length() - w).abs() > 0.1 {
             item.setLength(w);
         }
         if let Some(button) = item.button(mtm) {
             let (v, _) = &*self.ivars().title.borrow();
             let h = NSStatusBar::systemStatusBar().thickness().max(18.0);
-            let img = menubar::image(
-                style,
-                &MenuVals {
-                    mods: st.menu,
-                    ..v.clone()
-                },
-                w,
-                h,
-            );
+            let img = menubar::image(style, &vals, w, h);
             img.setTemplate(false);
             button.setImage(Some(&img));
             // 图里的字旁白读不到：把同样的内容设成无障碍标签。
@@ -863,7 +896,10 @@ impl AppDelegate {
 
         // 菜单栏项：宽度按当前风格和显示项的最宽文本固定，只在设置改变时重算。
         let item = NSStatusBar::systemStatusBar()
-            .statusItemWithLength(menubar::width(self.menu_style(), st.menu).ceil());
+            .statusItemWithLength(
+                menubar::width(self.menu_style(), st.menu, st.menu_star || st.menu.is_empty())
+                    .ceil(),
+            );
         if let Some(button) = item.button(mtm) {
             // SAFETY: 目标是 self（由 APP 单例保活），动作方法已在上面定义。
             unsafe {
@@ -892,6 +928,7 @@ impl AppDelegate {
 
         // 详情面板：毛玻璃底（跟随系统透明度）+ 当前风格的渲染视图。
         let view = PanelView::new(mtm, self.style());
+        view.set_summary(st.summary);
         view.set_opacity(st.panel_opacity);
         let (content, effect) = super::backdrop(mtm, view.bounds(), 16.0);
         content.addSubview(&view);
@@ -1155,8 +1192,14 @@ impl AppDelegate {
             }
             v.refresh_all();
         }
-        if (old.menu, old.menu_style) != (new.menu, new.menu_style) {
+        if (old.menu, old.menu_style, old.menu_star) != (new.menu, new.menu_style, new.menu_star)
+        {
             self.refresh_title();
+        }
+        if old.summary != new.summary
+            && let Some(v) = self.ivars().panel.get()
+        {
+            v.set_summary(new.summary);
         }
         if old.refresh != new.refresh {
             rt.set_refresh(new.refresh);
@@ -1214,9 +1257,11 @@ impl AppDelegate {
             }
         }
         m.crowded.setHidden(!crate::view::menu_crowded(
-            menubar::width(self.menu_style(), s.menu),
+            menubar::width(self.menu_style(), s.menu, s.menu_star || s.menu.is_empty()),
             self.right_of_notch(),
         ));
+        m.menu_star.setState(on_off(s.menu_star));
+        m.summary.setState(on_off(s.summary));
         m.panel_slider.set_value(s.panel_opacity);
         m.desk_slider.set_value(s.desk_opacity);
         m.panel_slider.set_enabled(true);

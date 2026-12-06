@@ -11,6 +11,8 @@ const K_MENU_CPU: &str = "MenuShowCPU";
 const K_MENU_TEMP: &str = "MenuShowTemp";
 const K_MENU_MODS: &str = "MenuModules";
 const K_MENU_STYLE: &str = "MenuBarStyle";
+const K_MENU_STAR: &str = "MenuBarMark";
+const K_SUMMARY: &str = "PanelSummary";
 const K_DESKTOP: &str = "DesktopEnabled";
 const K_DESK_LAYOUT: &str = "WidgetLayout";
 const K_DESK_MODS: &str = "WidgetModules";
@@ -33,6 +35,10 @@ pub struct Settings {
     pub menu: Mods,
     /// 菜单栏样式：0 上下叠放、1 图标、2 极简（ui::theme::menubar::MenuStyle）。
     pub menu_style: u8,
+    /// 菜单栏最左边的 ✻ 平时画不画（默认不画；全不选或有告警时照样出现）。
+    pub menu_star: bool,
+    /// 面板顶上的文字摘要画不画（默认不画；“来信”风格不受影响）。
+    pub summary: bool,
     pub desktop: bool,
     /// 桌面窗口排版：0 卡片、1 横条、2 竖列、3 网格（ui::theme::widget::Layout）。
     pub desk_layout: u8,
@@ -57,6 +63,8 @@ impl Default for Settings {
         Settings {
             menu: Mods::menu_default(),
             menu_style: 0,
+            menu_star: false,
+            summary: false,
             desktop: true,
             desk_layout: 0,
             desk_mods: Mods::desk_default(),
@@ -153,6 +161,8 @@ pub fn load_from(d: &NSUserDefaults) -> Settings {
     Settings {
         menu,
         menu_style: get_int(d, K_MENU_STYLE, 2, 0),
+        menu_star: get_bool(d, K_MENU_STAR, def.menu_star),
+        summary: get_bool(d, K_SUMMARY, def.summary),
         desktop: get_bool(d, K_DESKTOP, def.desktop),
         desk_layout: get_int(d, K_DESK_LAYOUT, 3, 0),
         desk_mods: get_mods(d, K_DESK_MODS).unwrap_or(def.desk_mods),
@@ -171,6 +181,8 @@ pub fn save_to(d: &NSUserDefaults, s: &Settings) {
     let int = |k: &str, v: isize| d.setInteger_forKey(v, &key(k));
     int(K_MENU_MODS, s.menu.0 as isize);
     int(K_MENU_STYLE, isize::from(s.menu_style));
+    d.setBool_forKey(s.menu_star, &key(K_MENU_STAR));
+    d.setBool_forKey(s.summary, &key(K_SUMMARY));
     d.setBool_forKey(s.desktop, &key(K_DESKTOP));
     int(K_DESK_LAYOUT, isize::from(s.desk_layout));
     int(K_DESK_MODS, s.desk_mods.0 as isize);
@@ -226,6 +238,8 @@ mod tests {
         let s = Settings {
             menu: Mods(0xFFFF),
             menu_style: 7,
+            menu_star: true,
+            summary: true,
             desktop: false,
             desk_layout: 9,
             desk_mods: Mods::NONE,
@@ -268,6 +282,8 @@ mod tests {
         let s = Settings {
             menu: Mods::of(&[Module::Gpu, Module::Net]),
             menu_style: 1,
+            menu_star: true,
+            summary: true,
             desktop: false,
             desk_layout: 3,
             desk_mods: Mods::of(&[Module::Disk]),

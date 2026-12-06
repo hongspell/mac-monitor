@@ -47,6 +47,8 @@ pub struct Ivars {
     backing: RefCell<super::Backing>,
     /// “保持亮屏”是否开着（动作条上那个按钮的状态）；换模型时写进模型。
     awake: Cell<bool>,
+    /// 顶上的文字摘要画不画（设置）；换模型时写进模型。
+    summary: Cell<bool>,
 }
 
 define_class!(
@@ -213,6 +215,7 @@ impl PanelView {
             underlay: RefCell::new(None),
             backing: RefCell::new(super::Backing::new()),
             awake: Cell::new(false),
+            summary: Cell::new(true),
         });
         // SAFETY: NSView 的 initWithFrame: 签名正确。
         let v: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: frame] };
@@ -398,6 +401,7 @@ impl PanelView {
     /// 换模型；返回新高度（变了才需要调整面板窗口）。
     pub fn set_model(&self, mut m: DashModel) -> Option<f64> {
         m.awake = self.ivars().awake.get();
+        m.summary = self.ivars().summary.get();
         let old_h = self.ivars().height.get();
         let old = self.ivars().model.replace(m);
         let lang_changed = old.lang != self.ivars().model.borrow().lang;
@@ -449,6 +453,18 @@ impl PanelView {
             .borrow_mut()
             .mark([self.ivars().renderer.borrow().action_bar()]);
         self.setNeedsDisplay(true);
+    }
+
+    /// 文字摘要的开关变了：重新排版（面板高度跟着变）。
+    pub fn set_summary(&self, on: bool) {
+        if self.ivars().summary.replace(on) == on {
+            return;
+        }
+        self.ivars().model.borrow_mut().summary = on;
+        if !on {
+            self.ivars().basis.set(false);
+        }
+        self.relayout();
     }
 
     pub fn height(&self) -> f64 {

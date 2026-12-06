@@ -195,6 +195,12 @@ pub fn run(
                 out.push(path);
                 // 展开“内存”（只出深色）
                 if pc == "dark" {
+                    // 默认设置：不画文字摘要。
+                    v.set_summary(false);
+                    let path = dir.join(format!("{}-panel-{pc}-{lc}-plain.png", style.name()));
+                    render_view(&v, v.width(), v.height(), 16.0, pal, &path)?;
+                    out.push(path);
+                    v.set_summary(true);
                     v.set_expanded(Some(CardId::Memory));
                     let path = dir.join(format!("{}-panel-{pc}-{lc}-expanded.png", style.name()));
                     render_view(&v, v.width(), v.height(), 16.0, pal, &path)?;
@@ -302,11 +308,16 @@ fn menubar_previews(
             Mods::of(&[Module::Cpu, Module::Mem, Module::Temp, Module::Net]),
         ),
         ("all", Mods(0xFF)),
+        // 默认设置：不画 ✻。
+        ("plain", Mods::menu_default()),
     ];
     for (name, mods) in sets {
-        let v = crate::view::menu_vals(snap, mods);
+        let v = crate::view::MenuVals {
+            hide_star: name == "plain",
+            ..crate::view::menu_vals(snap, mods)
+        };
         for style in MenuStyle::ALL {
-            let w = menubar::width(style, mods).ceil();
+            let w = menubar::width(style, mods, menubar::star_shown(&v)).ceil();
             for dark in [true, false] {
                 let rep = make_rep(NSSize::new(w * SCALE, h * SCALE)).ok_or("建位图失败")?;
                 rep.setSize(NSSize::new(w, h));

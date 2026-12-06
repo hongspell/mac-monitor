@@ -12,6 +12,9 @@ All notable changes to this project are documented here. The format follows [Kee
   - **System Tools** — opens Activity Monitor, Disk Utility or System Information.
 
 ### Changed
+- Panel: the smart summary at the top is hidden by default; *Panel Summary Text* in the menu brings it back (the Correspondence style always has it).
+- Menu bar: the ✻ mark is hidden by default; *Menu Bar Shows → ✻ Mark* brings it back. While hidden it still appears, coloured, during an alert, and when no module is selected.
+- Instrument style: the serial numbers beside the card titles (`/ 00` … `/ 08`) are gone.
 - The "read-only" promise is now "no lasting changes to the system": Keep Screen On is the one thing that affects system behaviour, and only while it is switched on.
 
 ## [0.3.0] — 2026-12-02

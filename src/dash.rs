@@ -137,6 +137,9 @@ pub struct DashModel {
     pub uptime: String,
     /// “保持亮屏”是否开着。界面线程的状态，不来自采集：`dash` 总是填 false，面板宿主视图换模型时补上。
     pub awake: bool,
+    /// 面板顶上画不画文字摘要。也是界面这边的设置：`dash` 总是填 true，宿主视图换模型时按设置改。
+    /// “来信”风格整篇就是这段文字，不看这个开关。
+    pub summary: bool,
 }
 
 impl DashModel {
@@ -640,6 +643,7 @@ pub fn dash(s: &Snapshot, l: Lang) -> DashModel {
             .map(|u| tf(l, Key::UptimeMenuFmt, &[&crate::view::uptime_text(u, l)]))
             .unwrap_or_default(),
         awake: false,
+        summary: true,
     }
 }
 

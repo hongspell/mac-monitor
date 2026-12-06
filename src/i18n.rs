@@ -135,6 +135,8 @@ keys! {
     BusiestFmt => "{} 用得最多：{} CPU，{} 内存。", "{} is busiest: {} CPU, {}.";
     MenuShow => "菜单栏显示", "Menu Bar Shows";
     OpacityDefault => "默认", "Default";
+    MenuMark => "✻ 标记", "✻ Mark";
+    PanelSummary => "面板文字摘要", "Panel Summary Text";
     MenuCrowded => "项目较多，刘海屏上可能被系统隐藏", "Many items: may be hidden beside the notch";
     ItemTip => "点击看详情，右键打开设置", "Click for details, right-click for settings";
     AppName => "Mac 监视器", "Mac Monitor";
