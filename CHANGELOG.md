@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.4.0] — 2026-12-06
+
 ### Added
 - Actions in a bar at the bottom of the panel (all three styles) and at the top of the menu:
   - **Uptime** — time since boot; also a row in the CPU card's details.
