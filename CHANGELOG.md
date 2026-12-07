@@ -129,6 +129,8 @@ First public release. Developed and measured on a MacBook Air M4 (macOS 27.2.1).
 ### Known issues
 - Panel-open memory peak 29–34 MB exceeds the 30 MB budget; panel-closed CPU sits at the 0.5% budget. WindowServer/GPU cost on a lit screen is unverified. See the README.
 
+[0.4.0]: https://github.com/hongspell/mac-monitor/releases/tag/v0.4.0
+[0.3.0]: https://github.com/hongspell/mac-monitor/releases/tag/v0.3.0
 [0.2.1]: https://github.com/hongspell/mac-monitor/releases/tag/v0.2.1
 [0.2.0]: https://github.com/hongspell/mac-monitor/releases/tag/v0.2.0
 [0.1.1]: https://github.com/hongspell/mac-monitor/releases/tag/v0.1.1
