@@ -197,12 +197,6 @@ keys! {
     ToolInfo => "系统信息", "System Information";
     ToolBattery => "电池设置…", "Battery Settings…";
     LowPower => "低电量模式", "Low Power Mode";
-    LowPowerSetupTitle => "先创建一个快捷指令", "Create a shortcut first";
-    LowPowerSetupBody => "切换低电量模式要通过系统的“快捷指令”。只需做一次：\n\n1. 打开“快捷指令”，新建一个快捷指令。\n2. 添加动作“设定低电量模式”，把“打开”改成“切换”。\n3. 把快捷指令命名为：{}\n\n之后再点这个菜单项就会直接切换。", "Low Power Mode is switched through the Shortcuts app. Do this once:\n\n1. Open Shortcuts and create a new shortcut.\n2. Add the action “Set Low Power Mode” and change “Turn” to “Toggle”.\n3. Name the shortcut: {}\n\nAfter that this menu item switches it directly.";
-    LowPowerFailTitle => "没能切换低电量模式", "Could not switch Low Power Mode";
-    LowPowerFailBody => "快捷指令“{}”运行失败。请在“快捷指令”里打开它，确认里面是“设定低电量模式”动作并能单独运行。", "The shortcut “{}” failed. Open it in Shortcuts and check that it contains “Set Low Power Mode” and runs on its own.";
-    OpenShortcuts => "打开快捷指令", "Open Shortcuts";
-    Cancel => "取消", "Cancel";
     On => "开", "On";
     Off => "关", "Off";
     ActAwake => "保持亮屏", "Awake";

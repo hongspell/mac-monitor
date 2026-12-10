@@ -4,6 +4,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Removed
+- **Low Power Mode** menu item. It could only switch the setting through a shortcut the user had to create by hand, and macOS offers no way for an unprivileged app to switch it directly. The battery card still shows whether Low Power Mode is on, and *System Tools → Battery Settings…* opens the page where it is changed.
+
 ## [0.5.0] — 2026-12-10
 
 ### Added

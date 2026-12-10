@@ -30,7 +30,7 @@ A lightweight system monitor for Apple Silicon Macs — a menu bar readout, a de
 ## Privacy
 
 - **No network access, no telemetry**, no update checks.
-- **No lasting changes to the system**: it only reads. The single exception is *Keep Screen On*, a standard power assertion (the same kind `caffeinate -d` takes) that exists only while the app runs — it is off at every launch, and ends when you turn it off, when its time is up, when the screen locks or the Mac sleeps, or when the app quits. *Low Power Mode* in the menu is the one lasting change the app can make, and only when you click it: it runs a shortcut you create yourself (see Settings below), never on its own.
+- **No lasting changes to the system**: it only reads. The single exception is *Keep Screen On*, a standard power assertion (the same kind `caffeinate -d` takes) that exists only while the app runs — it is off at every launch, and ends when you turn it off, when its time is up, when the screen locks or the Mac sleeps, or when the app quits.
 - **No sudo, no privileged helper, no privacy permissions** (no Screen Recording, Accessibility, Full Disk Access…).
 - History lives only in memory; nothing is written to disk except settings (`NSUserDefaults`, domain `local.macmonitor`) and a small rate-limited log in `~/Library/Logs/mac-monitor/`.
 
@@ -78,8 +78,7 @@ The bar at the bottom of the panel, and the top of the same menu, hold actions r
 | Uptime | time since boot (also in the CPU card's details) |
 | Keep Screen On | Off · 30 min · 1 h · 2 h · Until Turned Off — stops the display sleeping from inactivity; not saved, and switched off automatically on lock or sleep. Closing the lid still sleeps the Mac |
 | Clean Screen | covers every display in black so dust and smudges show; any key or click exits |
-| Low Power Mode | switches the system's Low Power Mode by running a shortcut named `MacMonitor Low Power`. Create it once in the Shortcuts app: one action, *Set Low Power Mode*, set to *Toggle*. Without it the menu item explains these steps. No password or permission is involved |
-| System Tools | opens Activity Monitor, Disk Utility, System Information or the Battery page of System Settings (the charge limit is changed there) |
+| System Tools | opens Activity Monitor, Disk Utility, System Information or the Battery page of System Settings (charge limit and Low Power Mode are changed there; the app only reads them) |
 
 A hidden setting chooses how the data areas' glass is rendered: `defaults write local.macmonitor Material A|B|C|D` (A is the default).
 

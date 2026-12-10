@@ -48,7 +48,6 @@ Collection pauses on display sleep, screen lock, user switch and system sleep (t
 | `MACMON_OPEN_PANEL=1` | open the panel after launch in normal (non-measurement) mode, for scripted checks of the close logic |
 | `MACMON_OPEN_MENU=N` | pop up the settings menu N times after launch (for screenshots of menu contents) |
 | `MACMON_KEEP_AWAKE=<tag>` | switch Keep Screen On to that choice 1.5 s after launch (0 off, 1–3 timed, 4 until turned off); check with `pmset -g assertions` |
-| `MACMON_LOW_POWER=1` | run the Low Power Mode toggle 1.5 s after launch (switches the real setting, or shows the setup alert) |
 | `MACMON_CLEAN_SCREEN=<s>` | enter Clean Screen 2 s after launch and leave it after that many seconds |
 | `MACMON_SLIDER_CHECK=<png>` | drive the opacity slider's mouse handlers in an off-screen window (including a lost mouse-up), trace each step and render it to a PNG |
 | `MACMON_STYLE_CYCLE=<n>` | switch style every 2 s, n times (memory checks) |
