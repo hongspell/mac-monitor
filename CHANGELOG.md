@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.5.1] — 2026-12-10
+
 ### Removed
 - **Low Power Mode** menu item. It could only switch the setting through a shortcut the user had to create by hand, and macOS offers no way for an unprivileged app to switch it directly. The battery card still shows whether Low Power Mode is on, and *System Tools → Battery Settings…* opens the page where it is changed.
 
@@ -134,6 +136,7 @@ First public release. Developed and measured on a MacBook Air M4 (macOS 27.2.1).
 ### Known issues
 - Panel-open memory peak 29–34 MB exceeds the 30 MB budget; panel-closed CPU sits at the 0.5% budget. WindowServer/GPU cost on a lit screen is unverified. See the README.
 
+[0.5.1]: https://github.com/hongspell/mac-monitor/releases/tag/v0.5.1
 [0.5.0]: https://github.com/hongspell/mac-monitor/releases/tag/v0.5.0
 [0.4.0]: https://github.com/hongspell/mac-monitor/releases/tag/v0.4.0
 [0.3.0]: https://github.com/hongspell/mac-monitor/releases/tag/v0.3.0
