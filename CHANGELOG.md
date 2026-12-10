@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.5.0] — 2026-12-10
+
 ### Added
 - Menu bar battery: a bolt after the percentage while charging, a plug while on power but not charging (full, or held at the charge limit).
 - **Low Power Mode** in the menu: shows the current state and switches it by running a shortcut you create once (`MacMonitor Low Power`, one *Set Low Power Mode → Toggle* action); the menu item explains the setup when the shortcut is missing. The battery card details show the state too.
@@ -129,6 +131,7 @@ First public release. Developed and measured on a MacBook Air M4 (macOS 27.2.1).
 ### Known issues
 - Panel-open memory peak 29–34 MB exceeds the 30 MB budget; panel-closed CPU sits at the 0.5% budget. WindowServer/GPU cost on a lit screen is unverified. See the README.
 
+[0.5.0]: https://github.com/hongspell/mac-monitor/releases/tag/v0.5.0
 [0.4.0]: https://github.com/hongspell/mac-monitor/releases/tag/v0.4.0
 [0.3.0]: https://github.com/hongspell/mac-monitor/releases/tag/v0.3.0
 [0.2.1]: https://github.com/hongspell/mac-monitor/releases/tag/v0.2.1
