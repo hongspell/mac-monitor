@@ -73,10 +73,42 @@ struct MenuRefs {
     /// “已开机 …”那一行（不可点），每次弹出菜单前更新。
     uptime: Retained<NSMenuItem>,
     awake_head: Retained<NSMenuItem>,
+    low_power: Retained<NSMenuItem>,
     awake: Vec<(u8, Retained<NSMenuItem>)>,
 }
 
 /// “系统工具”子菜单里的应用（按标签）：系统自带，但平时藏在“其他”文件夹里不好找。
+/// 切换低电量模式用的快捷指令的名字（用户自己建，里面只有“设定低电量模式 → 切换”一个动作）。
+/// 低电量模式是持久的系统设置，改它的公开办法要 root；系统的快捷指令不用（D-062）。
+const LOW_POWER_SHORTCUT: &str = "MacMonitor Low Power";
+const SHORTCUTS_CLI: &str = "/usr/bin/shortcuts";
+
+/// 运行那个快捷指令（在后台线程调用，会等它跑完）。`Ok(false)` = 还没有这个快捷指令。
+fn run_low_power_shortcut() -> Result<bool, String> {
+    use std::process::{Command, Stdio};
+    let list = Command::new(SHORTCUTS_CLI)
+        .arg("list")
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| e.to_string())?;
+    let found = String::from_utf8_lossy(&list.stdout)
+        .lines()
+        .any(|l| l.trim() == LOW_POWER_SHORTCUT);
+    if !found {
+        return Ok(false);
+    }
+    let run = Command::new(SHORTCUTS_CLI)
+        .args(["run", LOW_POWER_SHORTCUT])
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| e.to_string())?;
+    if run.status.success() {
+        Ok(true)
+    } else {
+        Err(String::from_utf8_lossy(&run.stderr).trim().to_string())
+    }
+}
+
 const TOOLS: [(Key, &str); 4] = [
     (Key::ToolActivity, "com.apple.ActivityMonitor"),
     (Key::ToolDisk, "com.apple.DiskUtility"),
@@ -123,6 +155,8 @@ pub struct Ivars {
     awake_choice: Cell<u8>,
     /// 每次改选项加一：到时自动关闭的定时回调只在代数没变时生效。
     awake_gen: Cell<u64>,
+    /// 切换低电量模式的快捷指令正在跑（防连点）。
+    low_power_busy: Cell<bool>,
     /// “清洁屏幕”盖在每块屏上的黑窗口；空 = 没在清洁。
     clean: RefCell<Vec<Retained<NSWindow>>>,
     clean_monitor: RefCell<Option<Retained<AnyObject>>>,
@@ -331,6 +365,11 @@ define_class!(
             self.start_clean();
         }
 
+        #[unsafe(method(toggleLowPower:))]
+        fn toggle_low_power_action(&self, _sender: Option<&AnyObject>) {
+            self.toggle_low_power();
+        }
+
         #[unsafe(method(openTool:))]
         fn open_tool(&self, sender: Option<&AnyObject>) {
             if let Some(i) = sender.and_then(|s| s.downcast_ref::<NSMenuItem>()) {
@@ -441,6 +480,7 @@ impl AppDelegate {
             awake: RefCell::new(None),
             awake_choice: Cell::new(0),
             awake_gen: Cell::new(0),
+            low_power_busy: Cell::new(false),
             clean: RefCell::new(Vec::new()),
             clean_monitor: RefCell::new(None),
         });
@@ -527,6 +567,13 @@ impl AppDelegate {
             Some(sel!(cleanScreen:)),
             Some(target),
         ));
+        let low_power = menu_item(
+            mtm,
+            t(l, Key::LowPower),
+            Some(sel!(toggleLowPower:)),
+            Some(target),
+        );
+        menu.addItem(&low_power);
         let tool_opts: Vec<(u8, String)> = TOOLS
             .iter()
             .zip(0u8..)
@@ -671,6 +718,7 @@ impl AppDelegate {
             uptime,
             awake_head,
             awake,
+            low_power,
         });
         self.refresh_menu_state();
     }
@@ -1311,6 +1359,62 @@ impl AppDelegate {
         );
         m.uptime
             .setTitle(&NSString::from_str(&tf(l, Key::UptimeMenuFmt, &[&text])));
+        // 低电量模式可能在别处被改（系统设置、控制中心），每次弹菜单前读一次。
+        m.low_power
+            .setState(on_off(NSProcessInfo::processInfo().isLowPowerModeEnabled()));
+    }
+
+    /// 切换低电量模式：在后台线程跑用户建的那个快捷指令；没有就说明怎么建，失败就说明原因。
+    /// 结果不用回写：菜单每次弹出前读系统的状态，电池卡片跟着下一次采样变。
+    fn toggle_low_power(&self) {
+        if self.ivars().low_power_busy.replace(true) {
+            return;
+        }
+        std::thread::spawn(|| {
+            let r = run_low_power_shortcut();
+            dispatch2::DispatchQueue::main().exec_async(move || {
+                APP.with(|a| {
+                    if let Some(d) = a.get() {
+                        d.ivars().low_power_busy.set(false);
+                        match r {
+                            Ok(true) => crate::log::trace("low power mode toggled"),
+                            Ok(false) => d.low_power_alert(true, ""),
+                            Err(e) => d.low_power_alert(false, &e),
+                        }
+                    }
+                });
+            });
+        });
+    }
+
+    /// `setup`：还没有快捷指令，说明怎么建；否则是运行失败。两种都给一个“打开快捷指令”的按钮。
+    fn low_power_alert(&self, setup: bool, err: &str) {
+        let mtm = self.mtm();
+        let l = self.lang();
+        if !err.is_empty() {
+            crate::log::error("low power", err);
+        }
+        let (title, body) = if setup {
+            (Key::LowPowerSetupTitle, Key::LowPowerSetupBody)
+        } else {
+            (Key::LowPowerFailTitle, Key::LowPowerFailBody)
+        };
+        let alert = objc2_app_kit::NSAlert::new(mtm);
+        alert.setMessageText(&NSString::from_str(t(l, title)));
+        alert.setInformativeText(&NSString::from_str(&tf(l, body, &[LOW_POWER_SHORTCUT])));
+        alert.addButtonWithTitle(&NSString::from_str(t(l, Key::OpenShortcuts)));
+        alert.addButtonWithTitle(&NSString::from_str(t(l, Key::Cancel)));
+        // 菜单栏应用平时不在前台，不激活的话提示框会被别的窗口盖住。
+        #[allow(deprecated)]
+        NSApplication::sharedApplication(mtm).activateIgnoringOtherApps(true);
+        if alert.runModal() == objc2_app_kit::NSAlertFirstButtonReturn {
+            let ws = NSWorkspace::sharedWorkspace();
+            if let Some(url) =
+                ws.URLForApplicationWithBundleIdentifier(ns_string!("com.apple.shortcuts"))
+            {
+                ws.openURL(&url);
+            }
+        }
     }
 
     /// 保持亮屏：按 `tag`（view::AWAKE_CHOICES）开、关或换时长。有时限的到点自动关。
@@ -1998,6 +2102,9 @@ pub fn run(runtime_factory: impl FnOnce() -> Runtime, open_panel: bool, force_de
         let num = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<u64>().ok());
         if let Some(tag) = num("MACMON_KEEP_AWAKE") {
             later(1500, move |d| d.set_awake(u8::try_from(tag).unwrap_or(0)));
+        }
+        if num("MACMON_LOW_POWER").is_some() {
+            later(1500, |d| d.toggle_low_power());
         }
         if let Some(secs) = num("MACMON_CLEAN_SCREEN") {
             later(2000, |d| d.start_clean());

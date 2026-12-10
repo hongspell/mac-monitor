@@ -6,7 +6,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 - Menu bar battery: a bolt after the percentage while charging, a plug while on power but not charging (full, or held at the charge limit).
-- Battery card details show whether Low Power Mode is on. *System Tools → Battery Settings…* opens the Battery page of System Settings.
+- **Low Power Mode** in the menu: shows the current state and switches it by running a shortcut you create once (`MacMonitor Low Power`, one *Set Low Power Mode → Toggle* action); the menu item explains the setup when the shortcut is missing. The battery card details show the state too.
+- *System Tools → Battery Settings…* opens the Battery page of System Settings.
 - Values change colour when a resource is tight: CPU usage, memory use and disk use turn amber at 90 % and brick red at 95 % (menu bar and panel). Memory still also follows the system's pressure level, CPU the temperature.
 
 ### Changed
