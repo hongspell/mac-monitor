@@ -14,6 +14,10 @@ All notable changes to this project are documented here. The format follows [Kee
 - Menu bar disk reads as used % instead of free GB, the same number as the Storage card.
 - Menu bar text is larger and the items sit further apart in all three styles.
 
+### Fixed
+- CPU: no more one-off spikes (90 %+ on an idle machine) right after opening the panel, switching Spaces or changing a setting. Those events trigger an immediate sample; when it landed a few milliseconds after the previous one, usage was computed over a window too short to mean anything. A sample now needs at least 0.7 s since the last one; otherwise the previous value stays.
+- Menu bar and panel no longer disagree while the panel is open: the menu bar now changes in the same round as the panel, with the exact same value (the ±2 deadband and the 2-second minimum gap only apply while the panel is closed).
+
 ## [0.4.0] — 2026-12-06
 
 ### Added

@@ -44,6 +44,7 @@ Collection pauses on display sleep, screen lock, user switch and system sleep (t
 | `MACMON_NO_FADE=1` | disable the desktop widget's update animations |
 | `MACMON_FULL_REDRAW=1` | invalidate the whole view on every update (comparison for partial redraws) |
 | `MACMON_MENU_DEADBAND=0` | update the menu bar image on any change (comparison for the ±2 deadband) |
+| `MACMON_CPU_MIN_WINDOW=0` | compute CPU usage over any window, however short (comparison for the 0.7 s minimum) |
 | `MACMON_OPEN_PANEL=1` | open the panel after launch in normal (non-measurement) mode, for scripted checks of the close logic |
 | `MACMON_OPEN_MENU=N` | pop up the settings menu N times after launch (for screenshots of menu contents) |
 | `MACMON_KEEP_AWAKE=<tag>` | switch Keep Screen On to that choice 1.5 s after launch (0 off, 1–3 timed, 4 until turned off); check with `pmset -g assertions` |

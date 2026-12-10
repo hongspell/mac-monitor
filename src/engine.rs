@@ -12,7 +12,7 @@ use crate::dash::{self, DashModel, DeskModel};
 use crate::log;
 use crate::modules::Mods;
 use crate::sampler::battery::BatteryCollector;
-use crate::sampler::cpu::CpuCollector;
+use crate::sampler::cpu::{CpuCollector, CpuSample};
 use crate::sampler::disk::DiskCollector;
 use crate::sampler::diskio::DiskIoCollector;
 use crate::sampler::gpu::GpuCollector;
@@ -326,19 +326,20 @@ impl Engine {
         let mut baseline = false;
         match job {
             Job::Cpu => {
-                let r = self.cpu.sample();
-                if let Ok(Some(c)) = &r {
-                    self.snap
-                        .history
-                        .cpu
-                        .push_at(Instant::now(), c.total as f32);
-                }
-                match r {
-                    Ok(Some(c)) => self.snap.cpu = Some(c),
-                    Ok(None) => {
+                match self.cpu.sample() {
+                    Ok(CpuSample::Value(c)) => {
+                        self.snap
+                            .history
+                            .cpu
+                            .push_at(Instant::now(), c.total as f32);
+                        self.snap.cpu = Some(c);
+                    }
+                    Ok(CpuSample::Baseline) => {
                         crate::log::trace("cpu: 只建立基线，本轮不出差值");
                         baseline = true;
                     }
+                    // 事件触发的立即采样离上一次太近：不出新值，显示的还是上一个。
+                    Ok(CpuSample::TooSoon) => {}
                     Err(e) => {
                         self.snap.cpu = None;
                         return Err(e);
@@ -511,7 +512,10 @@ impl Engine {
             view::alert(&self.snap),
         );
         // 和已经发出去（显示着）的值比，超出死区才算变（D-050）。
-        let band = menu_deadband();
+        // 面板开着时两处的数上下挨着：不用死区、不限最小间隔，菜单栏和面板在同一轮换成同一个样本。
+        // （死区省的是面板关闭时的开销；面板开着本来就每 2 秒重画一次。）
+        let open = self.mode.panel_open;
+        let band = if open { 0 } else { menu_deadband() };
         let changed = self
             .last_menu
             .as_ref()
@@ -520,7 +524,7 @@ impl Engine {
             let too_soon = self
                 .last_menu
                 .as_ref()
-                .is_some_and(|(_, at)| now.duration_since(*at) < MENU_MIN_GAP);
+                .is_some_and(|(_, at)| !open && now.duration_since(*at) < MENU_MIN_GAP);
             if too_soon {
                 self.pending_menu = true;
             } else if changed {

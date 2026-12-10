@@ -1,5 +1,7 @@
 //! CPU 使用率：两次 tick 计数的差。核类型来自 IORegistry，读不到再用 sysctl perflevel。
 
+use std::time::{Duration, Instant};
+
 use serde::Serialize;
 
 use crate::ffi::iokit;
@@ -146,8 +148,36 @@ fn kinds_from_sysctl(ncpu: usize) -> Option<Vec<CoreKind>> {
     )
 }
 
+/// 求差的最短时间窗。计数每核每秒只走 100 格，窗口太短时既量化得粗，又只截到一瞬间：
+/// 打开面板、切换空间这类事件本身就是一阵突发负载，事件触发的立即采样正好落在上面，
+/// 0.1 秒的窗口能读出 90% 以上，而同一时刻 2 秒窗口只有十几。不足这个时长就不出新值，
+/// 基线留着不动，下一次的窗口从原基线算起。比刚建基线后的补采间隔（0.8 秒，D-044）略短。
+pub const MIN_WINDOW: Duration = Duration::from_millis(700);
+
+/// MACMON_CPU_MIN_WINDOW=0 关掉最短时间窗（测量对照）。
+fn min_window() -> Duration {
+    static V: std::sync::OnceLock<Duration> = std::sync::OnceLock::new();
+    *V.get_or_init(|| {
+        if std::env::var("MACMON_CPU_MIN_WINDOW").is_ok_and(|v| v == "0") {
+            Duration::ZERO
+        } else {
+            MIN_WINDOW
+        }
+    })
+}
+
+/// 一次采样的结果。
+#[derive(Debug, Clone, PartialEq)]
+pub enum CpuSample {
+    Value(CpuSnap),
+    /// 只建立了基线（第一次、唤醒后、计数倒退）。
+    Baseline,
+    /// 离基线太近，没有出新值；上一个值继续有效。
+    TooSoon,
+}
+
 pub struct CpuCollector {
-    prev: Option<Vec<CoreTicks>>,
+    prev: Option<(Instant, Vec<CoreTicks>)>,
     kinds: Vec<CoreKind>,
 }
 
@@ -165,20 +195,32 @@ impl CpuCollector {
         self.prev = None;
     }
 
-    /// Ok(None) 表示这次只建立了基线。
-    pub fn sample(&mut self) -> Result<Option<CpuSnap>, String> {
+    pub fn sample(&mut self) -> Result<CpuSample, String> {
+        let now = Instant::now();
+        if let Some((at, _)) = &self.prev
+            && now.duration_since(*at) < min_window()
+        {
+            return Ok(CpuSample::TooSoon);
+        }
         let cur = mach::cpu_ticks().ok_or("host_processor_info 失败")?;
-        let prev = self.prev.replace(cur.clone());
-        let Some(prev) = prev else { return Ok(None) };
+        let prev = self.prev.replace((now, cur.clone()));
+        let Some((at, prev)) = prev else {
+            return Ok(CpuSample::Baseline);
+        };
         let Some(cores) = usage(&prev, &cur) else {
-            return Ok(None);
+            return Ok(CpuSample::Baseline);
         };
         if self.kinds.len() != cores.len() {
             self.kinds = vec![CoreKind::Unknown; cores.len()];
         }
         let mut snap = summarize(cores, &self.kinds, mach::load_average());
         snap.uptime = crate::ffi::sysctl::uptime_secs();
-        Ok(Some(snap))
+        crate::log::trace(&format!(
+            "cpu: window {} ms total {:.1}%",
+            now.duration_since(at).as_millis(),
+            snap.total
+        ));
+        Ok(CpuSample::Value(snap))
     }
 }
 
@@ -258,6 +300,18 @@ mod tests {
         );
         assert_eq!(kinds_from_registry(&[(9, b'P')], 4), None, "编号越界");
         assert_eq!(kinds_from_registry(&[], 4), None);
+    }
+
+    #[test]
+    fn second_sample_right_after_baseline_is_too_soon() {
+        let mut c = CpuCollector::new();
+        assert_eq!(c.sample(), Ok(CpuSample::Baseline));
+        // 紧接着再采：窗口只有几微秒，不出值，基线也不动。
+        let at = c.prev.as_ref().map(|(t, _)| *t);
+        assert_eq!(c.sample(), Ok(CpuSample::TooSoon));
+        assert_eq!(c.prev.as_ref().map(|(t, _)| *t), at);
+        c.reset();
+        assert_eq!(c.sample(), Ok(CpuSample::Baseline));
     }
 
     #[test]
