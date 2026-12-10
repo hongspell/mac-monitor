@@ -77,10 +77,15 @@ struct MenuRefs {
 }
 
 /// “系统工具”子菜单里的应用（按标签）：系统自带，但平时藏在“其他”文件夹里不好找。
-const TOOLS: [(Key, &str); 3] = [
+const TOOLS: [(Key, &str); 4] = [
     (Key::ToolActivity, "com.apple.ActivityMonitor"),
     (Key::ToolDisk, "com.apple.DiskUtility"),
     (Key::ToolInfo, "com.apple.SystemProfiler"),
+    // 不是应用：系统设置的“电池”页（充电上限、低电量模式都在那里改，本应用只读）。
+    (
+        Key::ToolBattery,
+        "x-apple.systempreferences:com.apple.Battery-Settings.extension",
+    ),
 ];
 
 pub struct Ivars {
@@ -382,9 +387,13 @@ fn menu_item(
 fn open_tool_at(i: usize) {
     let Some((_, id)) = TOOLS.get(i) else { return };
     let ws = NSWorkspace::sharedWorkspace();
-    let opened = ws
-        .URLForApplicationWithBundleIdentifier(&NSString::from_str(id))
-        .is_some_and(|url| ws.openURL(&url));
+    // 带冒号的是网址（系统设置的某一页），其余是应用的 bundle id。
+    let url = if id.contains(':') {
+        objc2_foundation::NSURL::URLWithString(&NSString::from_str(id))
+    } else {
+        ws.URLForApplicationWithBundleIdentifier(&NSString::from_str(id))
+    };
+    let opened = url.is_some_and(|url| ws.openURL(&url));
     if !opened {
         crate::log::error("tools", &format!("打不开 {id}"));
     }
@@ -895,11 +904,14 @@ impl AppDelegate {
         self.ivars().runtime.set_lang(self.lang());
 
         // 菜单栏项：宽度按当前风格和显示项的最宽文本固定，只在设置改变时重算。
-        let item = NSStatusBar::systemStatusBar()
-            .statusItemWithLength(
-                menubar::width(self.menu_style(), st.menu, st.menu_star || st.menu.is_empty())
-                    .ceil(),
-            );
+        let item = NSStatusBar::systemStatusBar().statusItemWithLength(
+            menubar::width(
+                self.menu_style(),
+                st.menu,
+                st.menu_star || st.menu.is_empty(),
+            )
+            .ceil(),
+        );
         if let Some(button) = item.button(mtm) {
             // SAFETY: 目标是 self（由 APP 单例保活），动作方法已在上面定义。
             unsafe {
@@ -1192,8 +1204,7 @@ impl AppDelegate {
             }
             v.refresh_all();
         }
-        if (old.menu, old.menu_style, old.menu_star) != (new.menu, new.menu_style, new.menu_star)
-        {
+        if (old.menu, old.menu_style, old.menu_star) != (new.menu, new.menu_style, new.menu_star) {
             self.refresh_title();
         }
         if old.summary != new.summary
@@ -1294,8 +1305,10 @@ impl AppDelegate {
         let items = self.ivars().items.borrow();
         let Some(m) = items.as_ref() else { return };
         let l = self.lang();
-        let text = crate::ffi::sysctl::uptime_secs()
-            .map_or_else(|| crate::format::DASH.to_string(), |s| crate::view::uptime_text(s, l));
+        let text = crate::ffi::sysctl::uptime_secs().map_or_else(
+            || crate::format::DASH.to_string(),
+            |s| crate::view::uptime_text(s, l),
+        );
         m.uptime
             .setTitle(&NSString::from_str(&tf(l, Key::UptimeMenuFmt, &[&text])));
     }

@@ -311,9 +311,43 @@ fn menubar_previews(
         // 默认设置：不画 ✻。
         ("plain", Mods::menu_default()),
     ];
+    // 用户常用的六项（默认设置，不画 ✻）：平时接着电源没在充；紧张时磁盘和 CPU 变色、在充电。
+    let six = Mods::of(&[
+        Module::Cpu,
+        Module::Mem,
+        Module::Temp,
+        Module::Gpu,
+        Module::Bat,
+        Module::Disk,
+    ]);
+    let sets = sets.into_iter().chain([("six", six), ("six-tight", six)]);
+    let mut plugged = snap.clone();
+    if let Some(b) = plugged.battery.as_mut() {
+        b.state = crate::sampler::battery::ChargeState::OnAc;
+        b.percent = 90.0;
+    }
+    let mut tight = plugged.clone();
+    if let Some(b) = tight.battery.as_mut() {
+        b.state = crate::sampler::battery::ChargeState::Charging;
+    }
+    if let Some(c) = tight.cpu.as_mut() {
+        c.total = 97.0;
+    }
+    if let Some(m) = tight.memory.as_mut() {
+        m.used = m.total / 100 * 92;
+    }
+    if let Some(vol) = tight.volumes.as_mut().and_then(|v| v.first_mut()) {
+        vol.used = vol.total / 100 * 96;
+        vol.available = vol.total - vol.used;
+    }
     for (name, mods) in sets {
+        let snap = match name {
+            "six" => &plugged,
+            "six-tight" => &tight,
+            _ => snap,
+        };
         let v = crate::view::MenuVals {
-            hide_star: name == "plain",
+            hide_star: matches!(name, "plain" | "six" | "six-tight"),
             ..crate::view::menu_vals(snap, mods)
         };
         for style in MenuStyle::ALL {

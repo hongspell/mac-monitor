@@ -28,6 +28,8 @@ pub struct BatterySnap {
     pub voltage: Option<f64>,
     /// 瓦；充电为正，放电为负。
     pub power: Option<f64>,
+    /// 系统的低电量模式开着（NSProcessInfo；只读，开关在系统设置里）。
+    pub low_power: bool,
 }
 
 /// 注册表里读到的原始值。
@@ -79,6 +81,7 @@ pub fn combine(ps: &PsInfo, reg: &RegValues) -> Option<BatterySnap> {
         health,
         voltage,
         power,
+        low_power: false,
     })
 }
 
@@ -118,7 +121,9 @@ impl BatteryCollector {
 
     pub fn sample(&mut self) -> Result<BatterySnap, String> {
         let ps = internal_battery().ok_or("IOPS 没有内置电池")?;
-        combine(&ps, &self.registry()).ok_or_else(|| "IOPS 电量字段缺失".into())
+        let mut b = combine(&ps, &self.registry()).ok_or("IOPS 电量字段缺失")?;
+        b.low_power = objc2_foundation::NSProcessInfo::processInfo().isLowPowerModeEnabled();
+        Ok(b)
     }
 }
 

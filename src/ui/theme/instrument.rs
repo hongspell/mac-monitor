@@ -429,8 +429,7 @@ impl PanelRenderer for Panel {
     fn dirty(&self, a: &DashModel, b: &DashModel) -> Option<Vec<NSRect>> {
         let l = &self.l;
         let mut v = vec![];
-        if l.summary && (a.insight.level != b.insight.level || a.insight.basis != b.insight.basis)
-        {
+        if l.summary && (a.insight.level != b.insight.level || a.insight.basis != b.insight.basis) {
             v.push(l.display);
         }
         // 只比较画出来的：这套风格不画 CPU 曲线；明细只在展开时画（D-049）。

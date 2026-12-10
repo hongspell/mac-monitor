@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+- Menu bar battery: a bolt after the percentage while charging, a plug while on power but not charging (full, or held at the charge limit).
+- Battery card details show whether Low Power Mode is on. *System Tools → Battery Settings…* opens the Battery page of System Settings.
+- Values change colour when a resource is tight: CPU usage, memory use and disk use turn amber at 90 % and brick red at 95 % (menu bar and panel). Memory still also follows the system's pressure level, CPU the temperature.
+
+### Changed
+- Menu bar disk reads as used % instead of free GB, the same number as the Storage card.
+- Menu bar text is larger and the items sit further apart in all three styles.
+
 ## [0.4.0] — 2026-12-06
 
 ### Added

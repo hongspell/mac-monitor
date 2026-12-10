@@ -819,6 +819,7 @@ mod tests {
             health: None,
             voltage: None,
             power: None,
+            low_power: false,
         });
         assert!(!summarize(&s, Lang::Zh).text().contains("电量"));
         if let Some(b) = s.battery.as_mut() {

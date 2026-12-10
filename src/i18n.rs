@@ -154,7 +154,7 @@ keys! {
     ModNet => "网速（下载/上传）", "Network (Down/Up)";
     ModBat => "电池", "Battery";
     ModPower => "整机功耗", "System Power";
-    ModDisk => "磁盘可用空间", "Disk Free";
+    ModDisk => "磁盘已用", "Disk Used";
     WidgetLayout => "桌面窗口排版", "Widget Layout";
     LayoutCard => "卡片", "Card";
     LayoutStrip => "横条", "Strip";
@@ -195,6 +195,10 @@ keys! {
     ToolActivity => "活动监视器", "Activity Monitor";
     ToolDisk => "磁盘工具", "Disk Utility";
     ToolInfo => "系统信息", "System Information";
+    ToolBattery => "电池设置…", "Battery Settings…";
+    LowPower => "低电量模式", "Low Power Mode";
+    On => "开", "On";
+    Off => "关", "Off";
     ActAwake => "保持亮屏", "Awake";
     ActClean => "清洁屏幕", "Clean";
     ActActivity => "活动监视", "Activity";

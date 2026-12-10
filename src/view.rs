@@ -38,6 +38,21 @@ pub fn alert(s: &Snapshot) -> Alert {
     t.max(m).max(th)
 }
 
+/// 占用类读数的告警线（百分比）：到 `USAGE_WARN` 变琥珀，到 `USAGE_CRIT` 变砖红。
+/// CPU 使用率、内存占用、启动卷已用空间共用；平时都是普通颜色，真的紧张了才变。
+pub const USAGE_WARN: f64 = 90.0;
+pub const USAGE_CRIT: f64 = 95.0;
+
+pub fn usage_alert(pct: f64) -> Alert {
+    if pct >= USAGE_CRIT {
+        Alert::Critical
+    } else if pct >= USAGE_WARN {
+        Alert::Warn
+    } else {
+        Alert::Normal
+    }
+}
+
 /// 网速：紧凑数字和单位字母。
 pub type Rate = (String, &'static str);
 
@@ -52,10 +67,13 @@ pub struct MenuVals {
     /// 下载、上传：紧凑数字和单位（“1.2”“M”）。
     pub net: Option<(Rate, Rate)>,
     pub bat: Option<i64>,
+    /// 接着电源（在充或没在充）。
     pub charging: bool,
+    /// 真的在往电池里充（菜单栏画闪电；接着电源但没在充画插头）。
+    pub filling: bool,
     /// 整机功耗，0.1 W。
     pub power: Option<i64>,
-    /// 启动卷可用空间，GB。
+    /// 启动卷已用空间，百分比。
     pub disk: Option<i64>,
     /// 每个模块的告警级别（按 Module 的顺序）：只给数值上色。
     pub lv: [Alert; 8],
@@ -92,6 +110,7 @@ pub fn menu_should_update(shown: &MenuVals, new: &MenuVals, band: i64) -> bool {
         || shown.lv != new.lv
         || shown.star != new.star
         || shown.charging != new.charging
+        || shown.filling != new.filling
         || shown.mem != new.mem
         || shown.bat != new.bat
         || shown.net != new.net
@@ -144,7 +163,7 @@ pub fn menu_spoken(v: &MenuVals, l: crate::i18n::Lang) -> String {
                     || format::DASH.to_string(),
                     |p| format!("{}.{} W", p / 10, p % 10),
                 ),
-                Module::Disk => num(v.disk, " GB"),
+                Module::Disk => num(v.disk, "%"),
             };
             format!("{} {val}", name(m))
         })
@@ -203,11 +222,30 @@ pub fn menu_vals(s: &Snapshot, mods: Mods) -> MenuVals {
         };
         t.max(th)
     };
+    // 内存：系统报的压力和占用百分比，取更严重的。
     let mem_alert = match s.memory.as_ref().and_then(|m| m.pressure) {
         Some(Pressure::Critical) => Alert::Critical,
         Some(Pressure::Warning) => Alert::Warn,
         _ => Alert::Normal,
-    };
+    }
+    .max(
+        s.memory
+            .as_ref()
+            .filter(|m| m.total > 0)
+            .map_or(Alert::Normal, |m| {
+                usage_alert(m.used as f64 / m.total as f64 * 100.0)
+            }),
+    );
+    let cpu_alert = s
+        .cpu
+        .as_ref()
+        .map_or(Alert::Normal, |c| usage_alert(c.total));
+    let disk_used = s
+        .volumes
+        .as_ref()
+        .and_then(|v| v.first())
+        .filter(|v| v.total > 0)
+        .map(|v| v.used as f64 / v.total as f64 * 100.0);
     let bat = s.battery.as_ref();
     let discharging = bat.is_some_and(|b| b.state == ChargeState::Discharging);
     let bat_alert = match bat.map(|b| b.percent) {
@@ -216,7 +254,9 @@ pub fn menu_vals(s: &Snapshot, mods: Mods) -> MenuVals {
         _ => Alert::Normal,
     };
     let mut lv = [Alert::Normal; 8];
-    lv[Module::Cpu as usize] = temp_alert;
+    // CPU 的数字：占用高或者温度高都变色。
+    lv[Module::Cpu as usize] = temp_alert.max(cpu_alert);
+    lv[Module::Disk as usize] = disk_used.map_or(Alert::Normal, usage_alert);
     lv[Module::Temp as usize] = temp_alert;
     lv[Module::Mem as usize] = mem_alert;
     lv[Module::Bat as usize] = bat_alert;
@@ -251,16 +291,15 @@ pub fn menu_vals(s: &Snapshot, mods: Mods) -> MenuVals {
             .and_then(|n| Some((rate_short(Some(n.rx_rate))?, rate_short(Some(n.tx_rate))?))),
         bat: r(bat.filter(|_| has(Module::Bat)).map(|b| b.percent)),
         charging: bat.is_some_and(|b| b.state != ChargeState::Discharging),
+        filling: bat.is_some_and(|b| b.state == ChargeState::Charging),
         power: s
             .power
             .filter(|p| p.is_finite() && has(Module::Power))
             .map(|p| (p.clamp(0.0, 999.0) * 10.0).round() as i64),
-        disk: s
-            .volumes
-            .as_ref()
-            .and_then(|v| v.first())
+        // 和面板的存储卡片同一个数（四舍五入）。
+        disk: r(disk_used
             .filter(|_| has(Module::Disk))
-            .map(|v| (v.available as f64 / 1e9).round() as i64),
+            .map(|p| p.min(100.0))),
         lv,
         star: alert(s).max(bat_alert),
         hide_star: false,
@@ -357,6 +396,63 @@ mod tests {
             &v,
             MENU_DEADBAND
         ));
+    }
+
+    #[test]
+    fn usage_colours() {
+        assert_eq!(usage_alert(89.9), Alert::Normal);
+        assert_eq!(usage_alert(90.0), Alert::Warn);
+        assert_eq!(usage_alert(95.0), Alert::Critical);
+        // 典型快照：磁盘用了 37%，都是普通颜色；显示的是已用百分比。
+        let all = Mods(0xFF);
+        let mut s = crate::dash::typical_snapshot();
+        let v = menu_vals(&s, all);
+        assert_eq!(v.disk, Some(37));
+        assert_eq!(v.lv, [Alert::Normal; 8]);
+        // 磁盘 92% 琥珀、96% 砖红。
+        let fill = |s: &mut Snapshot, pct: f64| {
+            if let Some(vol) = s.volumes.as_mut().and_then(|v| v.first_mut()) {
+                vol.used = (vol.total as f64 * pct / 100.0) as u64;
+                vol.available = vol.total - vol.used;
+            }
+        };
+        fill(&mut s, 92.0);
+        assert_eq!(menu_vals(&s, all).level(Module::Disk), Alert::Warn);
+        fill(&mut s, 96.0);
+        assert_eq!(menu_vals(&s, all).level(Module::Disk), Alert::Critical);
+        assert_eq!(menu_vals(&s, all).disk, Some(96));
+        // CPU 占用和内存占用到线也变色；内存没有压力告警时按百分比。
+        if let Some(c) = s.cpu.as_mut() {
+            c.total = 96.0;
+        }
+        if let Some(m) = s.memory.as_mut() {
+            m.used = m.total / 100 * 91;
+        }
+        let v = menu_vals(&s, all);
+        assert_eq!(v.level(Module::Cpu), Alert::Critical);
+        assert_eq!(v.level(Module::Mem), Alert::Warn);
+        // 这些不算进 ✻ 的整体告警（CPU 一冲高 ✻ 就冒出来太吵）。
+        assert_eq!(v.star, Alert::Normal);
+    }
+
+    #[test]
+    fn charging_and_plugged() {
+        let all = Mods(0xFF);
+        let mut s = crate::dash::typical_snapshot();
+        let set = |s: &mut Snapshot, st: ChargeState| {
+            if let Some(b) = s.battery.as_mut() {
+                b.state = st;
+            }
+        };
+        set(&mut s, ChargeState::Discharging);
+        let v = menu_vals(&s, all);
+        assert!(!v.charging && !v.filling);
+        set(&mut s, ChargeState::OnAc);
+        let v = menu_vals(&s, all);
+        assert!(v.charging && !v.filling, "接着电源没在充：插头");
+        set(&mut s, ChargeState::Charging);
+        let v = menu_vals(&s, all);
+        assert!(v.charging && v.filling, "在充：闪电");
     }
 
     #[test]
@@ -457,8 +553,14 @@ mod tests {
     #[test]
     fn uptime_wording() {
         use crate::i18n::Lang;
-        assert_eq!(uptime_text(2 * 86_400 + 18 * 3600 + 27 * 60, Lang::Zh), "2 天 18 小时");
-        assert_eq!(uptime_text(2 * 86_400 + 18 * 3600 + 27 * 60, Lang::En), "2d 18h");
+        assert_eq!(
+            uptime_text(2 * 86_400 + 18 * 3600 + 27 * 60, Lang::Zh),
+            "2 天 18 小时"
+        );
+        assert_eq!(
+            uptime_text(2 * 86_400 + 18 * 3600 + 27 * 60, Lang::En),
+            "2d 18h"
+        );
         assert_eq!(uptime_text(18 * 3600 + 27 * 60 + 59, Lang::En), "18h 27m");
         assert_eq!(uptime_text(18 * 3600, Lang::Zh), "18 小时 0 分钟");
         assert_eq!(uptime_text(59, Lang::En), "0 min");

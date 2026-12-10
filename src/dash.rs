@@ -300,7 +300,12 @@ fn cpu_card(s: &Snapshot, l: Lang) -> CpuCard {
         Some(cpu) => {
             c.value = num(Some(cpu.total));
             c.total = q(cpu.total / 100.0);
-            c.level = level_pct(cpu.total, 50.0, 85.0, 101.0);
+            c.level = level_pct(
+                cpu.total,
+                50.0,
+                crate::view::USAGE_WARN,
+                crate::view::USAGE_CRIT,
+            );
             for (k, label, avg) in [
                 (CoreKind::Perf, Key::PCores, cpu.perf_avg),
                 (CoreKind::Eff, Key::ECores, cpu.eff_avg),
@@ -359,11 +364,18 @@ fn mem_card(s: &Snapshot, l: Lang) -> Card {
         unit: "%",
         sub: tf(l, Key::UsedFmt, &[&format::mem_bytes(mm.used)]),
         viz: Viz::Frac(pct),
+        // 系统报的压力和占用百分比，取更严重的（和菜单栏同一套线）。
         level: match mm.pressure {
             Some(Pressure::Critical) => Level::Crit,
             Some(Pressure::Warning) => Level::Warn,
             _ => Level::Calm,
-        },
+        }
+        .max(level_pct(
+            f64::from(pct) * 100.0,
+            101.0,
+            crate::view::USAGE_WARN,
+            crate::view::USAGE_CRIT,
+        )),
         detail: vec![
             (t(l, Key::Total).into(), format::mem_bytes(mm.total)),
             (t(l, Key::App).into(), format::mem_bytes(mm.app)),
@@ -590,6 +602,10 @@ fn bat_card(s: &Snapshot, l: Lang) -> Card {
             (
                 t(l, Key::Cycles).into(),
                 b.cycles.map_or_else(|| DASH.to_string(), |c| c.to_string()),
+            ),
+            (
+                t(l, Key::LowPower).into(),
+                t(l, if b.low_power { Key::On } else { Key::Off }).into(),
             ),
             (t(l, Key::Power).into(), format::watts(b.power)),
             (
@@ -915,6 +931,7 @@ pub fn typical_snapshot() -> Snapshot {
         health: Some(91.8),
         voltage: Some(12.09),
         power: Some(-4.5),
+        low_power: false,
     });
     s.disk_io = Some(DiskIoSnap {
         read_rate: 210_000.0,
@@ -1153,6 +1170,7 @@ mod tests {
             health: None,
             voltage: None,
             power: Some(20.0),
+            low_power: false,
         });
         assert_eq!(dash(&s, Lang::Zh).cards[4].sub, "充电中 · 0:45 充满");
         assert_eq!(dash(&s, Lang::En).cards[4].sub, "Charging · full in 0:45");

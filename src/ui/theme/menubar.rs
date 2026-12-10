@@ -59,9 +59,10 @@ impl MenuStyle {
     /// 组间距（点）。偶数：中线落在整点上，发丝线两侧的空隙严格相等。
     fn gap(self) -> f64 {
         match self {
-            MenuStyle::Stacked => 12.0,
-            MenuStyle::Glyph => 10.0,
-            MenuStyle::Minimal => 12.0,
+            // 原来 12 / 10 / 12：几项挨在一起不好分辨（用户反馈），拉开。
+            MenuStyle::Stacked => 18.0,
+            MenuStyle::Glyph => 16.0,
+            MenuStyle::Minimal => 16.0,
         }
     }
 }
@@ -181,14 +182,7 @@ fn value_runs_s(
         Module::Gpu => pct(v.gpu, "%"),
         Module::Bat => pct(v.bat, "%"),
         Module::Temp => pct(v.temp, "°"),
-        Module::Disk => match (widest, v.disk) {
-            (true, _) => vec![run("8888", num, ink), run("G", unit, Ink::Secondary)],
-            (false, Some(g)) => vec![
-                run(&g.to_string(), num, ink),
-                run("G", unit, Ink::Secondary),
-            ],
-            (false, None) => vec![run(DASH, num, Ink::Secondary)],
-        },
+        Module::Disk => pct(v.disk, "%"),
         Module::Power => {
             let s = match (widest, v.power) {
                 (true, _) => Some("88.8".to_string()),
@@ -232,20 +226,21 @@ fn fonts(style: MenuStyle) -> Fonts {
     let base = NSFont::menuBarFontOfSize(0.0).pointSize();
     match style {
         MenuStyle::Stacked => Fonts {
-            label: font(Face::Mono, (base - 5.5).max(7.0), W::Medium),
-            num: font(Face::Digits, base - 2.0, W::Semibold),
-            unit: font(Face::Digits, base - 4.5, W::Medium),
+            // 原来 7.5 / 11 / 8.5（基准 13）：偏小（用户反馈）。两行加起来仍在菜单栏高度以内。
+            label: font(Face::Mono, (base - 4.5).max(7.5), W::Medium),
+            num: font(Face::Digits, base - 0.5, W::Semibold),
+            unit: font(Face::Digits, base - 3.5, W::Medium),
             letter: font(Face::Mono, 7.5, W::Medium),
         },
         MenuStyle::Glyph => Fonts {
             label: font(Face::Mono, 7.5, W::Medium),
-            num: font(Face::Digits, base - 1.0, W::Medium),
-            unit: font(Face::Digits, base - 3.5, W::Medium),
+            num: font(Face::Digits, base, W::Medium),
+            unit: font(Face::Digits, base - 3.0, W::Medium),
             letter: font(Face::Mono, 7.5, W::Medium),
         },
         MenuStyle::Minimal => Fonts {
             label: font(Face::Mono, 7.5, W::Medium),
-            num: font(Face::Digits, base - 0.5, W::Medium),
+            num: font(Face::Digits, base, W::Medium),
             unit: font(Face::Digits, base - 2.5, W::Regular),
             letter: font(Face::Mono, base - 2.5, W::Medium),
         },
@@ -256,10 +251,67 @@ const LABEL_KERN: f64 = 0.6;
 const GLYPH: f64 = 12.0;
 const STAR: f64 = 14.0;
 const PAD: f64 = 4.0;
+/// 电量后面的电源记号（闪电 / 插头）：间隙 + 记号宽。位置一直留着，接不接电源菜单栏项都一样宽。
+const MARK_GAP: f64 = 2.0;
+const MARK_W: f64 = 7.0;
+const MARK_H: f64 = 10.0;
+
+fn mark_w(m: Module) -> f64 {
+    if m == Module::Bat {
+        MARK_GAP + MARK_W
+    } else {
+        0.0
+    }
+}
+
+/// 电源记号，左上角 (x, y)：在充电画闪电，接着电源但没在充（充满，或者停在充电上限）画插头。
+fn power_mark(x: f64, y: f64, filling: bool, t: Tok) {
+    let c = t.color();
+    c.setFill();
+    c.setStroke();
+    if filling {
+        let b = NSBezierPath::bezierPath();
+        let pts = [
+            (4.4, 0.0),
+            (0.4, 5.7),
+            (3.1, 5.7),
+            (2.4, 10.0),
+            (6.6, 4.2),
+            (3.9, 4.2),
+        ];
+        for (i, (px, py)) in pts.iter().enumerate() {
+            let pt = NSPoint::new(x + px, y + py);
+            if i == 0 {
+                b.moveToPoint(pt);
+            } else {
+                b.lineToPoint(pt);
+            }
+        }
+        b.closePath();
+        b.fill();
+    } else {
+        // 两根插脚、插头身、一小段线。
+        for px in [2.1, 4.9] {
+            NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(
+                rect(x + px - 0.6, y + 0.8, 1.2, 3.0),
+                0.6,
+                0.6,
+            )
+            .fill();
+        }
+        NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(
+            rect(x + 0.6, y + 3.4, 5.8, 3.6),
+            1.4,
+            1.4,
+        )
+        .fill();
+        NSBezierPath::fillRect(rect(x + 2.9, y + 6.8, 1.2, 2.6));
+    }
+}
 
 /// 一组：标签/图标/字母 + 数值。返回 (组宽, 数值宽)。
 fn group_w(style: MenuStyle, m: Module, value: &[Run], f: &Fonts) -> f64 {
-    let vw = runs_w(value).ceil();
+    let vw = runs_w(value).ceil() + mark_w(m);
     match style {
         MenuStyle::Stacked => {
             let lw = (text_w(m.tag(), &f.label) + LABEL_KERN * m.tag().len() as f64).ceil();
@@ -547,7 +599,8 @@ pub fn draw(style: MenuStyle, v: &MenuVals, w: f64, h: f64, dark: bool, scale: f
     let sec = Ink::Secondary.tok(dark, p);
     for (((m, vr), x), gw) in mods.iter().zip(&values).zip(&r.xs).zip(&ws) {
         let x = x + off;
-        match style {
+        // 数值画到哪儿为止（电量后面的电源记号接在这里）。
+        let end = match style {
             MenuStyle::Stacked => {
                 // 标签和数值的墨迹左边对齐在同一条竖线上。原来各自在组里居中：数值后面带一个更小更淡的单位，
                 // 眼睛按亮的数字找中心，标签就显得往右歪（用户反馈“CPU 和 14% 是歪的”，D-057）。
@@ -559,7 +612,8 @@ pub fn draw(style: MenuStyle, v: &MenuVals, w: f64, h: f64, dark: bool, scale: f
                 let edge = li.min(vi);
                 let snap = |v: f64| (v * 2.0).round() / 2.0;
                 draw_run(&lab, snap(x - (li - edge)), label_base, dark, p);
-                draw_runs(vr, snap(x - (vi - edge)), value_base, dark, p);
+                let vx = snap(x - (vi - edge));
+                vx + draw_runs(vr, vx, value_base, dark, p)
             }
             MenuStyle::Glyph => {
                 let ink = match v.level(*m) {
@@ -567,14 +621,22 @@ pub fn draw(style: MenuStyle, v: &MenuVals, w: f64, h: f64, dark: bool, scale: f
                     a => Ink::Value(a).tok(dark, p),
                 };
                 glyph(*m, x, (mid - GLYPH / 2.0).round(), v, ink);
-                draw_runs(vr, x + GLYPH + 3.0, value_base, dark, p);
+                x + GLYPH + 3.0 + draw_runs(vr, x + GLYPH + 3.0, value_base, dark, p)
             }
             MenuStyle::Minimal => {
                 let l = run(m.letter(), &f.letter, Ink::Secondary);
                 let lw = (run_w(&l) + 3.0).ceil();
                 draw_run(&l, x, value_base, dark, p);
-                draw_runs(vr, x + lw, value_base, dark, p);
+                x + lw + draw_runs(vr, x + lw, value_base, dark, p)
             }
+        };
+        if *m == Module::Bat && v.charging && v.bat.is_some() {
+            power_mark(
+                (end + MARK_GAP).round(),
+                ((mid - MARK_H / 2.0) * 2.0).round() / 2.0,
+                v.filling,
+                Ink::Primary.tok(dark, p),
+            );
         }
     }
     for d in &r.dividers {
@@ -641,9 +703,18 @@ mod tests {
             ..MenuVals::default()
         };
         assert!(!star_shown(&hidden));
-        assert!(star_shown(&MenuVals { hide_star: false, ..hidden.clone() }));
-        assert!(star_shown(&MenuVals { mods: Mods::NONE, ..hidden.clone() }));
-        assert!(star_shown(&MenuVals { star: Alert::Warn, ..hidden.clone() }));
+        assert!(star_shown(&MenuVals {
+            hide_star: false,
+            ..hidden.clone()
+        }));
+        assert!(star_shown(&MenuVals {
+            mods: Mods::NONE,
+            ..hidden.clone()
+        }));
+        assert!(star_shown(&MenuVals {
+            star: Alert::Warn,
+            ..hidden.clone()
+        }));
         assert_eq!(
             row(0.0, &[20.0], 12.0, PAD).xs[0],
             row(STAR, &[20.0], 12.0, PAD).xs[0] - STAR,
